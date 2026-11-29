@@ -45,9 +45,12 @@ function finish(job) {
 }
 
 export default class extends Controller {
+    static targets = ['deferredFrame'];
+
     connect() {
         this.disconnected = false;
         this.jobs = new Set();
+        if (this.hasDeferredFrameTarget && this.element.open) this.toggle();
     }
 
     disconnect() {
@@ -97,6 +100,10 @@ export default class extends Controller {
     }
 
     toggle() {
+        if (this.hasDeferredFrameTarget && this.element.open) {
+            const frame = this.deferredFrameTarget;
+            if (!frame.hasAttribute('src')) frame.src = frame.dataset.deferredSrc;
+        }
         drain();
     }
 }

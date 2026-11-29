@@ -38,17 +38,18 @@ When a reader opens a book, the continuous reader obtains its exact kind
 `30040` source from local storage, the Books API/Mercury or relays. The reader
 displays direct kind `30040` and `30041` references in
 signed tag order. Nested indexes start collapsed, using their signed identifier
-as the label; opening one loads its direct-reference outline. Its body and
-chapter bodies load independently. Each loaded
+as the label. Opening one loads its outline, introduction, and direct chapter
+bodies together. Each loaded
 index has its own table of contents. Repeated references remain separate
 occurrences. Missing or invalid references stay visible as unavailable;
 version pins are resolved only by their exact event IDs and must match the
 referenced coordinate. Root and pinned event reads start with the exact-ID
 cache. Cold exact IDs and unpinned targets can use local storage, the Books API,
-Mercury and the reader's relay fallback. Unpinned API lookups select one exact
-nonblank coordinate per call through the Books API, which orders revisions by
-newest timestamp and then lowest event ID.
-On a Books API miss, Mercury queries the exact kind, author, and identifier.
+Mercury and the reader's relay fallback. The chapter lookup batches exact IDs
+and groups nonblank chapter identifiers by author. The Books API orders
+revisions by newest timestamp and then lowest event ID. Unresolved chapters
+can use grouped Mercury lookups. A single nested-index miss uses its exact
+kind, author, and identifier in Mercury.
 It returns a bounded, timestamp-ordered set so the reader can choose the
 lowest event ID among equal-time revisions. A full set whose cutoff is tied
 for newest falls through to the local relay. Exact-ID lookups retain both APIs.
@@ -59,15 +60,15 @@ short local strfry subscription per unresolved lookup, with at most 20 distinct
 author/kind groups, and skips relay discovery and signed relay hints. Additional
 unresolved references stay visible as unavailable.
 
-Each reader index lists up to 500 direct occurrences without fetching child
-events. Traversal is limited to six levels. Cycles are detected on the current
+Each reader index renders up to 500 direct occurrences. Nested index events
+load when their disclosures open. Traversal is limited to six levels. Cycles are detected on the current
 path, so a shared index can still appear elsewhere. Each fragment re-resolves its
 occurrence path from the exact root and rechecks every ancestor. The reader checks
 author suppression, hidden coordinates, scope, and sensitive tags before exposing
 metadata or contents. Blocked references stay unavailable. The response is
 private and no-store. If the source index cannot
 be obtained, the reader returns an explicit unavailable page with a retry link
-and logs a warning, rather than retrying an eager whole-book chapter fetch.
+and logs a warning.
 
 The continuous reader, public Bookshelf indexes and chapters, containing-index
 links, and featured Bookshelf views skip read-time NIP-51 viewer-mute and NIP-09
@@ -83,33 +84,24 @@ previews, and Reading Nook retain their own access policies.
 3. The controller slices the visible page before requesting publication metadata.
 4. The resolver tries the Books API, Mercury, and local strfry in order, passing unresolved references to each successive source.
 
-## Asynchronous book loading
+## Loading one index at a time
 
-The continuous reader renders its TOC and ordered chapter placeholders inline
-from the authorized source's signed tags. It does not wait for chapter retrieval
-or conversion. TOC links are local anchors with Turbo navigation disabled, so
-clicking one scrolls to the existing occurrence rather than requesting the TOC
-again.
+The book response includes the root TOC, its optional introductory body, and
+all readable direct chapter bodies in signed order. TOC links scroll to the
+rendered occurrences. Every level resolves its direct chapter references
+together. Missing chapters keep their TOC position and unavailable state.
+Conversion failures fall back to escaped source for the affected chapter.
 
-Each chapter uses a Turbo frame backed by `/bookshelf/{id}/chapter/{position}`.
-Only direct chapters among the first two entries in an index start immediately.
-After those requests settle, the reader starts later chapters one at a time as
-their placeholders enter the viewport. Each request resolves and converts one chapter
-and shares the workspace's four-request browser concurrency limit. The queue
-releases slots through Turbo's completion and failure lifecycle. Turbo reads
-the chapter response for rendering. Placeholders show a skeleton while waiting,
-and failed frame requests offer a retry.
+Opening a nested index assigns the frame's source and starts one Turbo request
+to `/bookshelf/{id}/contents` with its signed occurrence path. The frame can load
+below the viewport as soon as its index opens. The response renders the index's
+introduction and direct chapter bodies. Its own nested indexes start closed.
+The shared Turbo queue limits requests for open disclosures to four at a time.
+An unavailable index offers a retry against the same signed URL.
 
-Nested indexes load when opened via `/bookshelf/{id}/contents` with their signed
-occurrence path, then apply the same two-entry starting window. An unavailable
-index offers a retry against the same signed URL. An optional
-introductory body loads in the viewport through its own `/index-body` request.
-
-Chapter signatures bind the exact root, occurrence position, ancestry, and
-resolved ancestor revisions in a separate HMAC domain. Every chapter request
-rechecks source and target access; siblings remain mounted if one fails.
-Nested requests retain exact ancestor revisions rather than silently switching
-to a newer index. No recursive child-index retrieval occurs.
+Nested requests retain exact ancestor revisions. The earlier signed URLs at
+`/bookshelf/{id}/chapter/{position}` and `/bookshelf/{id}/index-body` remain
+usable for existing callers.
 
 The public index viewer remains distinct: its local-metadata TOC loads through
 `/bookshelf/index/{eventId}/contents`, with 50 occurrences per page. It does
@@ -127,7 +119,7 @@ The continuous reader uses Symfony's persistent filesystem-backed `cache.app`
 pool, shared across requests and users, under versioned `bookshelf_reader_v1_`
 keys. Exact event snapshots, parsed references, and tag-only outlines are
 retained for one year. Successful chapter/index-body conversion is cached for one year by exact
-event ID and content hash, independently of the occurrence-specific Turbo frame.
+event ID and content hash, independently of the occurrence's position.
 Repeated or shared occurrences reuse that conversion without sharing DOM IDs.
 
 Unpinned coordinate lookups reuse their successful resolved event for 30

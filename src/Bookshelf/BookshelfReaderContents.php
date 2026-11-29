@@ -27,6 +27,7 @@ final readonly class BookshelfReaderContents
     public const MAX_PAGES = self::MAX_ENTRIES / self::PAGE_SIZE;
     private const MAX_DEPTH = 6;
     private const MAX_RELAY_GROUPS = 20;
+    private const RELAY_FILTER_LIMIT = 200;
     private const MAX_API_PASSES = 3;
     private const EXACT_CACHE_TTL = 365 * 86400;
     private const COORDINATE_CACHE_TTL = 30 * 86400;
@@ -282,12 +283,38 @@ final readonly class BookshelfReaderContents
     public function childrenPage(object $source, int $page): array
     {
         $references = $this->references($source);
-        $selected = array_slice($references, ($page - 1) * self::PAGE_SIZE, self::PAGE_SIZE, true);
-        $sections = array_values(array_filter($selected, static fn (array $ref): bool => $ref['kind'] === 30041));
-        $targets = $this->readableTargets($this->targets($sections));
+        $selected = array_slice($references, ($page - 1) * self::PAGE_SIZE, self::PAGE_SIZE);
+        return ['entries' => $this->directEntries($selected), 'page' => $page,
+            'hasNext' => $page < self::MAX_PAGES && count($references) > $page * self::PAGE_SIZE,
+            'truncated' => $page === self::MAX_PAGES && count($references) > self::MAX_ENTRIES];
+    }
+
+    /** @return array{entries: list<array<string, mixed>>, truncated: bool} */
+    public function level(object $source): array
+    {
+        $references = $this->references($source);
+
+        return [
+            'entries' => $this->directEntries(array_slice($references, 0, self::MAX_ENTRIES), wholeLevel: true),
+            'truncated' => count($references) > self::MAX_ENTRIES,
+        ];
+    }
+
+    /** @param list<array<string, mixed>> $selected @return list<array<string, mixed>> */
+    private function directEntries(array $selected, bool $wholeLevel = false): array
+    {
+        $sections = array_values(array_filter($selected, static fn (array $ref): bool => $ref['kind'] === 30041 && !$ref['invalid']));
+        if ($wholeLevel) {
+            $blocked = $this->blockedCoordinates(array_column($sections, 'pubkey', 'coordinate'));
+            $sections = array_values(array_filter($sections, static fn (array $ref): bool => !isset($blocked[$ref['coordinate']])));
+        }
+        $targets = $this->targets($sections, $wholeLevel);
+        $targets = $wholeLevel
+            ? array_filter($targets, fn (object $event): bool => $this->publicCoordinate($event) !== null)
+            : $this->readableTargets($targets);
         $entries = [];
         foreach ($selected as $ref) {
-            $event = $ref['kind'] === 30041 ? ($targets[$ref['key']] ?? null) : null;
+            $event = $ref['kind'] === 30041 && !$ref['invalid'] ? ($targets[$ref['key']] ?? null) : null;
             $tags = is_object($event) && is_array($event->tags ?? null) ? $event->tags : [];
             $entries[] = [
                 'position' => $ref['position'], 'kind' => $ref['kind'],
@@ -298,8 +325,7 @@ final readonly class BookshelfReaderContents
                 'id' => $event->id ?? null,
             ];
         }
-        return ['entries' => $entries, 'page' => $page, 'hasNext' => $page < self::MAX_PAGES && count($references) > $page * self::PAGE_SIZE,
-            'truncated' => $page === self::MAX_PAGES && count($references) > self::MAX_ENTRIES];
+        return $entries;
     }
 
     /**
@@ -436,7 +462,7 @@ final readonly class BookshelfReaderContents
      * @param list<array<string, mixed>> $refs
      * @return array<string, object>
      */
-    private function targets(array $refs): array
+    private function targets(array $refs, bool $wholeLevel = false): array
     {
         $result = $uncached = [];
         $ids = $coordinates = [];
@@ -486,7 +512,8 @@ final readonly class BookshelfReaderContents
             return $result;
         }
         foreach ([[$this->booksApi, true], [$this->api, false]] as [$client, $orderedCoordinates]) {
-            for ($pass = 0; $pass < self::MAX_API_PASSES; ++$pass) {
+            $passes = $wholeLevel ? 1 : self::MAX_API_PASSES;
+            for ($pass = 0; $pass < $passes; ++$pass) {
                 $unresolved = array_values(array_filter($missing, static fn (array $ref): bool => !isset($result[$ref['key']])));
                 if ($unresolved === []) {
                     break 2;
@@ -494,7 +521,7 @@ final readonly class BookshelfReaderContents
                 // The Books API provides the timestamp and ID ordering. The
                 // separate Mercury coordinate lookup can inspect tied results.
                 $matched = $this->matchTargets($unresolved, $this->apiTargets(
-                    $client, $unresolved, $orderedCoordinates,
+                    $client, $unresolved, $orderedCoordinates, $wholeLevel,
                 ));
                 if ($matched === []) {
                     break;
@@ -502,7 +529,18 @@ final readonly class BookshelfReaderContents
                 $result += $matched;
             }
         }
-        if ($this->mercuryCoordinates !== null) {
+        if ($wholeLevel && $this->mercuryCoordinates !== null) {
+            $unresolved = array_values(array_filter($missing, static fn (array $ref): bool =>
+                $ref['pin'] === null && !isset($result[$ref['key']])
+            ));
+            foreach ($this->levelCoordinateBatches($unresolved, 50) as [$author, $batch]) {
+                $events = $this->mercuryCoordinates->findBatch(30041, $author, $batch, max(16, 2 * count($batch)));
+                if ($events === null) {
+                    break;
+                }
+                $result += $this->matchTargets($unresolved, $events);
+            }
+        } elseif ($this->mercuryCoordinates !== null) {
             $checked = [];
             foreach ($missing as $ref) {
                 if ($ref['pin'] !== null || isset($result[$ref['key']]) || isset($checked[$ref['coordinate']])) {
@@ -528,8 +566,8 @@ final readonly class BookshelfReaderContents
         $groups = [];
         $filters = [];
         $skippedCoordinates = 0;
-        if ($missingIds !== []) {
-            $filters[] = ['kinds' => [30040, 30041], 'ids' => array_keys($missingIds), 'limit' => count($missingIds)];
+        foreach (array_chunk(array_keys($missingIds), self::RELAY_FILTER_LIMIT) as $batch) {
+            $filters[] = ['kinds' => [30040, 30041], 'ids' => $batch, 'limit' => count($batch)];
         }
         foreach (array_keys($missingCoordinates) as $coordinate) {
             [$kind, $pubkey, $identifier] = explode(':', $coordinate, 3);
@@ -542,7 +580,9 @@ final readonly class BookshelfReaderContents
         }
         foreach ($groups as $group => $identifiers) {
             [$kind, $pubkey] = explode(':', $group, 2);
-            $filters[] = ['kinds' => [(int) $kind], 'authors' => [$pubkey], '#d' => $identifiers, 'limit' => count($identifiers)];
+            foreach (array_chunk($identifiers, self::RELAY_FILTER_LIMIT) as $batch) {
+                $filters[] = ['kinds' => [(int) $kind], 'authors' => [$pubkey], '#d' => $batch, 'limit' => count($batch)];
+            }
         }
         if ($skippedCoordinates > 0) {
             $this->logger->warning('Bookshelf relay lookup reached its author and kind limit.', [
@@ -621,7 +661,7 @@ final readonly class BookshelfReaderContents
      * @param list<array<string, mixed>> $refs
      * @return list<object>
      */
-    private function apiTargets(MercuryApiClientInterface $client, array $refs, bool $orderedCoordinates): array
+    private function apiTargets(MercuryApiClientInterface $client, array $refs, bool $orderedCoordinates, bool $wholeLevel): array
     {
         $events = [];
         foreach ([30040, 30041] as $kind) {
@@ -634,6 +674,10 @@ final readonly class BookshelfReaderContents
             $unpinned = $orderedCoordinates
                 ? array_values(array_filter($matching, static fn (array $ref): bool => $ref['pin'] === null))
                 : [];
+            if ($wholeLevel && $unpinned !== []) {
+                $events = array_merge($events, $this->fetchLevelCoordinates($client, $unpinned));
+                continue;
+            }
             $seen = [];
             foreach ($unpinned as $ref) {
                 // Mercury strips blank identifiers and otherwise turns this
@@ -648,6 +692,39 @@ final readonly class BookshelfReaderContents
             }
         }
         return $events;
+    }
+
+    /** @param list<array<string, mixed>> $references @return list<object> */
+    private function fetchLevelCoordinates(MercuryApiClientInterface $client, array $references): array
+    {
+        $events = [];
+        try {
+            foreach ($this->levelCoordinateBatches($references, 100) as [$author, $batch]) {
+                foreach ($client->getChaptersByAuthors([$author], count($batch), $batch) as $event) {
+                    $events[] = (object) $event->toArray();
+                }
+            }
+        } catch (MercuryApiException $exception) {
+            $this->logger->warning('Could not fetch the complete Bookshelf chapter batch.', ['exception' => $exception]);
+        }
+
+        return $events;
+    }
+
+    /** @param list<array<string, mixed>> $references @return iterable<array{string, list<string>}> */
+    private function levelCoordinateBatches(array $references, int $batchSize): iterable
+    {
+        $byAuthor = [];
+        foreach ($references as $reference) {
+            if (trim($reference['identifier']) !== '') {
+                $byAuthor[$reference['pubkey']][] = $reference['identifier'];
+            }
+        }
+        foreach ($byAuthor as $author => $identifiers) {
+            foreach (array_chunk(array_values(array_unique($identifiers)), $batchSize) as $batch) {
+                yield [$author, $batch];
+            }
+        }
     }
 
     /**

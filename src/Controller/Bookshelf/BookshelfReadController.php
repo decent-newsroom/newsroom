@@ -30,6 +30,7 @@ final class BookshelfReadController extends AbstractController
         BookshelfDirectoryService $directoryService,
         LoggerInterface $logger,
         BookshelfReaderTraversalSigner $signer,
+        AsciiDocConverter $converter,
     ): Response {
         $query = trim((string) $request->query->get('q', ''));
         $directoryContext = $this->directoryContext($directoryService);
@@ -49,7 +50,7 @@ final class BookshelfReadController extends AbstractController
             'available' => $source !== null,
             'query' => $query,
             'readerId' => strtolower($id),
-            ...$this->outlineParameters(strtolower($id), [], [], $source, $readerContents, $signer),
+            ...$this->levelParameters(strtolower($id), [], [], $book === null ? null : $source, $readerContents, $signer, $converter, $logger),
         ], new Response(
             status: $source === null ? Response::HTTP_SERVICE_UNAVAILABLE : Response::HTTP_OK,
             headers: ['Cache-Control' => 'private, no-store'],
@@ -62,6 +63,8 @@ final class BookshelfReadController extends AbstractController
         Request $request,
         BookshelfReaderContents $readerContents,
         BookshelfReaderTraversalSigner $signer,
+        AsciiDocConverter $converter,
+        LoggerInterface $logger,
     ): Response {
         $id = strtolower($id);
         [$path, $boundRevisions] = $this->requestTraversal($id, $request, $signer);
@@ -70,7 +73,7 @@ final class BookshelfReadController extends AbstractController
         $source = $root === null ? null : $readerContents->indexAtPath($root, $path, $boundRevisions, $revisions);
 
         return $this->render('bookshelf/_reader_contents.html.twig', [
-            ...$this->outlineParameters($id, $path, $revisions, $source, $readerContents, $signer),
+            ...$this->levelParameters($id, $path, $revisions, $source, $readerContents, $signer, $converter, $logger),
             'retryUrl' => $source === null ? $request->getRequestUri() : null,
         ], new Response(headers: ['Cache-Control' => 'private, no-store']));
     }
@@ -91,17 +94,7 @@ final class BookshelfReadController extends AbstractController
         $root = $readerContents->source($id);
         $chapter = $root === null ? null : $readerContents->chapterAtPath($root, $path, $revisions, $position);
         if ($chapter !== null) {
-            try {
-                $chapter['html'] = $readerContents->renderedBody(
-                    $chapter['id'], $chapter['content'], fn (): string => $converter->convert($chapter['content']),
-                );
-            } catch (\Throwable $exception) {
-                $logger->warning('Bookshelf chapter conversion failed.', [
-                    'event_id' => $chapter['id'],
-                    'error' => $exception->getMessage(),
-                ]);
-                $chapter['html'] = '<pre>' . htmlspecialchars($chapter['content'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</pre>';
-            }
+            $chapter['html'] = $this->renderBody($chapter['id'], $chapter['content'], $readerContents, $converter, $logger);
         }
 
         return $this->render('bookshelf/_reader_chapter.html.twig', [
@@ -156,26 +149,29 @@ final class BookshelfReadController extends AbstractController
     }
 
     /** @param list<int> $path @param list<string> $revisions @return array<string, mixed> */
-    private function outlineParameters(
+    private function levelParameters(
         string $id,
         array $path,
         array $revisions,
         ?object $source,
         BookshelfReaderContents $readerContents,
         BookshelfReaderTraversalSigner $signer,
+        AsciiDocConverter $converter,
+        LoggerInterface $logger,
     ): array {
-        $contents = $source === null ? null : $readerContents->outline($source);
+        $contents = $source === null ? null : $readerContents->level($source);
         $childSignatures = [];
-        $chapterSignatures = [];
         if ($contents !== null) {
-            foreach ($contents['entries'] as $entry) {
+            foreach ($contents['entries'] as &$entry) {
                 if ($entry['kind'] === 30040 && !$entry['invalid'] && count($path) < 5) {
                     $childSignatures[$entry['position']] = $signer->sign($id, [...$path, $entry['position']], $revisions);
-                } elseif ($entry['kind'] === 30041 && !$entry['invalid']) {
-                    $chapterSignatures[$entry['position']] = $signer->signChapter($id, $path, $revisions, $entry['position']);
+                } elseif ($entry['available']) {
+                    $entry['html'] = $this->renderBody($entry['id'], $entry['content'], $readerContents, $converter, $logger);
                 }
             }
+            unset($entry);
         }
+        $indexContent = (string) ($source->content ?? '');
 
         return [
             'rootId' => $id, 'path' => $path, 'page' => 1,
@@ -183,10 +179,27 @@ final class BookshelfReadController extends AbstractController
             'indexMetadata' => $path === [] || $source === null ? null : $readerContents->indexMetadata($source),
             'revisions' => $revisions,
             'childSignatures' => $childSignatures,
-            'chapterSignatures' => $chapterSignatures,
-            'bodySignature' => $path !== [] && ($source->content ?? '') !== ''
-                ? $signer->signChapter($id, $path, $revisions, -1) : null,
+            'indexBody' => $source !== null && $indexContent !== ''
+                ? $this->renderBody($source->id, $indexContent, $readerContents, $converter, $logger) : null,
         ];
+    }
+
+    private function renderBody(
+        string $eventId,
+        string $content,
+        BookshelfReaderContents $readerContents,
+        AsciiDocConverter $converter,
+        LoggerInterface $logger,
+    ): string {
+        try {
+            return $readerContents->renderedBody($eventId, $content, fn (): string => $converter->convert($content));
+        } catch (\Throwable $exception) {
+            $logger->warning('Bookshelf chapter conversion failed.', [
+                'event_id' => $eventId, 'error' => $exception->getMessage(),
+            ]);
+
+            return '<pre>' . htmlspecialchars($content, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</pre>';
+        }
     }
 
     /** @return array{directoryTags: array<int, array<int, string>>, directoryCoordinates: string[], directoryIdentifier: string} */

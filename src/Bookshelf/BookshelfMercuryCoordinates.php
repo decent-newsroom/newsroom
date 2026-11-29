@@ -29,32 +29,35 @@ final readonly class BookshelfMercuryCoordinates
             return [];
         }
 
+        return $this->findBatch($kind, $pubkey, [$identifier], self::LIMIT) ?? [];
+    }
+
+    /** @param list<string> $identifiers @return list<object>|null Null means the provider failed. */
+    public function findBatch(int $kind, string $pubkey, array $identifiers, int $limit): ?array
+    {
         try {
             $payload = $this->http->request('POST', rtrim($this->baseUrl, '/') . '/api/events/filter', [
                 'headers' => ['Accept' => 'application/json'],
-                'json' => ['kinds' => [$kind], 'authors' => [$pubkey], '#d' => [$identifier], 'limit' => self::LIMIT],
+                'json' => ['kinds' => [$kind], 'authors' => [$pubkey], '#d' => $identifiers, 'limit' => $limit],
                 'timeout' => 2.0,
                 'max_duration' => 2.0,
             ])->toArray();
         } catch (ExceptionInterface $exception) {
             $this->logger->warning('Could not resolve a Bookshelf coordinate from Mercury.', ['exception' => $exception]);
 
-            return [];
+            return null;
         }
 
         $rows = array_is_list($payload) ? $payload : ($payload['data'] ?? null);
         if (!is_array($rows) || !array_is_list($rows)) {
-            return [];
+            return null;
         }
 
-        // Mercury sorts by timestamp but does not specify an ID tiebreaker.
-        // A full batch is safe only when it includes an older timestamp.
-        if (count($rows) >= self::LIMIT) {
-            $newest = $rows[0]['created_at'] ?? null;
-            $oldest = $rows[array_key_last($rows)]['created_at'] ?? null;
-            if (!is_int($newest) || !is_int($oldest) || $oldest >= $newest) {
-                return [];
-            }
+        // Mercury sorts by timestamp, so only the ties at a full batch's
+        // cutoff may be incomplete. Leave those coordinates for the relay.
+        $cutoff = count($rows) >= $limit ? ($rows[array_key_last($rows)]['created_at'] ?? null) : null;
+        if (count($rows) >= $limit && !is_int($cutoff)) {
+            return [];
         }
 
         $events = [];
@@ -63,7 +66,10 @@ final readonly class BookshelfMercuryCoordinates
                 continue;
             }
             try {
-                $events[] = (object) MercuryEvent::fromArray($row)->toArray();
+                $event = MercuryEvent::fromArray($row);
+                if ($cutoff === null || $event->createdAt > $cutoff) {
+                    $events[] = (object) $event->toArray();
+                }
             } catch (\InvalidArgumentException $exception) {
                 $this->logger->warning('Skipping an invalid Bookshelf event returned by Mercury.', ['exception' => $exception]);
             }

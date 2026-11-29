@@ -15,12 +15,18 @@ async function fixture() {
     });
     await module.evaluate();
 
-    return () => {
-        const element = { isConnected: true, open: true, tagName: 'DETAILS' };
+    return ({ deferred = false, open = true } = {}) => {
+        const element = { isConnected: true, open, tagName: 'DETAILS' };
         const frame = new EventTarget();
         frame.parentElement = element;
         const controller = new module.namespace.default();
         controller.element = element;
+        if (deferred) {
+            frame.dataset = { deferredSrc: '/bookshelf/book/contents' };
+            frame.hasAttribute = name => name in frame;
+            controller.hasDeferredFrameTarget = true;
+            controller.deferredFrameTarget = frame;
+        }
         controller.connect();
         const abort = new AbortController();
         const options = { signal: abort.signal };
@@ -65,7 +71,28 @@ test('a queued closed disclosure waits until reopened', async () => {
     rows.slice(2).forEach(row => row.abort.abort());
 });
 
-test('chapter frames outside disclosures load automatically and share the four request limit', async () => {
+test('an opt-in frame gets its Turbo source on open without waiting for scroll', async () => {
+    const make = await fixture();
+    const closed = make({ deferred: true, open: false });
+    assert.equal(closed.frame.src, undefined);
+    closed.controller.toggle();
+    assert.equal(closed.frame.src, undefined);
+
+    closed.element.open = true;
+    closed.controller.toggle();
+    assert.equal(closed.frame.src, '/bookshelf/book/contents');
+    closed.element.open = false;
+    closed.controller.toggle();
+    closed.frame.dataset.deferredSrc = '/unused';
+    closed.element.open = true;
+    closed.controller.toggle();
+    assert.equal(closed.frame.src, '/bookshelf/book/contents');
+
+    const restored = make({ deferred: true });
+    assert.equal(restored.frame.src, '/bookshelf/book/contents');
+});
+
+test('frames outside disclosures load automatically and share the four request limit', async () => {
     const make = await fixture();
     const chapters = Array.from({ length: 5 }, make);
     for (const chapter of chapters) {
