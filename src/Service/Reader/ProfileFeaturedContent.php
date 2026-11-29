@@ -64,7 +64,7 @@ final readonly class ProfileFeaturedContent
                 $event = $targets[$coordinate] ?? null;
                 if ($event === null || $event->getKind() !== $identity['kind']
                     || strtolower($event->getPubkey()) !== $identity['pubkey']
-                    || EventWorkspaceScopePolicy::isScopedInventoryList($event->getKind(), $event->getTags())
+                    || EventWorkspaceScopePolicy::isScopedInventoryList($event->getTags())
                     || EventPresentation::hasSensitiveTagEvidence($event->getTags())) {
                     continue;
                 }

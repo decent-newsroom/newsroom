@@ -156,13 +156,18 @@ Feature: Raw-event presentations for the event workspace
     Then its authorized metadata and description are viewable read-only
     And remote media is not loaded automatically
 
+  Scenario: Source tags allow an otherwise public publication to open
+    Given a public publication index and chapter carry source URLs in their "s" tags
+    When the reader opens the book in Bookshelf
+    Then the book and its chapter are displayed
+
   Scenario: A scoped publication cannot leak its title through a workspace
-    Given a publication has an audience scope the reader cannot access
+    Given a publication has a restricted group marker in an "h" tag
     When the reader browses inventory or drive target previews
     Then its title and contents are not exposed
 
-  Scenario: Discovery does not project an audience-scoped publication
+  Scenario: Discovery does not project a group-scoped publication
     Given a publication reference is missing locally and the reader starts discovery
-    When a relay returns a publication or chapter with an audience scope
+    When a relay returns a publication or chapter with a restricted group marker in an "h" tag
     Then the returned event is not projected by workspace discovery
     And its title and contents are not exposed

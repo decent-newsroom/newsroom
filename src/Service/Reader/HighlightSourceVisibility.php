@@ -329,7 +329,7 @@ final readonly class HighlightSourceVisibility
 
         return (in_array($kind, EventPreviewAccessPolicy::PUBLIC_EMBED_KINDS, true)
                 || $kind === KindsEnum::LONGFORM->value)
-            && !EventWorkspaceScopePolicy::isScopedTarget($kind, $event->getTags())
+            && !EventWorkspaceScopePolicy::isScoped($event->getTags())
             && !EventPresentation::hasSensitiveTagEvidence($event->getTags());
     }
 
@@ -338,7 +338,7 @@ final readonly class HighlightSourceVisibility
         $tags = $article->getRaw()['tags'] ?? null;
 
         return is_array($tags)
-            && !EventWorkspaceScopePolicy::isScopedTarget(KindsEnum::LONGFORM->value, $tags)
+            && !EventWorkspaceScopePolicy::isScoped($tags)
             && !EventPresentation::hasSensitiveTagEvidence($tags)
             && $this->previewAccess->isArticleReadable($article, $pubkey, $identifier);
     }

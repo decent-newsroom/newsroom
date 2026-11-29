@@ -34,7 +34,7 @@ final class PublicationIndexStreamTest extends TestCase
             $this->event('1', self::AUTHOR, 200, [['d', 'book'], ['title', 'Current book'], ['summary', 'A book'], ['image', 'https://example.org/cover']]),
             $this->event('2', self::AUTHOR, 199, [['d', 'book'], ['title', 'Old book']]),
             $this->event('3', self::AUTHOR, 198, [['d', 'Book'], ['title', 'Case-sensitive']]),
-            $this->event('4', self::AUTHOR, 197, [['d', 'private'], ['s', 'private'], ['title', 'Scoped secret']]),
+            $this->event('4', self::AUTHOR, 197, [['d', 'private'], ['h', 'private'], ['title', 'Scoped secret']]),
             $this->event('5', self::AUTHOR, 196, [['d', 'private'], ['title', 'Old secret']]),
             $this->event('6', self::AUTHOR, 195, [['d', 'sensitive'], ['content-warning'], ['title', 'Sensitive secret']]),
             $this->event('7', self::AUTHOR, 194, [['d', 'hidden'], ['title', 'Hidden secret']]),

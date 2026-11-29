@@ -373,7 +373,7 @@ final class DriveMountControllerTest extends TestCase
                 $fixture['access'], $fixture['pages'], $fixture['signer'],
             );
             $open = $fixture['contexts'][1]['mountPage']['entries'][0]['openEvent'];
-            $target->setTags([['d', 'public'], ['s', '30879:' . self::OWNER . ':members']]);
+            $target->setTags([['d', 'public'], ['h', 'members']]);
             try {
                 $fixture['controller']->openEvent(
                     self::DRIVE_ID, self::CHAPTER_ID,
@@ -382,7 +382,7 @@ final class DriveMountControllerTest extends TestCase
                     $fixture['access'], $fixture['targetAccess'], $fixture['openSigner'],
                     $fixture['presentations'], $fixture['events'],
                 );
-                self::fail('A newly audience-scoped publication must not open.');
+                self::fail('A newly scoped publication must not open.');
             } catch (NotFoundHttpException) {
                 self::assertCount(2, $fixture['contexts']);
             }

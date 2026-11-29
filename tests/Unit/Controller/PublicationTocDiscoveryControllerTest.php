@@ -152,10 +152,10 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
         $kind = $case === 'chapter target' ? 30041 : 30040;
         $source = $this->event(self::SOURCE, self::OWNER, [
             ['d', 'book'], ['a', $kind . ':' . self::AUTHOR . ':restricted'],
-            ...($case === 'source' ? [['s', 'members']] : []),
+            ...($case === 'source' ? [['h', 'members']] : []),
         ]);
         $target = $case === 'source' ? null : $this->event(
-            self::CHILD, self::AUTHOR, [['d', 'restricted'], ['s', 'members'], ['title', 'Secret title']], $kind,
+            self::CHILD, self::AUTHOR, [['d', 'restricted'], ['h', 'members'], ['title', 'Secret title']], $kind,
         );
         try {
             $this->invoke([$source], '1', $method, target: $target);
@@ -178,7 +178,7 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
     public function testScopedAncestorCannotPollOrQueueNestedDiscovery(): void
     {
         $root = $this->event(self::SOURCE, self::OWNER, [
-            ['d', 'book'], ['s', 'members'], ['a', '30040:' . self::AUTHOR . ':index', '', self::CHILD],
+            ['d', 'book'], ['h', 'members'], ['a', '30040:' . self::AUTHOR . ':index', '', self::CHILD],
         ]);
         $child = $this->event(self::CHILD, self::AUTHOR, [['d', 'index'], ['a', '30041:' . self::AUTHOR . ':section']]);
         $occurrence = str_repeat('f', 64);

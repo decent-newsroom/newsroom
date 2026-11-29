@@ -157,7 +157,7 @@ final readonly class FeaturedBookshelf
                     $coordinate = '30040:' . $event->pubkey . ':' . $this->identifier($event->tags);
                     if ($ref->type === EventReferenceType::Address && $coordinate !== $ref->target) {
                         $entry['status'] = 'missing';
-                    } elseif (EventWorkspaceScopePolicy::isScopedInventoryList(30040, $event->tags)
+                    } elseif (EventWorkspaceScopePolicy::isScopedInventoryList($event->tags)
                         || $this->identifier($event->tags) === null
                         || !$this->readable(30040, $event->pubkey, $event->tags)) {
                         $entry['status'] = 'restricted';

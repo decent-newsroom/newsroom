@@ -62,7 +62,7 @@ final readonly class PublicationIndexStream
                 continue;
             }
             $seen[$coordinate] = true;
-            if (EventWorkspaceScopePolicy::isScopedInventoryList($event->getKind(), $event->getTags())
+            if (EventWorkspaceScopePolicy::isScopedInventoryList($event->getTags())
                 || EventPresentation::hasSensitiveTagEvidence($event->getTags())) {
                 continue;
             }

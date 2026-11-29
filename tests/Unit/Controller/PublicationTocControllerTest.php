@@ -162,7 +162,7 @@ final class PublicationTocControllerTest extends TestCase
         $target = $this->event($author, 30041);
         $target->setId(self::PIN);
         $target->setDTag('chapter');
-        $target->setTags([['d', 'chapter'], ['s', 'members'], ['title', 'Secret title']]);
+        $target->setTags([['d', 'chapter'], ['h', 'members'], ['title', 'Secret title']]);
         $events = $this->createMock(EventRepository::class);
         $events->expects(self::once())->method('findById')->with(self::ID)->willReturn($source);
         $events->expects(self::once())->method('findWorkspacePreviewTargets')->with([], [self::PIN])
@@ -529,7 +529,7 @@ final class PublicationTocControllerTest extends TestCase
     public function testScopedOwnedRootCannotRenderToc(): void
     {
         $root = $this->event();
-        $root->setTags([['d', 'book'], ['s', 'members'], ['title', 'Secret title']]);
+        $root->setTags([['d', 'book'], ['h', 'members'], ['title', 'Secret title']]);
         $database = $this->database([$root]);
         $captured = null;
         try {
@@ -553,12 +553,12 @@ final class PublicationTocControllerTest extends TestCase
         $root = $this->event();
         $root->setTags([['d', 'book'],
             ...($scopedSource === 'removed edge' ? [] : [['a', $coordinate, '', $scopedSource === 'changed pin' ? str_repeat('9', 64) : self::PIN]]),
-            ...($scopedSource === 'root' ? [['s', 'members']] : [])]);
+            ...($scopedSource === 'root' ? [['h', 'members']] : [])]);
         $child = $this->event();
         $child->setId(self::PIN);
         $child->setPubkey(str_repeat('d', 64));
         $child->setDTag('nested');
-        $child->setTags([['d', 'nested'], ...($scopedSource === 'child' ? [['s']] : [])]);
+        $child->setTags([['d', 'nested'], ...($scopedSource === 'child' ? [['h']] : [])]);
         $database = $this->database([$root, $child]);
         $signer = new PublicationTocTraversalSigner('test-framework-secret');
         $captured = null;

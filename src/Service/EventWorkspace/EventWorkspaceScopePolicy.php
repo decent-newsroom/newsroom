@@ -12,15 +12,14 @@ namespace App\Service\EventWorkspace;
 final class EventWorkspaceScopePolicy
 {
     /**
-     * Inventory list references remain children; only legacy community
-     * addresses are scopes. Publication indexes and chapters additionally
-     * use `s` for audience scopes. Malformed scope markers must not become public.
+     * Inventory list references remain children except for legacy community
+     * addresses. Publications can carry `s` as source metadata.
      *
      * @param array<array-key, mixed> $tags
      */
-    public static function isScopedInventoryList(int $kind, array $tags): bool
+    public static function isScopedInventoryList(array $tags): bool
     {
-        if (self::hasScopeMarkers($tags) || self::hasPublicationAudienceScope($kind, $tags)) {
+        if (self::hasScopeMarkers($tags)) {
             return true;
         }
 
@@ -33,32 +32,6 @@ final class EventWorkspaceScopePolicy
                 if ($kindPart !== '' && ctype_digit($kindPart) && (int) $kindPart === 34550) {
                     return true;
                 }
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Generic target checks retain their conservative address handling while
-     * interpreting audience markers only for their publication kinds.
-     *
-     * @param array<array-key, mixed> $tags
-     */
-    public static function isScopedTarget(int $kind, array $tags): bool
-    {
-        return self::hasPublicationAudienceScope($kind, $tags) || self::isScoped($tags);
-    }
-
-    /** @param array<array-key, mixed> $tags */
-    private static function hasPublicationAudienceScope(int $kind, array $tags): bool
-    {
-        if (!in_array($kind, [30040, 30041], true)) {
-            return false;
-        }
-        foreach ($tags as $tag) {
-            if (is_array($tag) && ($tag[0] ?? null) === 's') {
-                return true;
             }
         }
 

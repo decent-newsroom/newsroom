@@ -42,13 +42,14 @@ final class BookshelfReaderContentsTest extends TestCase
     public function testReaderControllerRendersDirectChaptersAndLeavesNestedIndexesClosed(?int $kind, string $childIdentifier = 'child', string $rootIdentifier = 'book'): void
     {
         $pubkey = str_repeat('a', 64);
-        $root = $this->entity($this->event('b', $pubkey, 30040, $rootIdentifier,
-            $kind === null ? [['title', 'Metadata only']] : [['a', "$kind:$pubkey:$childIdentifier"]]));
+        $tags = $kind === null ? [['title', 'Metadata only']] : [['a', "$kind:$pubkey:$childIdentifier"]];
+        $tags[] = ['s', 'https://www.gutenberg.org/ebooks/1342'];
+        $root = $this->entity($this->event('b', $pubkey, 30040, $rootIdentifier, $tags));
         $events = $this->createMock(EventRepository::class);
         $events->expects(self::once())->method('findByIds')->willReturn([$root->getId() => $root]);
         if ($kind === 30041) {
             $coordinate = "30041:$pubkey:$childIdentifier";
-            $chapter = $this->entity($this->event('c', $pubkey, 30041, $childIdentifier, [], 'Chapter body'));
+            $chapter = $this->entity($this->event('c', $pubkey, 30041, $childIdentifier, [['s', 'https://example.test/chapter']], 'Chapter body'));
             $events->expects(self::once())->method('findBookshelfReaderTargets')->with([$coordinate], [])
                 ->willReturn(['coordinates' => [$coordinate => $chapter], 'eventIds' => []]);
         } else {
@@ -646,7 +647,7 @@ final class BookshelfReaderContentsTest extends TestCase
             ['a', "30040:$pubkey:private"],
         ]);
         $wrong = $this->event('f', $pubkey, 30040, 'other');
-        $private = $this->event('c', $pubkey, 30040, 'private', [['s', 'private']]);
+        $private = $this->event('c', $pubkey, 30040, 'private', [['h', 'private']]);
         $api = $this->createStub(MercuryApiClientInterface::class);
         $api->method('getPublicationEventsByIds')->willReturn([$wrong]);
         $api->method('getPublicationsByAuthors')->willReturn([$private]);
@@ -873,7 +874,7 @@ final class BookshelfReaderContentsTest extends TestCase
             ['a', "30040:$pubkey:scoped"],
             ['a', "30040:$other:public"],
         ]);
-        $scoped = $this->event('d', $pubkey, 30040, 'scoped', [['s', 'private'], ['title', 'Secret']]);
+        $scoped = $this->event('d', $pubkey, 30040, 'scoped', [['h', 'private'], ['title', 'Secret']]);
         $public = $this->event('e', $other, 30040, 'public', [['title', 'Public title']]);
         $api = $this->createStub(MercuryApiClientInterface::class);
         $api->method('getPublicationsByAuthors')->willReturn([$scoped, $public]);

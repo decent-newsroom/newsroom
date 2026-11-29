@@ -144,7 +144,7 @@ final readonly class DriveMountEventAccess implements DriveMountEventAccessInter
     {
         return in_array($event->getKind(), self::OPENABLE_KINDS, true)
             && !EventPresentation::hasSensitiveTagEvidence($event->getTags())
-            && !EventWorkspaceScopePolicy::isScopedTarget($event->getKind(), $event->getTags());
+            && !EventWorkspaceScopePolicy::isScoped($event->getTags());
     }
 
     private function matchesReference(

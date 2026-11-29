@@ -68,7 +68,7 @@ final readonly class PublicationTocPage
         if ($event->getKind() !== KindsEnum::PUBLICATION_INDEX->value || $page < 1) {
             throw new \InvalidArgumentException('TOC pages require kind 30040 and a positive page number.');
         }
-        if (EventWorkspaceScopePolicy::isScopedInventoryList($event->getKind(), $event->getTags())) {
+        if (EventWorkspaceScopePolicy::isScopedInventoryList($event->getTags())) {
             throw new NotFoundHttpException();
         }
         if (count($ancestorEventIds) >= self::MAX_EXPANSION_DEPTH
@@ -292,7 +292,7 @@ final readonly class PublicationTocPage
             }
 
             if (!$this->matchesAddress($target, $reference)
-                || EventWorkspaceScopePolicy::isScopedTarget($target->getKind(), $target->getTags())) {
+                || EventWorkspaceScopePolicy::isScoped($target->getTags())) {
                 // In particular, never fall back from an invalid exact pin to
                 // whichever revision is current at the coordinate. The generic
                 // status also avoids disclosing whether the pin exists.
@@ -443,7 +443,7 @@ final readonly class PublicationTocPage
                 continue;
             }
             if (!$this->matchesAddress($target, $reference)
-                || EventWorkspaceScopePolicy::isScopedTarget($target->getKind(), $target->getTags())) {
+                || EventWorkspaceScopePolicy::isScoped($target->getTags())) {
                 $entries[$index]['targetResolution'] = 'unavailable';
                 continue;
             }

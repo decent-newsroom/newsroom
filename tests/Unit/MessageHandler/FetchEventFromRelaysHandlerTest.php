@@ -366,8 +366,8 @@ final class FetchEventFromRelaysHandlerTest extends TestCase
         if ($outcome === 'wrong-author') $raw->pubkey = str_repeat('f', 64);
         if ($outcome === 'wrong-address') $raw->tags = [['d', 'different']];
         if ($outcome === 'empty-d') $raw->tags = [['d', '']];
-        if ($outcome === 'scoped') $raw->tags[] = ['s', 'members'];
-        if ($outcome === 'malformed-scope') $raw->tags[] = ['s'];
+        if ($outcome === 'scoped') $raw->tags[] = ['h', 'members'];
+        if ($outcome === 'malformed-scope') $raw->tags[] = ['h'];
         $identifier = $outcome === 'empty-d' ? '' : 'section:one';
         $repository = $this->createMock(EventRepository::class);
         $repository->expects(self::once())->method('findByNaddr')

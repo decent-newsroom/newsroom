@@ -109,11 +109,11 @@ final class PublicationChapterPreviewTest extends TestCase
         $metadata = $this->chapter('', [['d', 'chapter-one']]);
         $chapter = $this->chapter('secret body', [['d', 'chapter-one']]);
         if ($scopeLocation === 'source') {
-            $source->setTags([['d', 'index'], ['a', self::COORDINATE, '', self::CHAPTER_ID], ['s', 'members']]);
+            $source->setTags([['d', 'index'], ['a', self::COORDINATE, '', self::CHAPTER_ID], ['h', 'members']]);
         } elseif ($scopeLocation === 'metadata') {
-            $metadata->setTags([['d', 'chapter-one'], ['s']]);
+            $metadata->setTags([['d', 'chapter-one'], ['h']]);
         } else {
-            $chapter->setTags([['d', 'chapter-one'], ['s', 'members']]);
+            $chapter->setTags([['d', 'chapter-one'], ['h', 'members']]);
         }
         $events = $this->createMock(EventRepository::class);
         $events->expects($scopeLocation === 'source' ? self::never() : self::once())

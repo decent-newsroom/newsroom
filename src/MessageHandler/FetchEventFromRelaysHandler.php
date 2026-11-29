@@ -180,7 +180,7 @@ final class FetchEventFromRelaysHandler
                 || strtolower($raw->pubkey ?? '') !== $message->pubkey
                 || $identifier !== $message->identifier
                 || !is_array($raw->tags ?? null)
-                || EventWorkspaceScopePolicy::isScopedTarget($message->kind, $raw->tags)) {
+                || EventWorkspaceScopePolicy::isScoped($raw->tags)) {
                 return;
             }
             $this->genericEventProjector->projectEventFromNostrEvent($raw, $relays[0]);

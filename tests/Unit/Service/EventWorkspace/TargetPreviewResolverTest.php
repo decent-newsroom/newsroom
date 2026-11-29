@@ -150,8 +150,8 @@ final class TargetPreviewResolverTest extends TestCase
 
     public function testAudienceScopesAreKindAwareBeforeGenericTargetMetadata(): void
     {
-        $index = $this->event('a', 30040, [['d', 'index'], ['s', 'members'], ['title', 'Secret index']]);
-        $chapter = $this->event('b', 30041, [['d', 'chapter'], ['s'], ['title', 'Secret chapter']]);
+        $index = $this->event('a', 30040, [['d', 'index'], ['h', 'members'], ['title', 'Secret index']]);
+        $chapter = $this->event('b', 30041, [['d', 'chapter'], ['h'], ['title', 'Secret chapter']]);
         $note = $this->event('c', 1, [['s', 'not-an-audience'], ['title', 'Public note']]);
         $publicIndex = $this->event('d', 30040, [['d', 'public'], ['title', 'Public index']]);
         $targets = [$index, $chapter, $note, $publicIndex];

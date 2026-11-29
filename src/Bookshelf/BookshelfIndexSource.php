@@ -26,7 +26,7 @@ final readonly class BookshelfIndexSource
     {
         $event = $this->events->findOneBy(['id' => $eventId, 'kind' => 30040]);
         if (!$event instanceof Event || $event->getKind() !== 30040 || $event->getId() !== $eventId
-            || EventWorkspaceScopePolicy::isScopedInventoryList($event->getKind(), $event->getTags())) {
+            || EventWorkspaceScopePolicy::isScopedInventoryList($event->getTags())) {
             throw new NotFoundHttpException();
         }
         $coordinate = $this->presentations->fromAuthorizedEvent($event)->coordinate;

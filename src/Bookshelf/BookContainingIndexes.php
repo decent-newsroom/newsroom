@@ -28,7 +28,7 @@ final readonly class BookContainingIndexes
      */
     public function forBook(Event $book): array
     {
-        if (EventWorkspaceScopePolicy::isScopedInventoryList($book->getKind(), $book->getTags())) {
+        if (EventWorkspaceScopePolicy::isScopedInventoryList($book->getTags())) {
             return [];
         }
         $identity = $this->presentations->fromAuthorizedEvent($book)->coordinate;
@@ -55,7 +55,7 @@ final readonly class BookContainingIndexes
         $result = [];
         foreach ($parents as $parent) {
             if (preg_match('/^[0-9a-f]{64}$/D', $parent->getId()) !== 1
-                || EventWorkspaceScopePolicy::isScopedTarget($parent->getKind(), $parent->getTags())) {
+                || EventWorkspaceScopePolicy::isScoped($parent->getTags())) {
                 continue;
             }
             $presentation = $this->presentations->fromAuthorizedEvent($parent);

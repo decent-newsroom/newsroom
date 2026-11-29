@@ -441,7 +441,7 @@ final class SubscriptionsTest extends TestCase
             self::assertSame([], $feed->page($user)['items']);
             self::assertSame(['unread' => 0, 'unseen' => 0], $feed->unreadCounts($user));
         }
-        $event->setTags([['d', 'index'], ['s', 'private-audience']]);
+        $event->setTags([['d', 'index'], ['h', 'private-audience']]);
         $this->em->flush();
         self::assertSame([], $this->feed($this->access($user))->page($user)['items']);
     }

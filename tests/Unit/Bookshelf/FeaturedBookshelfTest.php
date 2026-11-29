@@ -211,7 +211,7 @@ final class FeaturedBookshelfTest extends TestCase
     {
         $tags = [['d', 'book'], ['title', 'secret title'], ['summary', 'secret summary'], ['image', 'https://secret.example/cover']];
         switch ($restriction) {
-            case 'scoped': $tags[] = ['s', 'private']; break;
+            case 'scoped': $tags[] = ['h', 'private']; break;
             case 'sensitive': $tags[] = ['content-warning', '']; break;
             case 'author': $this->authors->method('isSuppressed')->willReturnCallback(fn (string $key): bool => $key === self::BOOK_AUTHOR); break;
             case 'hidden': $this->hidden->method('isHidden')->willReturnCallback(fn (string $coordinate): bool => str_starts_with($coordinate, '30040:')); break;

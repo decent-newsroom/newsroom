@@ -302,7 +302,7 @@ final class ReadingNookController extends AbstractController
             'kind' => KindsEnum::PUBLICATION_INDEX->value,
         ]);
         if (!$event instanceof Event
-            || EventWorkspaceScopePolicy::isScopedInventoryList($event->getKind(), $event->getTags())
+            || EventWorkspaceScopePolicy::isScopedInventoryList($event->getTags())
             || $deletions->isSuppressed(
             $event->getId(),
             $event->getKind(),
@@ -491,7 +491,7 @@ final class ReadingNookController extends AbstractController
             'kind' => KindsEnum::PUBLICATION_INDEX->value,
         ]);
         if (!$event instanceof Event
-            || EventWorkspaceScopePolicy::isScopedInventoryList($event->getKind(), $event->getTags())
+            || EventWorkspaceScopePolicy::isScopedInventoryList($event->getTags())
             || in_array(strtolower($event->getId()), array_map('strtolower', $path), true)
             || $this->publicationCoordinate($event) !== $coordinate) {
             throw $this->createNotFoundException();
@@ -1181,8 +1181,8 @@ final class ReadingNookController extends AbstractController
     {
         $tags = $event->getTags();
         $scoped = in_array($event->getKind(), self::OWNED_LIST_KINDS, true)
-            ? EventWorkspaceScopePolicy::isScopedInventoryList($event->getKind(), $tags)
-            : EventWorkspaceScopePolicy::isScopedTarget($event->getKind(), $tags);
+            ? EventWorkspaceScopePolicy::isScopedInventoryList($tags)
+            : EventWorkspaceScopePolicy::isScoped($tags);
 
         return !$scoped && !EventPresentation::hasSensitiveTagEvidence($tags);
     }

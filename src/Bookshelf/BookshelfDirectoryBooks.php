@@ -93,7 +93,7 @@ final readonly class BookshelfDirectoryBooks
         $matched = 0;
         foreach ($references as $position => $reference) {
             $event = $resolved[$position] ?? null;
-            if ($event === null || EventWorkspaceScopePolicy::isScopedInventoryList(self::KIND, $event->tags)) {
+            if ($event === null || EventWorkspaceScopePolicy::isScopedInventoryList($event->tags)) {
                 continue;
             }
             $card = $this->bookLoader->cardFromEvent((object) $event->toArray(), $reference['relay']);

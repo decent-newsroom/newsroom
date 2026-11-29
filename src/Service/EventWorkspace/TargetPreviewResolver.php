@@ -177,7 +177,7 @@ final readonly class TargetPreviewResolver
                 || isset($muted[strtolower($event->getPubkey())])
                 || ($event->getKind() === 30045
                     ? EventWorkspaceScopePolicy::isScopedDirectory($event->getTags())
-                    : EventWorkspaceScopePolicy::isScopedTarget($event->getKind(), $event->getTags()))
+                    : EventWorkspaceScopePolicy::isScoped($event->getTags()))
                 || ($directoriesOnly
                     && $event->getKind() === 30045
                     && !$this->hasStringDTag($event))) {

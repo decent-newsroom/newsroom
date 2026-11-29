@@ -106,7 +106,7 @@ final class AuthorStreamTest extends TestCase
         $private->setPubkey($pubkey);
         $private->setKind(30040);
         $private->setCreatedAt(500);
-        $private->setTags([['d', 'private'], ['s', 'restricted'], ['title', 'Private index']]);
+        $private->setTags([['d', 'private'], ['h', 'restricted'], ['title', 'Private index']]);
         $indexEvents->expects(self::once())->method('findBy')
             ->with(['kind' => 30040, 'pubkey' => $pubkey], ['created_at' => 'DESC', 'id' => 'ASC'], 200)
             ->willReturn([$private, $index]);

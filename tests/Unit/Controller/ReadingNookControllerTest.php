@@ -505,7 +505,7 @@ final class ReadingNookControllerTest extends TestCase
         $user = $this->userFor($owner);
         $now = time();
         $audience = $this->listEvent(1, KindsEnum::PUBLICATION_INDEX, $owner, 'audience', $now, [
-            ['title', 'Secret audience'], ['s', '30879:' . $owner . ':members'], ['t', 'secret-audience'],
+            ['title', 'Secret audience'], ['h', 'members'], ['t', 'secret-audience'],
         ]);
         $community = $this->listEvent(2, KindsEnum::CURATION_SET, $owner, 'community', $now - 1, [
             ['title', 'Secret community'], ['a', '34550:' . $owner . ':community'], ['t', 'secret-community'],

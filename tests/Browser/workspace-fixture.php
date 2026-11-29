@@ -136,7 +136,7 @@ if (PHP_SAPI === 'cli') {
     foreach ([
         ['e1', 'book', 'Synthetic book', [], 1800000005],
         ['e2', 'magazine', 'Synthetic magazine', [['a', '30040:' . $writer . ':section']], 1800000004],
-        ['e3', 'scoped', 'NEVER SCOPED', [['s', 'private']], 1800000003],
+        ['e3', 'scoped', 'NEVER SCOPED', [['h', 'private']], 1800000003],
         ['e4', 'scoped', 'NEVER OLD SCOPED', [], 1800000002],
         ['e5', 'hidden', 'NEVER HIDDEN', [], 1800000001],
         ['e6', 'sensitive', 'NEVER SENSITIVE', [['content-warning']], 1800000000],

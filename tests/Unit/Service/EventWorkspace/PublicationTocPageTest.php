@@ -242,8 +242,8 @@ final class PublicationTocPageTest extends TestCase
         $chapterId = str_repeat('4', 64);
         $indexCoordinate = '30040:' . $author . ':nested';
         $chapterCoordinate = '30041:' . $author . ':chapter';
-        $index = $this->index($indexId, $author, 'nested', [['s', 'members'], ['title', 'Secret index']]);
-        $chapter = $this->index($chapterId, $author, 'chapter', [['s'], ['title', 'Secret chapter']]);
+        $index = $this->index($indexId, $author, 'nested', [['h', 'members'], ['title', 'Secret index']]);
+        $chapter = $this->index($chapterId, $author, 'chapter', [['h'], ['title', 'Secret chapter']]);
         $chapter->setKind(30041);
         $events = $this->createMock(EventRepository::class);
         $events->expects(self::once())->method('findPublicationIndexTargets')
@@ -269,7 +269,7 @@ final class PublicationTocPageTest extends TestCase
 
     public function testScopedSourceCannotProduceTocOrResolveChildren(): void
     {
-        $source = $this->event([['d', 'private'], ['s', 'members'], ['a', '30040:' . str_repeat('c', 64) . ':child']]);
+        $source = $this->event([['d', 'private'], ['h', 'members'], ['a', '30040:' . str_repeat('c', 64) . ':child']]);
         $events = $this->createMock(EventRepository::class);
         $events->expects(self::never())->method('findPublicationIndexTargets');
         $this->expectException(NotFoundHttpException::class);

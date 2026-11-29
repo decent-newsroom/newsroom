@@ -74,7 +74,7 @@ class UpdateMatcher
                 if (!$matches && $source->getKind() === 30040) {
                     $matches = $this->publicationContains($source, $event, static fn (Event $index): bool =>
                         !EventPresentation::hasSensitiveTagEvidence($index->getTags())
-                        && !EventWorkspaceScopePolicy::isScopedInventoryList($index->getKind(), $index->getTags()));
+                        && !EventWorkspaceScopePolicy::isScopedInventoryList($index->getTags()));
                 } elseif (!$matches && $event->getKind() === 30023) {
                     foreach ($this->differ->members($source->getKind(), $source->getTags()) as $member) {
                         if (($member['type'] === 'profile' && $member['target'] === $event->getPubkey())

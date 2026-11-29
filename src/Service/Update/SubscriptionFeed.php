@@ -113,7 +113,7 @@ final readonly class SubscriptionFeed
     private function isMetadataReadable(Event $event): bool
     {
         return !EventPresentation::hasSensitiveTagEvidence($event->getTags())
-            && !EventWorkspaceScopePolicy::isScopedInventoryList($event->getKind(), $event->getTags())
+            && !EventWorkspaceScopePolicy::isScopedInventoryList($event->getTags())
             && $this->access->isReadable($event);
     }
 

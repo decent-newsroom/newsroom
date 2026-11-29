@@ -36,7 +36,7 @@ final class ProfileFeaturedContentTest extends TestCase
             $this->event('1', 30040, self::AUTHOR, 'shared', 10, [['title', 'Signed magazine']]),
             $this->event('2', 30040, $other, 'shared', 20, [['title', 'Signed list']]),
             $this->event('3', 39089, self::AUTHOR, 'shared', 30, [['title', 'Signed pack']]),
-            $this->event('4', 30040, self::AUTHOR, 'private', 40, [['s', 'private'], ['title', 'Private secret']]),
+            $this->event('4', 30040, self::AUTHOR, 'private', 40, [['h', 'private'], ['title', 'Private secret']]),
             $this->event('5', 30040, self::AUTHOR, 'warning', 50, [['content-warning'], ['title', 'Warning secret']]),
             $this->event('6', 30040, self::AUTHOR, 'hidden', 60, [['title', 'Hidden secret']]),
             $this->event('7', 30040, self::AUTHOR, 'deleted', 70, [['title', 'Deleted secret']]),

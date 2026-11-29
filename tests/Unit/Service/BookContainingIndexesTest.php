@@ -70,8 +70,8 @@ final class BookContainingIndexesTest extends TestCase
         yield 'suppressed author' => [[$ref], true, false, false, false];
         yield 'hidden' => [[$ref], false, true, false, false];
         yield 'sensitive' => [[$ref], false, false, true, false];
-        yield 'scoped audience' => [[$ref, ['s', 'members']], false, false, false, false];
-        yield 'malformed scope marker' => [[$ref, ['s']], false, false, false, false];
+        yield 'scoped audience' => [[$ref, ['h', 'members']], false, false, false, false];
+        yield 'malformed scope marker' => [[$ref, ['h']], false, false, false, false];
         yield 'community scope' => [[$ref, ['a', '34550:' . str_repeat('a', 64) . ':community']], false, false, false, false];
     }
 
@@ -188,7 +188,7 @@ final class BookContainingIndexesTest extends TestCase
             $this->createMock(HiddenCoordinateRepository::class),
         );
         self::assertSame([], $service->forBook($this->event(
-            str_repeat('b', 64), str_repeat('a', 64), [['d', 'book'], ['s', 'members']],
+            str_repeat('b', 64), str_repeat('a', 64), [['d', 'book'], ['h', 'members']],
         )));
     }
 

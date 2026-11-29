@@ -141,7 +141,7 @@ final class BookshelfIndexControllerTest extends TestCase
     {
         $event = $this->event(self::ROOT, self::AUTHOR, [['d', 'root']]);
         if ($restriction === 'scoped') {
-            $event->setTags([['d', 'root'], ['s', 'private']]);
+            $event->setTags([['d', 'root'], ['h', 'private']]);
         }
         $this->stored = [self::ROOT => $event];
         $this->hidden->method('isHidden')->willReturn($restriction === 'hidden');
@@ -487,7 +487,7 @@ final class BookshelfIndexControllerTest extends TestCase
         if ($restriction === 'draft') {
             $child->setKind(30024);
         } elseif ($restriction === 'scoped') {
-            $child->setTags([['d', 'child'], ['title', 'Must not leak'], ['s', 'members']]);
+            $child->setTags([['d', 'child'], ['title', 'Must not leak'], ['h', 'members']]);
         }
         $this->stored = [
             self::ROOT => $this->event(self::ROOT, self::AUTHOR, [
@@ -535,10 +535,10 @@ final class BookshelfIndexControllerTest extends TestCase
         if ($restriction === 'draft') {
             $event->setKind(30024);
         } elseif ($restriction === 'scoped') {
-            $event->setTags([['d', 'child'], ['s', 'members']]);
+            $event->setTags([['d', 'child'], ['h', 'members']]);
         }
         $this->stored = [self::CHILD => $event, self::ROOT => $this->event(self::ROOT, self::AUTHOR, [
-            ['d', 'root'], ...($restriction === 'scoped ancestor' ? [['s']] : []),
+            ['d', 'root'], ...($restriction === 'scoped ancestor' ? [['h']] : []),
         ])];
         $this->hidden->method('isHidden')->willReturnCallback(
             static fn (string $coordinate): bool => $restriction === 'hidden'

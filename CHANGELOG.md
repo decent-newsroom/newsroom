@@ -2,6 +2,7 @@
 
 ## v0.1.0
 
+- [Fix] Allow Bookshelf publications and chapters with source links in `s` tags to open and appear in workspace previews.
 - [Improvement] Render each Bookshelf index body and all direct chapters together, and load each nested index in one Turbo request when opened.
 - [Fix] Bound cold Bookshelf lookups, resolve unpinned nested references through Mercury, and limit relay fallback to local strfry.
 - [Improvement] Read exact Bookshelf revisions from cache first, reuse parsed index references, and batch chapter visibility checks.

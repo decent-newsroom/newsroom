@@ -844,8 +844,8 @@ final readonly class BookshelfReaderContents
             || preg_match('/^[0-9a-f]{64}$/iD', $event->id) !== 1
             || !is_int($event->created_at ?? null)
             || ($event->kind === 30040
-                ? EventWorkspaceScopePolicy::isScopedInventoryList($event->kind, $tags)
-                : EventWorkspaceScopePolicy::isScopedTarget($event->kind, $tags))) {
+                ? EventWorkspaceScopePolicy::isScopedInventoryList($tags)
+                : EventWorkspaceScopePolicy::isScoped($tags))) {
             return null;
         }
 

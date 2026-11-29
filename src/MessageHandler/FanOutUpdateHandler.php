@@ -64,7 +64,7 @@ class FanOutUpdateHandler
             return;
         }
         if (EventPresentation::hasSensitiveTagEvidence($event->getTags())
-            || EventWorkspaceScopePolicy::isScopedInventoryList($event->getKind(), $event->getTags())) {
+            || EventWorkspaceScopePolicy::isScopedInventoryList($event->getTags())) {
             return;
         }
 

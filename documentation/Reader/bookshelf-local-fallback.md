@@ -65,7 +65,9 @@ load when their disclosures open. Traversal is limited to six levels. Cycles are
 path, so a shared index can still appear elsewhere. Each fragment re-resolves its
 occurrence path from the exact root and rechecks every ancestor. The reader checks
 author suppression, hidden coordinates, scope, and sensitive tags before exposing
-metadata or contents. Blocked references stay unavailable. The response is
+metadata or contents. An `s` tag can carry a source URL, as in the Gutenberg
+catalog. The Newsroom workspace determines publication scope independently of
+that tag. Blocked references stay unavailable. The response is
 private and no-store. If the source index cannot
 be obtained, the reader returns an explicit unavailable page with a retry link
 and logs a warning.

@@ -130,7 +130,7 @@ final class DriveMountEventAccessTest extends TestCase
         }
     }
 
-    public function testPublicationAudienceScopesFailClosedForBothIndexesAndChapters(): void
+    public function testPublicationSourceTagsDoNotSetScopeForIndexesOrChapters(): void
     {
         $access = $this->access(
             $this->createMock(EventRepository::class),
@@ -138,11 +138,18 @@ final class DriveMountEventAccessTest extends TestCase
             $this->viewer([]),
         );
         foreach ([30040, 30041] as $kind) {
-            self::assertTrue($access->isReadableTarget($this->plainEvent($kind, [['d', 'public']])));
-            foreach ([['s', '30879:' . self::AUTHOR . ':members'], ['s'], ['s', 42], ['h', 'private']] as $scope) {
+            $tags = [
+                ['d', 'public'],
+                ['s', 'https://example.test/publication'],
+                ['s', '30879:' . self::AUTHOR . ':members'],
+                ['s'],
+                ['s', 42],
+            ];
+            self::assertTrue($access->isReadableTarget($this->plainEvent($kind, $tags)));
+            foreach ([['h', 'private'], ['A'], ['a', '34550:' . self::AUTHOR . ':community']] as $scope) {
                 self::assertFalse(
-                    $access->isReadableTarget($this->plainEvent($kind, [['d', 'restricted'], $scope])),
-                    'Audience-scoped publication kind ' . $kind . ' must not open.',
+                    $access->isReadableTarget($this->plainEvent($kind, [...$tags, $scope])),
+                    'Scoped publication kind ' . $kind . ' must not open.',
                 );
             }
         }
