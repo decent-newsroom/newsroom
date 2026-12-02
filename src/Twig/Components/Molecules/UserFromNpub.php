@@ -25,7 +25,7 @@ final class UserFromNpub
     /**
      * Accepts either npub or pubkey as ident. Always converts to pubkey for lookups.
      */
-    public function mount(string $ident, $user = null, ?string $relayHint = null): void
+    public function mount(string $ident, $user = null, ?string $relayHint = null, bool $refreshOnMiss = true): void
     {
         $this->user = $user;
         if (PublicKey::fromHex(strtolower(trim((string) ($ident)))) !== null) {
@@ -38,12 +38,12 @@ final class UserFromNpub
             throw new \InvalidArgumentException('UserFromNpub expects npub or hex pubkey');
         }
 
-        if ($relayHint !== null && $this->isRelayUrl($relayHint)) {
+        if ($refreshOnMiss && $relayHint !== null && $this->isRelayUrl($relayHint)) {
             $this->profileUpdateDispatcher->dispatch($this->pubkey, [$relayHint]);
         }
 
         if ($this->user === null) {
-            $userMetadata = $this->redisCacheService->getMetadata($this->pubkey);
+            $userMetadata = $this->redisCacheService->getMetadata($this->pubkey, $refreshOnMiss);
             $this->user = $userMetadata->toStdClass(); // Convert to stdClass for template
         }
     }

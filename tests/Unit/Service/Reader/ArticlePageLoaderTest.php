@@ -7,10 +7,8 @@ namespace App\Tests\Unit\Service\Reader;
 use App\Dto\UserMetadata;
 use App\Entity\Article;
 use App\Enum\KindsEnum;
-use App\Message\FetchEventFromRelaysMessage;
 use App\Repository\ArticleRepository;
 use App\Service\Cache\RedisCacheService;
-use App\Service\EmbedReferenceExtractor;
 use App\Service\HighlightService;
 use App\Service\Nostr\NostrEventParser;
 use App\Service\Nostr\NostrIdentityService;
@@ -23,8 +21,6 @@ use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19EncoderInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
-use Symfony\Component\Messenger\Envelope;
-use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Core\User\UserInterface;
@@ -39,8 +35,6 @@ final class ArticlePageLoaderTest extends TestCase
     {
         $repository = $this->createMock(ArticleRepository::class);
         $repository->expects(self::never())->method('findOneBy');
-        $bus = $this->createMock(MessageBusInterface::class);
-        $bus->expects(self::never())->method('dispatch');
         $redis = $this->createMock(RedisCacheService::class);
         $redis->expects(self::never())->method('getMetadata');
         $access = $this->createMock(ContentAuthorAccessPolicy::class);
@@ -49,7 +43,6 @@ final class ArticlePageLoaderTest extends TestCase
 
         $loader = $this->loader(
             $repository,
-            $bus,
             $this->createMock(UrlGeneratorInterface::class),
             $redis,
             authorAccess: $access,
@@ -69,42 +62,58 @@ final class ArticlePageLoaderTest extends TestCase
         yield 'own draft' => [true];
     }
 
-    public function testMissingArticleQueuesRelayFetchAndReturnsLoadingResult(): void
+    /** @dataProvider missingViewers */
+    public function testMissingArticleReturnsLocalOnlyNotFound(?UserInterface $viewer): void
     {
         $repository = $this->createMock(ArticleRepository::class);
         $repository->expects(self::once())
             ->method('findOneBy')
-            ->with(['slug' => 'missing slug', 'pubkey' => self::HEX], ['createdAt' => 'DESC'])
+            ->with(['slug' => 'missing%20slug', 'pubkey' => self::HEX, 'kind' => KindsEnum::LONGFORM], ['createdAt' => 'DESC'])
             ->willReturn(null);
 
-        $bus = $this->createMock(MessageBusInterface::class);
-        $bus->expects(self::once())
-            ->method('dispatch')
-            ->with(self::callback(function (object $message): bool {
-                self::assertInstanceOf(FetchEventFromRelaysMessage::class, $message);
-                self::assertSame('article:' . md5(self::HEX . ':missing slug'), $message->lookupKey);
-                self::assertSame('naddr', $message->type);
-                self::assertSame(KindsEnum::LONGFORM->value, $message->kind);
-                self::assertSame(self::HEX, $message->pubkey);
-                self::assertSame('missing slug', $message->identifier);
-
-                return true;
-            }))
-            ->willReturnCallback(static fn (object $message): Envelope => new Envelope($message));
-
         $urlGenerator = $this->createMock(UrlGeneratorInterface::class);
-        $urlGenerator->expects(self::once())
-            ->method('generate')
-            ->with('author-article-slug', ['npub' => self::HEX, 'slug' => 'missing slug'])
-            ->willReturn('/p/' . self::HEX . '/d/missing%20slug');
+        $urlGenerator->expects(self::never())->method('generate');
 
-        $loader = $this->loader($repository, $bus, $urlGenerator);
+        $loader = $this->loader($repository, $urlGenerator);
 
-        $result = $loader->loadPublicArticle(self::HEX, 'missing%20slug', null);
+        $result = $loader->loadPublicArticle(self::HEX, 'missing%20slug', $viewer);
 
-        self::assertTrue($result->isLoading());
-        self::assertSame('article:' . md5(self::HEX . ':missing slug'), $result->lookupKey);
-        self::assertSame('/p/' . self::HEX . '/d/missing%20slug', $result->reloadUrl);
+        self::assertTrue($result->isNotFound());
+        self::assertSame([
+            'message' => 'reading_list_editor.article.not_found',
+            'searchQuery' => 'missing%20slug',
+        ], $result->notFoundTemplateParameters());
+    }
+
+    public static function missingViewers(): iterable
+    {
+        yield 'guest' => [null];
+        yield 'signed in' => [new class implements UserInterface {
+            public function getRoles(): array { return []; }
+            public function eraseCredentials(): void {}
+            public function getUserIdentifier(): string { return str_repeat('a', 64); }
+        }];
+    }
+
+    public function testPreviouslyMissingArticleBecomesReadableAfterIndependentLocalIngestion(): void
+    {
+        $article = (new Article())->setPubkey(self::HEX)->setSlug('literal%2Fslug')
+            ->setKind(KindsEnum::LONGFORM)->setContent('body')->setProcessedHtml('<p>body</p>');
+        $repository = $this->createMock(ArticleRepository::class);
+        $repository->expects(self::exactly(2))->method('findOneBy')
+            ->with(['slug' => 'literal%2Fslug', 'pubkey' => self::HEX, 'kind' => KindsEnum::LONGFORM], ['createdAt' => 'DESC'])
+            ->willReturnOnConsecutiveCalls(null, $article);
+        $redis = $this->createMock(RedisCacheService::class);
+        $redis->expects(self::once())->method('getMetadata')->with(self::HEX, false)
+            ->willReturn(new UserMetadata(name: 'Author'));
+        $urls = $this->createMock(UrlGeneratorInterface::class);
+        $urls->method('generate')->willReturn('https://example.test/article');
+        $loader = $this->loader($repository, $urls, $redis);
+
+        self::assertTrue($loader->loadPublicArticle(self::HEX, 'literal%2Fslug', null)->isNotFound());
+        $ready = $loader->loadPublicArticle(self::HEX, 'literal%2Fslug', null);
+        self::assertTrue($ready->isReady());
+        self::assertSame('<p>body</p>', $ready->articleTemplateParameters()['content']);
     }
 
     public function testReadyArticleUsesCachedHtmlAndBuildsTemplateParameters(): void
@@ -114,13 +123,13 @@ final class ArticlePageLoaderTest extends TestCase
             ->setSlug('ready-slug')
             ->setKind(KindsEnum::LONGFORM)
             ->setContent('raw markdown')
-            ->setProcessedHtml('<p>Cached</p>');
+            ->setProcessedHtml('<p>Cached</p><div class="nostr-deferred-embed" data-nostr-bech="note1example" data-nostr-type="note"></div>');
         $article->setRaw(['tags' => [['-']]]);
 
         $repository = $this->createMock(ArticleRepository::class);
         $repository->expects(self::once())
             ->method('findOneBy')
-            ->with(['slug' => 'ready-slug', 'pubkey' => self::HEX], ['createdAt' => 'DESC'])
+            ->with(['slug' => 'ready-slug', 'pubkey' => self::HEX, 'kind' => KindsEnum::LONGFORM], ['createdAt' => 'DESC'])
             ->willReturn($article);
 
         $converter = $this->createMock(Converter::class);
@@ -129,11 +138,8 @@ final class ArticlePageLoaderTest extends TestCase
         $redis = $this->createMock(RedisCacheService::class);
         $redis->expects(self::once())
             ->method('getMetadata')
-            ->with(self::HEX)
+            ->with(self::HEX, false)
             ->willReturn(new UserMetadata(name: 'Ada'));
-
-        $bus = $this->createMock(MessageBusInterface::class);
-        $bus->expects(self::never())->method('dispatch');
 
         $urlGenerator = $this->createMock(UrlGeneratorInterface::class);
         $urlGenerator->expects(self::once())
@@ -141,19 +147,108 @@ final class ArticlePageLoaderTest extends TestCase
             ->with('author-article-slug', ['npub' => self::HEX, 'slug' => 'ready-slug'], UrlGeneratorInterface::ABSOLUTE_URL)
             ->willReturn('https://example.test/p/' . self::HEX . '/d/ready-slug');
 
-        $loader = $this->loader($repository, $bus, $urlGenerator, $redis, $converter);
+        $loader = $this->loader($repository, $urlGenerator, $redis, $converter);
 
         $result = $loader->loadPublicArticle(self::HEX, 'ready-slug', $this->viewer(self::HEX));
         $params = $result->articleTemplateParameters();
 
         self::assertTrue($result->isReady());
         self::assertSame($article, $params['article']);
-        self::assertSame('<p>Cached</p>', $params['content']);
+        self::assertSame($article->getProcessedHtml(), $params['content']);
         self::assertTrue($params['canEdit']);
         self::assertSame('https://example.test/p/' . self::HEX . '/d/ready-slug', $params['canonical']);
         self::assertSame('Ada', $params['author']->name);
         self::assertTrue($params['advancedMetadata']->isProtected);
         self::assertArrayNotHasKey('isDraft', $params);
+    }
+
+    public function testUnprocessedPublicArticleConvertsLocallyWithoutChangingProjection(): void
+    {
+        $article = (new Article())->setPubkey(self::HEX)->setSlug('cold')
+            ->setKind(KindsEnum::LONGFORM)->setContent('body');
+        $repository = $this->createMock(ArticleRepository::class);
+        $repository->method('findOneBy')->willReturn($article);
+        $converter = $this->createMock(Converter::class);
+        $converter->expects(self::once())->method('convertToHTML')->with('body', null, 30023, null)
+            ->willReturn('<p>body</p>');
+        $redis = $this->createMock(RedisCacheService::class);
+        $redis->expects(self::once())->method('getMetadata')->with(self::HEX, false)
+            ->willReturn(new UserMetadata(name: 'Author'));
+        $urls = $this->createMock(UrlGeneratorInterface::class);
+        $urls->method('generate')->willReturn('https://example.test/article');
+        $loader = $this->loader($repository, $urls, $redis, $converter);
+
+        self::assertSame('<p>body</p>', $loader->loadPublicArticle(self::HEX, 'cold', null)->articleTemplateParameters()['content']);
+        self::assertNull($article->getProcessedHtml());
+    }
+
+    /** @dataProvider emptyArticleKinds */
+    public function testEmptyIdentifierUsesExactLocalCoordinateAndCanonicalRoute(bool $draft, KindsEnum $kind, string $route): void
+    {
+        $article = (new Article())->setPubkey(self::HEX)->setSlug('')
+            ->setKind($kind)->setContent('body')->setProcessedHtml('<p>body</p>');
+        $repository = $this->createMock(ArticleRepository::class);
+        $repository->expects(self::once())->method('findOneBy')
+            ->with(['slug' => '', 'pubkey' => self::HEX, 'kind' => $kind], ['createdAt' => 'DESC'])
+            ->willReturn($article);
+        $redis = $this->createMock(RedisCacheService::class);
+        $redis->expects(self::once())->method('getMetadata')->with(self::HEX, false)
+            ->willReturn(new UserMetadata(name: 'Author'));
+        $urls = $this->createMock(UrlGeneratorInterface::class);
+        $urls->expects(self::once())->method('generate')->with($route, ['npub' => self::HEX], UrlGeneratorInterface::ABSOLUTE_URL)
+            ->willReturn('https://example.test/empty');
+        $loader = $this->loader($repository, $urls, $redis);
+
+        $result = $draft
+            ? $loader->loadDraftArticle(self::HEX, '', $this->viewer(self::HEX))
+            : $loader->loadPublicArticle(self::HEX, '', null);
+        self::assertTrue($result->isReady());
+        self::assertSame('https://example.test/empty', $result->articleTemplateParameters()['canonical']);
+    }
+
+    public static function emptyArticleKinds(): iterable
+    {
+        yield 'published' => [false, KindsEnum::LONGFORM, 'author-article-empty'];
+        yield 'draft' => [true, KindsEnum::LONGFORM_DRAFT, 'author-draft-empty'];
+    }
+
+    public function testEmptyDraftStillRequiresTheOwner(): void
+    {
+        $repository = $this->createMock(ArticleRepository::class);
+        $repository->expects(self::never())->method('findOneBy');
+        $loader = $this->loader($repository, $this->createMock(UrlGeneratorInterface::class));
+        $this->expectException(AccessDeniedException::class);
+        $loader->loadDraftArticle(self::HEX, '', $this->viewer(str_repeat('f', 64)));
+    }
+
+    public function testMissingEmptyPublicArticleRemainsLocalOnly(): void
+    {
+        $repository = $this->createMock(ArticleRepository::class);
+        $repository->expects(self::once())->method('findOneBy')
+            ->with(['slug' => '', 'pubkey' => self::HEX, 'kind' => KindsEnum::LONGFORM], ['createdAt' => 'DESC'])
+            ->willReturn(null);
+        $loader = $this->loader($repository, $this->createMock(UrlGeneratorInterface::class));
+        $result = $loader->loadPublicArticle(self::HEX, '', null);
+        self::assertTrue($result->isNotFound());
+        self::assertSame('', $result->notFoundTemplateParameters()['searchQuery']);
+    }
+
+    public function testExclusiveArticleDoesNotRenderForUnentitledViewer(): void
+    {
+        $article = (new Article())->setPubkey(self::HEX)->setSlug('exclusive')
+            ->setKind(KindsEnum::LONGFORM)->setEssayistExclusive(true);
+        $repository = $this->createMock(ArticleRepository::class);
+        $repository->method('findOneBy')->willReturn($article);
+        $redis = $this->createMock(RedisCacheService::class);
+        $redis->expects(self::never())->method('getMetadata');
+        $loader = $this->loader(
+            $repository,
+            $this->createMock(UrlGeneratorInterface::class),
+            $redis,
+        );
+
+        self::assertTrue($loader->loadPublicArticle(self::HEX, 'exclusive', null)->requiresAccess());
+        self::assertTrue($loader->loadPublicArticle(self::HEX, 'exclusive', $this->viewer(str_repeat('f', 64)))->requiresAccess());
     }
 
     public function testDraftRequiresAuthenticatedViewer(): void
@@ -163,7 +258,6 @@ final class ArticlePageLoaderTest extends TestCase
 
         $loader = $this->loader(
             $repository,
-            $this->createMock(MessageBusInterface::class),
             $this->createMock(UrlGeneratorInterface::class),
         );
 
@@ -179,7 +273,6 @@ final class ArticlePageLoaderTest extends TestCase
 
         $loader = $this->loader(
             $repository,
-            $this->createMock(MessageBusInterface::class),
             $this->createMock(UrlGeneratorInterface::class),
         );
 
@@ -194,7 +287,7 @@ final class ArticlePageLoaderTest extends TestCase
         $repository->expects(self::once())
             ->method('findOneBy')
             ->with([
-                'slug' => 'draft slug',
+                'slug' => 'draft%20slug',
                 'pubkey' => self::HEX,
                 'kind' => KindsEnum::LONGFORM_DRAFT,
             ], ['createdAt' => 'DESC'])
@@ -202,7 +295,6 @@ final class ArticlePageLoaderTest extends TestCase
 
         $loader = $this->loader(
             $repository,
-            $this->createMock(MessageBusInterface::class),
             $this->createMock(UrlGeneratorInterface::class),
         );
 
@@ -211,7 +303,7 @@ final class ArticlePageLoaderTest extends TestCase
         self::assertTrue($result->isNotFound());
         self::assertSame([
             'message' => 'The draft could not be found. It may have been deleted or published.',
-            'searchQuery' => 'draft slug',
+            'searchQuery' => 'draft%20slug',
         ], $result->notFoundTemplateParameters());
     }
 
@@ -243,11 +335,8 @@ final class ArticlePageLoaderTest extends TestCase
         $redis = $this->createMock(RedisCacheService::class);
         $redis->expects(self::once())
             ->method('getMetadata')
-            ->with(self::HEX)
+            ->with(self::HEX, false)
             ->willReturn(new UserMetadata(name: 'Ada'));
-
-        $bus = $this->createMock(MessageBusInterface::class);
-        $bus->expects(self::never())->method('dispatch');
 
         $urlGenerator = $this->createMock(UrlGeneratorInterface::class);
         $urlGenerator->expects(self::once())
@@ -258,11 +347,11 @@ final class ArticlePageLoaderTest extends TestCase
         $highlight = (object) ['id' => 'h1'];
         $highlightService = $this->createMock(HighlightService::class);
         $highlightService->expects(self::once())
-            ->method('getHighlightsForArticle')
+            ->method('getHighlightsForArticleFromDatabase')
             ->with('30024:' . self::HEX . ':draft-slug')
             ->willReturn([$highlight]);
 
-        $loader = $this->loader($repository, $bus, $urlGenerator, $redis, $converter, $highlightService);
+        $loader = $this->loader($repository, $urlGenerator, $redis, $converter, $highlightService);
 
         $result = $loader->loadDraftArticle(self::HEX, 'draft-slug', $this->viewer(self::HEX));
         $params = $result->articleTemplateParameters();
@@ -270,6 +359,7 @@ final class ArticlePageLoaderTest extends TestCase
         self::assertTrue($result->isReady());
         self::assertSame($draft, $params['article']);
         self::assertSame('<p>Draft</p>', $params['content']);
+        self::assertNull($draft->getProcessedHtml());
         self::assertTrue($params['canEdit']);
         self::assertSame('https://example.test/p/' . self::HEX . '/d/draft-slug/draft', $params['canonical']);
         self::assertSame('Ada', $params['author']->name);
@@ -280,7 +370,6 @@ final class ArticlePageLoaderTest extends TestCase
 
     private function loader(
         ArticleRepository&MockObject $repository,
-        MessageBusInterface&MockObject $bus,
         UrlGeneratorInterface&MockObject $urlGenerator,
         ?RedisCacheService $redis = null,
         ?Converter $converter = null,
@@ -292,14 +381,15 @@ final class ArticlePageLoaderTest extends TestCase
             $this->createMock(Nip19EncoderInterface::class),
         );
 
+        $converter ??= $this->createMock(Converter::class);
+        $converter->method('withLocalRendering')->willReturnCallback(static fn (callable $render): mixed => $render());
+
         return new ArticlePageLoader(
             $repository,
             $redis ?? $this->createMock(RedisCacheService::class),
-            $converter ?? $this->createMock(Converter::class),
+            $converter,
             new NullLogger(),
             new NostrEventParser(),
-            new EmbedReferenceExtractor(new NullLogger()),
-            $bus,
             $identityService,
             $urlGenerator,
             new ArticleAccessService($identityService),

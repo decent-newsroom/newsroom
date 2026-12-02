@@ -44,7 +44,7 @@
             {% for person in peeps %}
                {# Use pre-fetched profile if available #}
                {% set userProfile = followPackProfiles[person] ?? null %}
-               <twig:Molecules:UserFromNpub ident="{{ person }}" :user="userProfile" />
+               <twig:Molecules:UserFromNpub ident="{{ person }}" :user="userProfile" :refreshOnMiss="not eventLocalMetadataOnly|default(false)" />
             {% endfor %}
         </div>
     </div>

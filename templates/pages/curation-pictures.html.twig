@@ -44,7 +44,7 @@
                                 {% if hasPendingMediaSync %}
                                     <p class="mb-1 small">⏳ {{ 'curation.syncing'|trans|default('Syncing…') }}</p>
                                 {% else %}
-                                    <p class="mb-1 small">⚠ {{ 'curation.not_found'|trans|default('Not found on relays') }}</p>
+                                    <p class="mb-1 small">⚠ {{ 'local_content.not_available'|trans }}</p>
                                 {% endif %}
                                 <code class="small" title="{{ event.id ?? event.coordinate ?? '' }}">{{ (event.id ?? event.coordinate ?? 'Unknown')|slice(0, 24) }}…</code>
                             </div>

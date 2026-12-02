@@ -7,19 +7,24 @@ namespace App\Tests\Unit\Controller;
 use App\Controller\Reader\ChapterController;
 use App\Entity\Event;
 use App\Enum\KindsEnum;
-use App\Message\FetchEventFromRelaysMessage;
 use App\Repository\EventRepository;
+use App\Repository\DeletedEventRepository;
+use App\Repository\HiddenCoordinateRepository;
 use App\Service\BooksChapterLookup;
+use App\Service\EventWorkspace\EventPreviewAccessPolicy;
+use App\Service\Graph\RecordIdentityService;
+use App\Service\Nostr\NostrKeyService;
+use App\Service\Reader\ArticleAccessService;
 use App\Service\Reader\ContentAuthorAccessPolicy;
-use App\Service\Nostr\EventLookupKey;
+use App\Service\UserMuteListService;
 use App\Util\CommonMark\Converter;
 use nostriphant\NIP19\Bech32;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Messenger\Envelope;
-use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Bundle\SecurityBundle\Security;
+use Psr\Log\NullLogger;
 
 final class ChapterControllerTest extends TestCase
 {
@@ -45,8 +50,6 @@ final class ChapterControllerTest extends TestCase
             ->with('= Intro')
             ->willReturn('<h1>Intro</h1>');
 
-        $bus = $this->createMock(MessageBusInterface::class);
-        $bus->expects(self::never())->method('dispatch');
         $booksLookup = $this->createMock(BooksChapterLookup::class);
         $booksLookup->expects(self::never())->method('find');
 
@@ -55,7 +58,6 @@ final class ChapterControllerTest extends TestCase
             $this->encodeNaddr(KindsEnum::PUBLICATION_CONTENT->value, $pubkey, 'intro'),
             $repository,
             $booksLookup,
-            $bus,
             $converter,
             $this->createMock(LoggerInterface::class),
         );
@@ -66,11 +68,10 @@ final class ChapterControllerTest extends TestCase
         self::assertArrayNotHasKey('parentPublication', $controller->renderedParameters);
     }
 
-    public function testDbMissDispatchesAsyncFetchAndRendersLoadingPage(): void
+    public function testDbAndBooksMissRendersLocalMissWithoutDispatch(): void
     {
         $pubkey = str_repeat('a', 64);
         $naddr = $this->encodeNaddr(KindsEnum::PUBLICATION_CONTENT->value, $pubkey, 'missing');
-        $lookupKey = EventLookupKey::forNaddr(KindsEnum::PUBLICATION_CONTENT->value, $pubkey, 'missing');
 
         $repository = $this->createMock(EventRepository::class);
         $repository->expects(self::once())
@@ -78,18 +79,6 @@ final class ChapterControllerTest extends TestCase
             ->with(KindsEnum::PUBLICATION_CONTENT->value, $pubkey, 'missing')
             ->willReturn(null);
         $repository->expects(self::never())->method('findReferencingEvents');
-
-        $bus = $this->createMock(MessageBusInterface::class);
-        $bus->expects(self::once())
-            ->method('dispatch')
-            ->with(self::callback(function (FetchEventFromRelaysMessage $message) use ($lookupKey, $pubkey): bool {
-                return $message->lookupKey === $lookupKey
-                    && $message->kind === KindsEnum::PUBLICATION_CONTENT->value
-                    && $message->pubkey === $pubkey
-                    && $message->identifier === 'missing'
-                    && $message->type === 'naddr';
-            }))
-            ->willReturn(new Envelope(new \stdClass()));
 
         $converter = $this->createMock(Converter::class);
         $converter->expects(self::never())->method('convertAsciiDocToHTML');
@@ -102,15 +91,13 @@ final class ChapterControllerTest extends TestCase
             $naddr,
             $repository,
             $booksLookup,
-            $bus,
             $converter,
             $this->createMock(LoggerInterface::class),
         );
 
         self::assertSame('rendered:chapter/loading.html.twig', $response->getContent());
         self::assertSame($naddr, $controller->renderedParameters['naddr']);
-        self::assertSame($lookupKey, $controller->renderedParameters['lookupKey']);
-        self::assertSame(EventLookupKey::topic($lookupKey), $controller->renderedParameters['lookupTopic']);
+        self::assertSame('30041:' . $pubkey . ':missing', $controller->renderedParameters['coordinate']);
     }
 
     public function testDbMissRendersBooksApiChapterWithoutDispatchingFetch(): void
@@ -125,8 +112,6 @@ final class ChapterControllerTest extends TestCase
         $booksLookup = $this->createMock(BooksChapterLookup::class);
         $booksLookup->expects(self::once())->method('find')
             ->with($pubkey, 'intro')->willReturn($chapter);
-        $bus = $this->createMock(MessageBusInterface::class);
-        $bus->expects(self::never())->method('dispatch');
         $converter = $this->createMock(Converter::class);
         $converter->expects(self::once())->method('convertAsciiDocToHTML')
             ->with('= Books chapter')->willReturn('<h1>Books chapter</h1>');
@@ -136,7 +121,6 @@ final class ChapterControllerTest extends TestCase
             $this->encodeNaddr(KindsEnum::PUBLICATION_CONTENT->value, $pubkey, 'intro'),
             $repository,
             $booksLookup,
-            $bus,
             $converter,
             $this->createMock(LoggerInterface::class),
         );
@@ -144,6 +128,42 @@ final class ChapterControllerTest extends TestCase
         self::assertSame('rendered:chapter/show.html.twig', $response->getContent());
         self::assertSame($chapter, $controller->renderedParameters['chapter']);
         self::assertSame('Books chapter', $controller->renderedParameters['title']);
+    }
+
+    public function testLocalChapterUsesFullConverterWithoutReplacingItsOutput(): void
+    {
+        $pubkey = str_repeat('a', 64);
+        $referenced = $this->encodeNaddr(30041, str_repeat('b', 64), 'other:part');
+        $chapter = $this->makeEvent(30041, $pubkey, 'intro', [['d', 'intro']], 'See nostr:' . $referenced);
+        $repository = $this->createMock(EventRepository::class);
+        $repository->method('findByNaddr')->willReturn($chapter);
+        $converter = $this->createMock(Converter::class);
+        $converter->expects(self::once())->method('convertAsciiDocToHTML')
+            ->with('See nostr:' . $referenced)
+            ->willReturn('<div class="nostr-deferred-embed" data-nostr-bech="' . $referenced . '" data-nostr-type="naddr"></div><span class="math">x</span>');
+        $controller = $this->makeController();
+        $controller->show(
+            $this->encodeNaddr(30041, $pubkey, 'intro'),
+            $repository,
+            $this->createMock(BooksChapterLookup::class),
+            $converter,
+            $this->createMock(LoggerInterface::class),
+        );
+        self::assertStringContainsString('nostr-deferred-embed', $controller->renderedParameters['content']);
+        self::assertStringContainsString('<span class="math">x</span>', $controller->renderedParameters['content']);
+    }
+
+    public function testChapterWithEmptySignedIdentifierCanBeRead(): void
+    {
+        $pubkey = str_repeat('a', 64);
+        $chapter = $this->makeEvent(30041, $pubkey, '', [['d', '']], 'Content');
+        $repository = $this->createMock(EventRepository::class);
+        $repository->expects(self::once())->method('findByNaddr')->with(30041, $pubkey, '')->willReturn($chapter);
+        $converter = $this->createMock(Converter::class);
+        $converter->expects(self::once())->method('convertAsciiDocToHTML')->willReturn('<p>Content</p>');
+        $controller = $this->makeController();
+        $response = $controller->show($this->encodeNaddr(30041, $pubkey, ''), $repository, $this->createMock(BooksChapterLookup::class), $converter, new NullLogger());
+        self::assertSame('rendered:chapter/show.html.twig', $response->getContent());
     }
 
     public function testNonChapterNaddrRedirectsToGenericEventRoute(): void
@@ -155,7 +175,6 @@ final class ChapterControllerTest extends TestCase
             $naddr,
             $this->createMock(EventRepository::class),
             $this->createMock(BooksChapterLookup::class),
-            $this->createMock(MessageBusInterface::class),
             $this->createMock(Converter::class),
             $this->createMock(LoggerInterface::class),
         );
@@ -166,7 +185,19 @@ final class ChapterControllerTest extends TestCase
 
     private function makeController(): ChapterController
     {
-        return new class($this->createMock(ContentAuthorAccessPolicy::class)) extends ChapterController {
+        $authors = $this->createMock(ContentAuthorAccessPolicy::class);
+        $access = new EventPreviewAccessPolicy(
+            $authors,
+            $this->createMock(DeletedEventRepository::class),
+            $this->createMock(HiddenCoordinateRepository::class),
+            new RecordIdentityService(),
+            $this->createMock(Security::class),
+            $this->createMock(UserMuteListService::class),
+            new NostrKeyService(),
+            new NullLogger(),
+            (new \ReflectionClass(ArticleAccessService::class))->newInstanceWithoutConstructor(),
+        );
+        return new class($authors, $access) extends ChapterController {
             public array $renderedParameters = [];
 
             public function render(string $view, array $parameters = [], ?Response $response = null): Response

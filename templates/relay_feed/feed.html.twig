@@ -6,7 +6,11 @@
 <div class="relay-feed"
      data-controller="content--relay-feed"
      data-content--relay-feed-topic-value="{{ mercure_topic }}"
-     data-content--relay-feed-keepalive-url-value="{{ path('relay_feed_keepalive', { key: relay_key }) }}"
+     data-content--relay-feed-status-url-value="{{ path('relay_feed_keepalive', { key: relay_key }) }}"
+     data-content--relay-feed-active-value="{{ feed_active ? 'true' : 'false' }}"
+     data-content--relay-feed-observing-label-value="{{ 'relay_feed.observing'|trans|e('html_attr') }}"
+     data-content--relay-feed-inactive-label-value="{{ 'relay_feed.inactive'|trans|e('html_attr') }}"
+     data-content--relay-feed-offline-label-value="{{ 'relay_feed.status_unavailable'|trans|e('html_attr') }}"
      data-content--relay-feed-muted-pubkeys-value="{{ muted_pubkeys|json_encode }}"
      data-content--relay-feed-by-label-value="{{ 'text.by'|trans|e('html_attr') }}"
      data-content--relay-feed-untitled-label-value="{{ 'relay_feed.untitled'|trans|e('html_attr') }}"
@@ -27,6 +31,9 @@
         </div>
         <div class="relay-feed__status">
             <span class="relay-feed__indicator" data-content--relay-feed-target="indicator"></span>
+            <span data-content--relay-feed-target="status" role="status">
+                {{ (feed_active ? 'relay_feed.observing' : 'relay_feed.inactive')|trans }}
+            </span>
             <span class="relay-feed__count" data-content--relay-feed-target="count">
                 {{ articles|length }}
             </span>
@@ -34,17 +41,26 @@
         </div>
     </div>
 
+    {% if app.user %}
+        <form method="post" action="{{ path('relay_feed_start') }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('relay_feed_start') }}">
+            <input type="hidden" name="relay_url" value="{{ relay_url }}">
+            <button type="submit" class="button">{{ 'relay_feed.resume_live'|trans }}</button>
+        </form>
+    {% else %}
+        <p>{{ 'relay_feed.login_to_start'|trans }}</p>
+    {% endif %}
+
     <div class="w-container">
         <div class="article-list" data-content--relay-feed-target="list">
             {% for article in articles %}
                 {% include 'relay_feed/_card.html.twig' with { article: article } %}
             {% else %}
                 <div class="relay-feed__empty" data-content--relay-feed-target="empty">
-                    <p>{{ 'relay_feed.waiting'|trans }}</p>
+                    <p>{{ 'relay_feed.empty_local'|trans }}</p>
                 </div>
             {% endfor %}
         </div>
     </div>
 </div>
 {% endblock %}
-

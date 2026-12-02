@@ -835,6 +835,8 @@ card:
 comments:
     loading: 'Chargement des commentaires…'
     noComments: 'Pas encore de commentaires.'
+    noLocalComments: 'Aucun commentaire disponible localement.'
+    localLoadFailed: 'Impossible de charger les commentaires disponibles localement.'
     writeComment: 'Écrivez votre commentaire'
     publishComment: 'Publier le commentaire'
     label: 'Commentaire'
@@ -1589,10 +1591,30 @@ reading_list_editor:
         description: 'La liste d’articles visible sert à construire l’événement. Votre extension NIP-07 ou votre signataire connecté le signera.'
         login_required: 'Une identité Nostr est requise pour publier cette liste.'
         event_preview: 'Aperçu de l’événement Nostr'
+editor_publish:
+    login_required: 'Connectez-vous pour publier.'
+    access_denied: 'Vous ne pouvez pas publier cet événement ou utiliser le relais sélectionné.'
+    unavailable: 'Le relais sélectionné est indisponible.'
+    unverified: 'Enregistré localement. La réception par les relais n’a pas pu être confirmée.'
+
+local_content:
+    not_available: 'Indisponible localement'
+
 relay_feed:
     untitled: 'Sans titre'
+    start_live: 'Démarrer le flux en direct'
+    resume_live: 'Reprendre le flux en direct'
+    login_to_start: 'Connectez-vous pour démarrer ou reprendre ce flux.'
+    observing: 'Affichage du flux existant'
+    inactive: 'Flux inactif'
+    status_unavailable: 'État du flux indisponible'
+    empty_local: 'Aucun article disponible localement.'
 
 chapter:
+    local_missing:
+        title: 'Chapitre indisponible localement'
+        detail: 'Ce chapitre n’est pas stocké localement.'
+        back_to_magazine: 'Retour à la publication'
     card:
         badge: 'Chapitre'
     placeholder:

@@ -7,18 +7,18 @@ namespace App\Controller;
 use App\Dto\EventWorkspace\EventPresentation;
 use App\Entity\Event as EventEntity;
 use App\Enum\KindsEnum;
-use App\Message\FetchEventFromRelaysMessage;
+use App\Repository\ArticleRepository;
 use App\Repository\EventRepository;
 use App\Service\Cache\RedisCacheService;
 use App\Service\EventWorkspace\EventPresentationFactory;
 use App\Service\EventWorkspace\EventPreviewAccessPolicy;
 use App\Service\GenericEventProjector;
-use App\Service\Nostr\EventLookupKey;
 use App\Service\Nostr\NostrClient;
 use App\Service\Nostr\NostrLinkParser;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\Reader\HighlightSourceVisibility;
 use App\Util\Nip10TagParser;
+use App\Util\CommonMark\Converter;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 
 use Exception;
@@ -60,9 +60,6 @@ class EventController extends AbstractController
     private function resolveRootOpEvent(
         object $event,
         EventRepository $eventRepository,
-        NostrClient $nostrClient,
-        GenericEventProjector $genericEventProjector,
-        LoggerInterface $logger,
     ): ?\stdClass {
         if ((int) ($event->kind ?? 0) !== KindsEnum::TEXT_NOTE->value) {
             return null;
@@ -87,24 +84,16 @@ class EventController extends AbstractController
             return $this->entityToObject($rootEntity);
         }
 
-        try {
-            $rawEvent = $nostrClient->getEventById($rootEventId, $rootReference['relays']);
-            if ($rawEvent !== null) {
-                $persisted = $genericEventProjector->projectEventFromNostrEvent(
-                    $rawEvent,
-                    $rootReference['relays'][0] ?? 'sync-root-fetch',
-                );
-
-                return $this->entityToObject($persisted);
-            }
-        } catch (\Throwable $e) {
-            $logger->warning('Synchronous relay fetch failed for root OP event', [
-                'eventId' => $rootEventId,
-                'error' => $e->getMessage(),
-            ]);
-        }
-
         return null;
+    }
+
+    private function localUnavailable(): Response
+    {
+        $response = $this->render('event/local_unavailable.html.twig');
+        $response->setPrivate();
+        $response->headers->addCacheControlDirective('no-store');
+
+        return $response;
     }
 
     private function classifyPublicationTarget(array $tags): string
@@ -287,16 +276,17 @@ class EventController extends AbstractController
         int $kind,
         string $pubkey,
         string $identifier,
-        EventRepository $eventRepository,
+        ?ArticleRepository $articleRepository,
         LoggerInterface $logger,
     ): ?Response {
         if (!$this->isArticleKind($kind)) {
             return null;
         }
 
-        $articleEntity = $eventRepository->getEntityManager()
-            ->getRepository(\App\Entity\Article::class)
-            ->findOneBy(['slug' => $identifier, 'pubkey' => $pubkey]);
+        if ($articleRepository === null) {
+            throw new \LogicException('Article repository is unavailable.');
+        }
+        $articleEntity = $articleRepository->findOneBy(['slug' => $identifier, 'pubkey' => $pubkey]);
 
         if (!$articleEntity) {
             return null;
@@ -348,12 +338,11 @@ class EventController extends AbstractController
         NostrLinkParser $nostrLinkParser,
         LoggerInterface $logger,
         EventRepository $eventRepository,
-        NostrClient $nostrClient,
-        GenericEventProjector $genericEventProjector,
         ?EventEntity $localEvent,
         ?EventPreviewAccessPolicy $previewAccess,
         ?EventPresentationFactory $presentations,
         ?HighlightSourceVisibility $highlightSources,
+        ?Converter $converter,
     ): Response {
         $this->authorAccess->assertReadable($event->pubkey);
         $isHighlight = (int) ($event->kind ?? 0) === KindsEnum::HIGHLIGHTS->value;
@@ -396,14 +385,11 @@ class EventController extends AbstractController
             $logger->info('Parsed Nostr links from content', ['count' => count($nostrLinks)]);
         }
 
-        $authorMetadata = $redisCacheService->getMetadata($event->pubkey);
+        $authorMetadata = $redisCacheService->getMetadata($event->pubkey, false);
 
         $opEvent = $this->resolveRootOpEvent(
             $event,
             $eventRepository,
-            $nostrClient,
-            $genericEventProjector,
-            $logger,
         );
         $hasHighlightOp = $opEvent !== null && (int) $opEvent->kind === KindsEnum::HIGHLIGHTS->value;
         if ($hasHighlightOp) {
@@ -414,7 +400,7 @@ class EventController extends AbstractController
                 $opEvent = null;
             }
         }
-        $opAuthorMetadata = $opEvent ? $redisCacheService->getMetadata($opEvent->pubkey) : null;
+        $opAuthorMetadata = $opEvent ? $redisCacheService->getMetadata($opEvent->pubkey, false) : null;
 
         $followPackProfiles = [];
         if (isset($event->kind) && $event->kind == 39089 && isset($event->tags)) {
@@ -426,7 +412,7 @@ class EventController extends AbstractController
             }
             if (!empty($pubkeys)) {
                 $logger->info('Batch fetching follow pack profiles', ['count' => count($pubkeys)]);
-                $metadataMap = $redisCacheService->getMultipleMetadata($pubkeys);
+                $metadataMap = $redisCacheService->getMultipleMetadata($pubkeys, false);
                 $followPackProfiles = array_map(fn($metadata) => $metadata->toStdClass(), $metadataMap);
             }
         }
@@ -437,7 +423,7 @@ class EventController extends AbstractController
             $highlightEventRef = $this->extractNip84EventReference($event->tags);
         }
 
-        $response = $this->render('event/index.html.twig', [
+        $render = fn (): Response => $this->render('event/index.html.twig', [
             'event' => $event,
             'author' => $authorMetadata,
             'opEvent' => $opEvent,
@@ -449,6 +435,14 @@ class EventController extends AbstractController
             'highlightGuestSource' => $highlightGuestSource,
             'hasHighlightOp' => $hasHighlightOp,
         ]);
+        // Keep nested metadata and body conversion local as well as the
+        // controller's own lookups. The nullable argument preserves direct
+        // controller callers; Symfony supplies the converter for HTTP routes.
+        $response = $converter === null
+            ? $render()
+            : $redisCacheService->withLocalMetadataOnly(
+                fn (): Response => $converter->withLocalRendering($render),
+            );
 
         $responseContent = $response->getContent();
         $hasEmbeddedHighlight = is_string($responseContent) && str_contains($responseContent, 'data-highlight-embed');
@@ -481,7 +475,9 @@ class EventController extends AbstractController
                           \App\Service\Nostr\UserRelayListService $userRelayListService,
                           ?EventPreviewAccessPolicy $previewAccess = null,
                           ?EventPresentationFactory $presentations = null,
-                          ?HighlightSourceVisibility $highlightSources = null): Response
+                          ?HighlightSourceVisibility $highlightSources = null,
+                          ?Converter $converter = null,
+                          ?ArticleRepository $articleRepository = null): Response
     {
         $logger->info('Accessing event page', ['nevent' => $nevent]);
 
@@ -512,54 +508,7 @@ class EventController extends AbstractController
                         $logger->info('Event found in database', ['eventId' => $eventId]);
                         $event = $this->entityToObject($dbEvent);
                     } else {
-                        // Synchronous fetch — notes are targeted limit-1 lookups,
-                        // no need to push the user to an async loading page.
-                        $logger->info('Note not in database, trying synchronous relay fetch', ['eventId' => $eventId]);
-                        try {
-                            $rawEvent = $nostrClient->getEventById($eventId);
-                        } catch (\Throwable $e) {
-                            $logger->warning('Synchronous relay fetch failed for note', [
-                                'eventId' => $eventId,
-                                'error' => $e->getMessage(),
-                            ]);
-                            $rawEvent = null;
-                        }
-
-                        if ($rawEvent !== null) {
-                            $this->authorAccess->assertReadable($rawEvent->pubkey);
-                            try {
-                                $persisted = $genericEventProjector->projectEventFromNostrEvent(
-                                    $rawEvent,
-                                    'sync-note-fetch',
-                                );
-                                $logger->info('Note found on relays and persisted', ['eventId' => $persisted->getId()]);
-                                $event = $this->entityToObject($persisted);
-                                break;
-                            } catch (\Throwable $e) {
-                                $logger->error('Synchronous note projection failed after relay hit', [
-                                    'eventId' => $rawEvent->id ?? $eventId,
-                                    'kind' => $rawEvent->kind ?? null,
-                                    'error' => $e->getMessage(),
-                                ]);
-                                $event = $rawEvent;
-                                break;
-                            }
-                        }
-
-                        // Sync fetch didn't find it — fall back to async broader search
-                        $lookupKey = 'note:' . $eventId;
-                        $logger->info('Note not found synchronously, dispatching async relay search', ['eventId' => $eventId]);
-                        $messageBus->dispatch(new FetchEventFromRelaysMessage(
-                            lookupKey: $lookupKey,
-                            type: 'note',
-                            eventId: $eventId,
-                        ));
-                        return $this->render('event/loading.html.twig', [
-                            'nevent' => $nevent,
-                            'lookupKey' => $lookupKey,
-                            'lookupTopic' => EventLookupKey::topic($lookupKey),
-                            'hasRelayHints' => false,
-                        ]);
+                        return $this->localUnavailable();
                     }
                     break;
 
@@ -571,12 +520,10 @@ class EventController extends AbstractController
                 case 'nevent':
                     // Handle nevent identifier (event with additional metadata) - check DB first
                     $eventId = $data->id;
-                    $relays = $data->relays ?? [];
                     $authorPubkey = $data->author ?? null;
                     $logger->info('Looking up nevent in database', [
                         'eventId' => $eventId,
                         'authorPubkey' => $authorPubkey,
-                        'hintRelays' => $relays,
                     ]);
 
                     $dbEvent = $eventRepository->findById($eventId);
@@ -584,84 +531,7 @@ class EventController extends AbstractController
                         $logger->info('Event found in database', ['eventId' => $eventId]);
                         $event = $this->entityToObject($dbEvent);
                     } else {
-                        // Enrich relay list with known author relays when we know the author,
-                        // but do not perform blocking NIP-65 network discovery in the HTTP
-                        // request. Relay hints should be tried immediately; the async fallback
-                        // can do the broader network relay-list lookup if needed.
-                        if ($authorPubkey) {
-                            try {
-                                $authorRelays = $userRelayListService->getRelaysForEventLookupCacheOrDb($authorPubkey);
-                                $logger->info('Resolved author relay list for nevent lookup', [
-                                    'authorPubkey' => $authorPubkey,
-                                    'authorRelays' => $authorRelays,
-                                ]);
-                                // Merge: hint relays first, then author relays (dedup)
-                                foreach ($authorRelays as $ar) {
-                                    if (!in_array($ar, $relays, true)) {
-                                        $relays[] = $ar;
-                                    }
-                                }
-                            } catch (\Throwable $e) {
-                                $logger->warning('Failed to resolve author relay list', [
-                                    'authorPubkey' => $authorPubkey,
-                                    'error' => $e->getMessage(),
-                                ]);
-                            }
-                        }
-
-                        // Synchronous fetch — targeted limit-1 lookup, the user
-                        // is explicitly looking for this event so a brief wait is fine.
-                        $logger->info('nevent not in database, querying relays synchronously', [
-                            'eventId' => $eventId,
-                            'relays' => $relays,
-                        ]);
-                        try {
-                            $rawEvent = $nostrClient->getEventById($eventId, $relays);
-                        } catch (\Throwable $e) {
-                            $logger->warning('Synchronous relay fetch failed for nevent', [
-                                'eventId' => $eventId,
-                                'error' => $e->getMessage(),
-                            ]);
-                            $rawEvent = null;
-                        }
-
-                        if ($rawEvent !== null) {
-                            $this->authorAccess->assertReadable($rawEvent->pubkey);
-                            try {
-                                $persisted = $genericEventProjector->projectEventFromNostrEvent(
-                                    $rawEvent,
-                                    $relays[0] ?? 'sync-nevent-fetch',
-                                );
-                                $logger->info('Event found on relays and persisted', ['eventId' => $persisted->getId()]);
-                                $event = $this->entityToObject($persisted);
-                                break;
-                            } catch (\Throwable $e) {
-                                $logger->error('Synchronous nevent projection failed after relay hit', [
-                                    'eventId' => $rawEvent->id ?? $eventId,
-                                    'kind' => $rawEvent->kind ?? null,
-                                    'error' => $e->getMessage(),
-                                ]);
-                                $event = $rawEvent;
-                                break;
-                            }
-                        }
-
-                        // Sync fetch didn't find it — fall back to async broader search
-                        $lookupKey = EventLookupKey::forNevent($eventId);
-                        $logger->info('nevent not found synchronously, dispatching async relay search', ['eventId' => $eventId]);
-                        $messageBus->dispatch(new FetchEventFromRelaysMessage(
-                            lookupKey: $lookupKey,
-                            type: 'nevent',
-                            eventId: $eventId,
-                            pubkey: $authorPubkey,
-                            relays: $relays,
-                        ));
-                        return $this->render('event/loading.html.twig', [
-                            'nevent' => $nevent,
-                            'lookupKey' => $lookupKey,
-                            'lookupTopic' => EventLookupKey::topic($lookupKey),
-                            'hasRelayHints' => !empty($data->relays),
-                        ]);
+                        return $this->localUnavailable();
                     }
                     break;
 
@@ -669,22 +539,21 @@ class EventController extends AbstractController
                     // Handle naddr (parameterized replaceable event) - check DB first
                     $naddrKind = (int) ($data->kind ?? 0);
                     $naddrPubkey = (string) ($data->pubkey ?? '');
-                    $naddrIdentifier = trim((string) ($data->identifier ?? ''));
-                    $relays = $data->relays ?? [];
+                    $naddrIdentifier = (string) ($data->identifier ?? '');
                     $logger->info('Looking up naddr in database', [
                         'kind' => $naddrKind,
                         'pubkey' => $naddrPubkey,
                         'identifier' => $naddrIdentifier,
                     ]);
 
-                    // Canonicalize long-form naddr links to the article route.
-                    // The article controller already handles relay fetch fallback.
-                    if ($naddrKind === KindsEnum::LONGFORM->value && $naddrPubkey !== '' && $naddrIdentifier !== '') {
+                    // Preserve the established specialist routes.
+                    if ($naddrKind === KindsEnum::LONGFORM->value && $naddrPubkey !== '') {
                         try {
-                            return $this->redirectToRoute('author-article-slug', [
-                                'npub' => $this->npubFromPubkey($naddrPubkey),
-                                'slug' => $naddrIdentifier,
-                            ]);
+                            $npub = $this->npubFromPubkey($naddrPubkey);
+                            return $this->redirectToRoute(
+                                $naddrIdentifier === '' ? 'author-article-empty' : 'author-article-slug',
+                                $naddrIdentifier === '' ? ['npub' => $npub] : ['npub' => $npub, 'slug' => $naddrIdentifier],
+                            );
                         } catch (\Throwable $e) {
                             $logger->warning('Failed to canonicalize long-form naddr to article route', [
                                 'pubkey' => $naddrPubkey,
@@ -694,7 +563,7 @@ class EventController extends AbstractController
                         }
                     }
 
-                    if ($naddrKind === KindsEnum::PUBLICATION_CONTENT->value && $naddrPubkey !== '' && $naddrIdentifier !== '') {
+                    if ($naddrKind === KindsEnum::PUBLICATION_CONTENT->value && $naddrPubkey !== '') {
                         return $this->redirectToRoute('chapter', ['naddr' => $nevent]);
                     }
 
@@ -705,7 +574,7 @@ class EventController extends AbstractController
                             $naddrKind,
                             $naddrPubkey,
                             $naddrIdentifier,
-                            $eventRepository,
+                            $articleRepository,
                             $logger,
                         );
                         if ($articleRedirect instanceof Response) {
@@ -720,41 +589,11 @@ class EventController extends AbstractController
                             'kind' => $naddrKind,
                         ]);
                         $event = $this->entityToObject($dbEvent);
-
-                        // For article kinds, ensure the Article projection exists.
-                        // The Event may have been ingested via GenericEventProjector
-                        // without a corresponding Article entity — recover here.
+                        // A missing projection cannot establish draft ownership
+                        // or long-form entitlement. Never expose the raw event
+                        // merely because read-time projection is now disabled.
                         if ($this->isArticleKind($naddrKind)) {
-                            try {
-                                $this->articleEventProjector->projectArticleFromEvent(
-                                    $event,
-                                    'db-naddr-recovery',
-                                );
-                            } catch (\Throwable $e) {
-                                $logger->warning('Article projection recovery failed for naddr DB hit', [
-                                    'kind' => $naddrKind,
-                                    'pubkey' => $naddrPubkey,
-                                    'identifier' => $naddrIdentifier,
-                                    'error' => $e->getMessage(),
-                                ]);
-                            }
-
-                            $articleRedirect = $this->redirectArticleIfProjected(
-                                $naddrKind,
-                                $naddrPubkey,
-                                $naddrIdentifier,
-                                $eventRepository,
-                                $logger,
-                            );
-                            if ($articleRedirect instanceof Response) {
-                                return $articleRedirect;
-                            }
-
-                            $logger->warning('Event found but Article entity not found, rendering generic event page', [
-                                'kind' => $naddrKind,
-                                'pubkey' => $naddrPubkey,
-                                'identifier' => $naddrIdentifier,
-                            ]);
+                            throw new NotFoundHttpException('Event not found');
                         }
 
                         $curationRedirect = $this->redirectCurationIfNeeded($naddrKind, $naddrPubkey, $naddrIdentifier, $logger);
@@ -770,135 +609,15 @@ class EventController extends AbstractController
                             $nostrLinkParser,
                             $logger,
                             $eventRepository,
-                            $nostrClient,
-                            $genericEventProjector,
                             $dbEvent,
                             $previewAccess,
                             $presentations,
                             $highlightSources,
+                            $converter,
                         );
                     }
 
-                    // Synchronous fetch — targeted limit-1 lookup, the user
-                    // is explicitly looking for this event so a brief wait is fine.
-                    // getEventByNaddr prioritises hint relays plus cached/DB author relays;
-                    // it must not perform blocking NIP-65 network discovery here.
-                    $logger->info('naddr not in database, querying relays synchronously', [
-                        'kind' => $naddrKind,
-                        'pubkey' => $naddrPubkey,
-                        'identifier' => $naddrIdentifier,
-                        'relays' => $relays,
-                    ]);
-                    try {
-                        $rawEvent = $nostrClient->getEventByNaddr([
-                            'kind' => $naddrKind,
-                            'pubkey' => $naddrPubkey,
-                            'identifier' => $naddrIdentifier,
-                            'relays' => $relays,
-                        ], allowRelayListNetworkFetch: false);
-                    } catch (\Throwable $e) {
-                        $logger->warning('Synchronous relay fetch failed for naddr', [
-                            'kind' => $naddrKind,
-                            'pubkey' => $naddrPubkey,
-                            'identifier' => $naddrIdentifier,
-                            'error' => $e->getMessage(),
-                        ]);
-                        $rawEvent = null;
-                    }
-
-                    if ($rawEvent !== null) {
-                        $this->authorAccess->assertReadable($rawEvent->pubkey);
-                        $relaySource = $relays[0] ?? 'sync-naddr-fetch';
-                        try {
-                            $persisted = $genericEventProjector->projectEventFromNostrEvent(
-                                $rawEvent,
-                                $relaySource,
-                            );
-                            $rawKind = (int) ($rawEvent->kind ?? 0);
-                            if ($this->isArticleKind($rawKind)) {
-                                try {
-                                    $this->articleEventProjector->projectArticleFromEvent(
-                                        $rawEvent,
-                                        $relaySource,
-                                    );
-                                } catch (\Throwable $e) {
-                                    $logger->warning('Article projection failed during naddr sync fetch', [
-                                        'eventId' => $rawEvent->id ?? null,
-                                        'kind' => $rawKind,
-                                        'error' => $e->getMessage(),
-                                    ]);
-                                }
-                            }
-                            $logger->info('Event found on relays and persisted', [
-                                'eventId' => $persisted->getId(),
-                                'kind' => $naddrKind,
-                            ]);
-                            $event = $this->entityToObject($persisted);
-                        } catch (\Throwable $e) {
-                            $logger->error('Synchronous naddr projection failed after relay hit', [
-                                'eventId' => $rawEvent->id ?? null,
-                                'kind' => $rawEvent->kind ?? $naddrKind,
-                                'pubkey' => $naddrPubkey,
-                                'identifier' => $naddrIdentifier,
-                                'error' => $e->getMessage(),
-                            ]);
-                            $event = $rawEvent;
-                        }
-
-                        $articleRedirect = $this->redirectArticleIfProjected(
-                            (int) ($event->kind ?? $naddrKind),
-                            $naddrPubkey,
-                            $naddrIdentifier,
-                            $eventRepository,
-                            $logger,
-                        );
-                        if ($articleRedirect instanceof Response) {
-                            return $articleRedirect;
-                        }
-
-                        $curationRedirect = $this->redirectCurationIfNeeded($naddrKind, $naddrPubkey, $naddrIdentifier, $logger);
-                        if ($curationRedirect instanceof Response && isset($persisted)) {
-                            return $curationRedirect;
-                        }
-
-                        return $this->renderEventResponse(
-                            $event,
-                            $nevent,
-                            $request,
-                            $redisCacheService,
-                            $nostrLinkParser,
-                            $logger,
-                            $eventRepository,
-                            $nostrClient,
-                            $genericEventProjector,
-                            null,
-                            $previewAccess,
-                            $presentations,
-                            $highlightSources,
-                        );
-                    }
-
-                    // Sync fetch didn't find it — fall back to async as last resort
-                    $lookupKey = EventLookupKey::forNaddr($naddrKind, $naddrPubkey, $naddrIdentifier);
-                    $logger->info('naddr not found synchronously, dispatching async relay search', [
-                        'kind' => $naddrKind,
-                        'pubkey' => $naddrPubkey,
-                        'identifier' => $naddrIdentifier,
-                    ]);
-                    $messageBus->dispatch(new FetchEventFromRelaysMessage(
-                        lookupKey: $lookupKey,
-                        type: 'naddr',
-                        kind: $naddrKind,
-                        pubkey: $naddrPubkey,
-                        identifier: $naddrIdentifier,
-                        relays: $relays,
-                    ));
-                    return $this->render('event/loading.html.twig', [
-                        'nevent' => $nevent,
-                        'lookupKey' => $lookupKey,
-                        'lookupTopic' => EventLookupKey::topic($lookupKey),
-                        'hasRelayHints' => !empty($relays),
-                    ]);
+                    return $this->localUnavailable();
 
                 default:
                     $logger->error('Unsupported event type', ['type' => $decoded->type]);
@@ -918,12 +637,11 @@ class EventController extends AbstractController
                 $nostrLinkParser,
                 $logger,
                 $eventRepository,
-                $nostrClient,
-                $genericEventProjector,
                 $dbEvent ?? null,
                 $previewAccess,
                 $presentations,
                 $highlightSources,
+                $converter,
             );
 
         } catch (Exception $e) {

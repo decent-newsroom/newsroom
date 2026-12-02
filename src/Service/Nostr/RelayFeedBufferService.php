@@ -13,7 +13,8 @@ use App\Util\RelayUrlNormalizer;
  *   - relay_feed:url:{key}    — the canonical relay URL (TTL 1 h)
  *   - relay_feed:buffer:{key} — LPUSH list of JSON-encoded raw cards, trimmed to 100 (TTL 1 h)
  *   - relay_feed:seen:{key}   — SET of already-seen event IDs for dedup (TTL 1 h)
- *   - relay_feed:active:{key} — presence flag renewed by page views / keepalives (TTL 10 min)
+ *   - relay_feed:active:{key} — subscription intent (TTL 10 min); renewed by explicit
+ *     public Start/Resume and the existing Essayist home/keepalive producer
  */
 class RelayFeedBufferService
 {
@@ -50,7 +51,8 @@ class RelayFeedBufferService
     }
 
     /**
-     * Mark the feed as actively wanted (renewed by page loads and keepalive pings).
+     * Renew subscription intent. Public relay-feed page/status reads must never
+     * call this. The existing Essayist producer still renews it for compatibility.
      */
     public function markActive(string $key): void
     {

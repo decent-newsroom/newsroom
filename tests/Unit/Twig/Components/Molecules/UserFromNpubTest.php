@@ -85,4 +85,30 @@ class UserFromNpubTest extends TestCase
 
         $component->mount('nprofile1qqsp8j8tj');
     }
+
+    /** @dataProvider suppliedMetadata */
+    public function testLocalOnlySuppressesHintAndMissRefresh(bool $supplied): void
+    {
+        $cache = $this->createMock(RedisCacheService::class);
+        if ($supplied) {
+            $cache->expects(self::never())->method('getMetadata');
+        } else {
+            $cache->expects(self::once())->method('getMetadata')
+                ->with(self::PUBKEY, false)
+                ->willReturn(UserMetadata::createDefault(self::PUBKEY));
+        }
+        $dispatcher = $this->createMock(ProfileUpdateDispatcher::class);
+        $dispatcher->expects(self::never())->method('dispatch');
+        $component = new UserFromNpub($cache, $dispatcher);
+        $component->mount($this->npub(), $supplied ? (object) ['name' => 'Jane'] : null,
+            'wss://relay.example', false);
+
+        self::assertNotNull($component->user);
+    }
+
+    public static function suppliedMetadata(): iterable
+    {
+        yield 'cache miss' => [false];
+        yield 'provided metadata' => [true];
+    }
 }

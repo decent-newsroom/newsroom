@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## v0.1.1
+
+- [Fix] Report relay lookup and article projection failures accurately, and retry projection of locally stored article events.
+- [Improvement] Make relay feed viewing and status checks read-only; starting or resuming a feed requires an explicit signed-in action.
+- [Improvement] Read comments and highlights locally without scheduling refreshes when those views load.
+- [Improvement] Resolve author curation sets and their members locally without starting a relay fetch when the set page opens.
+- [Improvement] Read article pages from local projections without acquiring missing articles during page loads.
+- [Improvement] Resolve event links and their root events locally without relay lookups or automatic fetch jobs on a miss.
+- [Improvement] Show a local-missing state for standalone chapters instead of automatically starting a relay fetch; unsafe legacy missing-target fetches are disabled.
+- [Fix] Require the signed-in author for editor publishing and report unverified relay delivery instead of claiming relay confirmation.
+
+
 ## v0.1.0
 
 - [Fix] Allow Bookshelf publications and chapters with source links in `s` tags to open and appear in workspace previews.

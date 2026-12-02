@@ -274,13 +274,14 @@ export default class extends Controller {
             const result = await this.publishSigned(signedEvent);
             console.log('[translation-helper] Publish result:', result);
 
-            if (result.relayResults) {
+            if (result.relayResults && !result.relayConfirmationUnverified) {
                 this.displayRelayResults(result.relayResults);
             }
 
-            this.showSuccess('Translation published successfully!');
+            this.showSuccess(result.localCommit && result.relayConfirmationUnverified
+                ? result.message : 'Translation published successfully!');
 
-            if (result.redirectUrl) {
+            if (result.redirectUrl && !result.relayConfirmationUnverified) {
                 setTimeout(() => {
                     window.location.href = result.redirectUrl;
                 }, 2000);
@@ -376,5 +377,4 @@ export default class extends Controller {
         }
     }
 }
-
 

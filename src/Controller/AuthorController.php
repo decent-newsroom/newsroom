@@ -9,13 +9,10 @@ use App\Entity\Event;
 use App\Entity\Magazine;
 use App\Enum\KindsEnum;
 use App\Message\RevalidateProfileCacheMessage;
-use App\Message\FetchMissingCurationMediaMessage;
 use App\ReadModel\RedisView\RedisViewFactory;
 use App\Service\Cache\RedisCacheService;
 use App\Service\Cache\RedisViewStore;
-use App\Service\GenericEventProjector;
 use App\Service\Nostr\NostrLinkParser;
-use App\Service\Nostr\NostrClient;
 use App\Repository\ArticleRepository;
 // NOTE: This controller uses ArticleRepository directly (bypasses search service)
 // to ensure article tabs are accurate regardless of Elasticsearch index lag.
@@ -354,9 +351,6 @@ class AuthorController extends AbstractController
         int $kind,
         string $slug,
         EntityManagerInterface $em,
-        MessageBusInterface $messageBus,
-        NostrClient $nostrClient,
-        GenericEventProjector $genericEventProjector,
         LoggerInterface $logger,
         ?string $npub = null,
         ?string $vanity = null,
@@ -412,50 +406,6 @@ class AuthorController extends AbstractController
         }
 
         if (!$curation) {
-            $logger->info('Curation set not found locally, trying relay fallback', [
-                'kind' => $kind,
-                'pubkey' => $pubkeyHex,
-                'slug' => $slug,
-            ]);
-
-            $remoteEvent = $nostrClient->getEventByNaddr([
-                'kind' => $kind,
-                'pubkey' => $pubkeyHex,
-                'identifier' => $slug,
-                'relays' => [],
-            ]);
-
-            if ($remoteEvent !== null) {
-                try {
-                    $curation = $genericEventProjector->projectEventFromNostrEvent($remoteEvent, 'curation-route-fallback');
-                } catch (\Throwable $e) {
-                    $logger->warning('Failed to persist curation set fetched from relay fallback', [
-                        'kind' => $kind,
-                        'pubkey' => $pubkeyHex,
-                        'slug' => $slug,
-                        'error' => $e->getMessage(),
-                    ]);
-
-                    $curation = new Event();
-                    $curation->setId((string) ($remoteEvent->id ?? ''));
-                    $curation->setKind((int) ($remoteEvent->kind ?? $kind));
-                    $curation->setPubkey((string) ($remoteEvent->pubkey ?? $pubkeyHex));
-                    $curation->setContent((string) ($remoteEvent->content ?? ''));
-                    $curation->setCreatedAt((int) ($remoteEvent->created_at ?? time()));
-                    $curation->setTags(array_map(static function ($tag) {
-                        if ($tag instanceof \stdClass) {
-                            $tag = (array) $tag;
-                        }
-
-                        return is_array($tag) ? array_values($tag) : [];
-                    }, is_array($remoteEvent->tags ?? null) ? $remoteEvent->tags : []));
-                    $curation->setSig((string) ($remoteEvent->sig ?? ''));
-                    $curation->extractAndSetDTag();
-                }
-            }
-        }
-
-        if (!$curation) {
             throw $this->createNotFoundException('Curation set not found');
         }
 
@@ -473,7 +423,6 @@ class AuthorController extends AbstractController
         $items = [];
         $coordinates = [];
         $eventIds = [];
-        $relayHints = [];
         $eventRelayMap = []; // event ID → relay hint URL
 
         foreach ($curation->getTags() as $tag) {
@@ -481,9 +430,6 @@ class AuthorController extends AbstractController
 
             if ($tag[0] === 'a') {
                 $coordinates[] = $tag[1];
-                if (isset($tag[2]) && is_string($tag[2]) && $tag[2] !== '') {
-                    $relayHints[] = $tag[2];
-                }
                 $items[] = [
                     'type' => 'coordinate',
                     'value' => $tag[1],
@@ -493,7 +439,6 @@ class AuthorController extends AbstractController
                 $eventIds[] = $tag[1];
                 $eTagRelay = (isset($tag[2]) && is_string($tag[2]) && $tag[2] !== '') ? $tag[2] : null;
                 if ($eTagRelay) {
-                    $relayHints[] = $eTagRelay;
                     $eventRelayMap[$tag[1]] = $eTagRelay;
                 }
                 $items[] = [
@@ -582,16 +527,6 @@ class AuthorController extends AbstractController
 
         $missingEventIds = array_values(array_unique($missingEventIds));
         $missingCoordinates = array_values(array_unique($missingCoordinates ?? []));
-        if ($missingEventIds !== [] || $missingCoordinates !== []) {
-            $messageBus->dispatch(new FetchMissingCurationMediaMessage(
-                $curation->getId(),
-                $missingEventIds,
-                array_values(array_unique($relayHints)),
-                $pubkeyHex,
-                $missingCoordinates,
-            ));
-        }
-
         // For articles/notes (30004), resolve ALL referenced items (any kind)
         $articles = [];
         $genericEvents = [];
@@ -632,7 +567,7 @@ class AuthorController extends AbstractController
                     continue;
                 }
 
-                // Not found anywhere — placeholder + mark for async fetch
+                // Not found locally — keep the reference as a placeholder.
                 $missingCurationCoordinates[] = $coord;
                 if (in_array($coordKindInt, $articleKinds, true)) {
                     $articles[] = (object)[
@@ -681,17 +616,7 @@ class AuthorController extends AbstractController
                 }
             }
 
-            // Dispatch async fetch for missing items
             $missingCurationCoordinates = array_values(array_unique($missingCurationCoordinates));
-            if ($missingEventIds !== [] || $missingCurationCoordinates !== []) {
-                $messageBus->dispatch(new FetchMissingCurationMediaMessage(
-                    $curation->getId(),
-                    $missingEventIds,
-                    array_values(array_unique($relayHints)),
-                    $pubkeyHex,
-                    $missingCurationCoordinates,
-                ));
-            }
         }
 
         $logger->info('Curation set loaded', [
@@ -721,7 +646,7 @@ class AuthorController extends AbstractController
             'mediaEvents' => $mediaEvents,
             'articles' => $articles,
             'genericEvents' => $genericEvents ?? [],
-            'hasPendingMediaSync' => $totalMissing > 0,
+            'hasPendingMediaSync' => false,
             'curationMediaSyncTopic' => sprintf('/curation/%s/media-sync', $curation->getId()),
             'pendingMediaCount' => $totalMissing,
         ]);

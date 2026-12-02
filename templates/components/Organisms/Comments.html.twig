@@ -11,6 +11,9 @@
         <div class="comments-loading" data-content--comments-mercure-target="loading">{{ 'comments.loading'|trans }}</div>
     {% endif %}
     <div class="comments-list" data-content--comments-mercure-target="list" {% if loading %}style="display:none"{% endif %}>
+        {% if loadFailed %}
+            <div class="comments-error" role="alert">{{ 'comments.localLoadFailed'|trans }}</div>
+        {% endif %}
         {% if reactions is not empty %}
             <div class="comment-reactions" aria-label="{{ 'comments.reactions.label'|trans }}">
                 {% for reaction in reactions %}
@@ -105,7 +108,9 @@
                 {% endif %}
             </div>
         {% else %}
-            <div class="no-comments">{{ 'comments.noComments'|trans }}</div>
+            {% if not loadFailed %}
+                <div class="no-comments">{{ 'comments.noLocalComments'|trans }}</div>
+            {% endif %}
         {% endfor %}
     </div>
 

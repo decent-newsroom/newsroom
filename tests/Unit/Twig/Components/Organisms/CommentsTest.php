@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Twig\Components\Organisms;
 
 use App\Repository\EventRepository;
+use App\Entity\Event;
 use App\Service\Cache\RedisCacheService;
-use App\Service\DispatchThrottle;
 use App\Service\Nostr\NostrLinkParser;
 use App\Twig\Components\Organisms\Comments;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\Messenger\MessageBusInterface;
+use Psr\Log\NullLogger;
 
 final class CommentsTest extends TestCase
 {
@@ -21,8 +21,7 @@ final class CommentsTest extends TestCase
             new NostrLinkParser($this->createMock(LoggerInterface::class)),
             $this->createMock(RedisCacheService::class),
             $this->createMock(EventRepository::class),
-            $this->createMock(MessageBusInterface::class),
-            $this->createMock(DispatchThrottle::class),
+            new NullLogger(),
         );
 
         $rootAuthor = str_repeat('a', 64);
@@ -85,8 +84,7 @@ final class CommentsTest extends TestCase
             new NostrLinkParser($this->createMock(LoggerInterface::class)),
             $this->createMock(RedisCacheService::class),
             $this->createMock(EventRepository::class),
-            $this->createMock(MessageBusInterface::class),
-            $this->createMock(DispatchThrottle::class),
+            new NullLogger(),
         );
 
         $articleAuthor = str_repeat('a', 64);
@@ -143,6 +141,130 @@ final class CommentsTest extends TestCase
 
         self::assertArrayNotHasKey('-', $component->reactions);
         self::assertFalse($component->loading);
+    }
+
+    public function testMountReadsCommentsAndReplyProfilesLocally(): void
+    {
+        $author = str_repeat('a', 64);
+        $referenced = str_repeat('b', 64);
+        $coordinate = '30023:' . $author . ':article';
+        $comment = new Event();
+        $comment->setId(str_repeat('c', 64));
+        $comment->setKind(1111);
+        $comment->setPubkey($author);
+        $comment->setContent('Local reply');
+        $comment->setTags([['A', $coordinate], ['k', '1111'], ['p', $referenced]]);
+
+        $repository = $this->createMock(EventRepository::class);
+        $repository->expects(self::once())->method('findCommentsByCoordinate')
+            ->with($coordinate)->willReturn([$comment]);
+        $cache = $this->createMock(RedisCacheService::class);
+        $cache->expects(self::exactly(2))->method('getMultipleMetadata')
+            ->willReturnCallback(static function (array $pubkeys, bool $refreshOnMiss) use ($author, $referenced): array {
+                self::assertFalse($refreshOnMiss);
+                return match ($pubkeys) {
+                    [$author] => [$author => (object) ['display_name' => 'Author']],
+                    [$referenced] => [$referenced => (object) ['display_name' => 'Referenced']],
+                    default => throw new \LogicException('Unexpected profile lookup'),
+                };
+            });
+        $component = new Comments(new NostrLinkParser($this->createMock(LoggerInterface::class)), $cache, $repository, new NullLogger());
+
+        $component->mount($coordinate, $author);
+
+        self::assertFalse($component->loading);
+        self::assertSame('Local reply', $component->list[0]['content']);
+        self::assertSame(['Referenced'], $component->replyingTo[$comment->getId()]);
+        self::assertSame('Author', $component->authorsMetadata[$author]->display_name);
+    }
+
+    public function testMountWithNoLocalCommentsFinishesWithoutMetadataLookup(): void
+    {
+        $repository = $this->createMock(EventRepository::class);
+        $repository->expects(self::once())->method('findCommentsByCoordinate')->willReturn([]);
+        $cache = $this->createMock(RedisCacheService::class);
+        $cache->expects(self::never())->method('getMultipleMetadata');
+        $component = new Comments(new NostrLinkParser($this->createMock(LoggerInterface::class)), $cache, $repository, new NullLogger());
+
+        $component->mount('missing');
+
+        self::assertSame([], $component->list);
+        self::assertFalse($component->loading);
+        self::assertFalse($component->loadFailed);
+    }
+
+    public function testMountHydratesZapSenderLocally(): void
+    {
+        $recipient = str_repeat('a', 64);
+        $sender = str_repeat('b', 64);
+        $zap = new Event();
+        $zap->setId(str_repeat('c', 64));
+        $zap->setKind(9735);
+        $zap->setPubkey($recipient);
+        $zap->setTags([['description', '{"tags":[]}'], ['P', $sender]]);
+        $repository = $this->createMock(EventRepository::class);
+        $repository->method('findCommentsByCoordinate')->willReturn([$zap]);
+        $cache = $this->createMock(RedisCacheService::class);
+        $cache->expects(self::once())->method('getMultipleMetadata')
+            ->with([$recipient, $sender], false)
+            ->willReturn([$sender => (object) ['display_name' => 'Zapper']]);
+        $component = new Comments(new NostrLinkParser($this->createMock(LoggerInterface::class)), $cache, $repository, new NullLogger());
+
+        $component->mount('coordinate');
+
+        self::assertSame($sender, $component->zappers[$zap->getId()]);
+        self::assertSame('Zapper', $component->authorsMetadata[$sender]->display_name);
+    }
+
+    public function testDatabaseFailureIsLoggedAndNotReportedAsSuccessfulEmptyRead(): void
+    {
+        $failure = new \RuntimeException('Database unavailable');
+        $repository = $this->createMock(EventRepository::class);
+        $repository->method('findCommentsByCoordinate')->willThrowException($failure);
+        $cache = $this->createMock(RedisCacheService::class);
+        $cache->expects(self::never())->method('getMultipleMetadata');
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('error')->with(
+            'Unable to load locally available comments.',
+            ['coordinate' => 'missing', 'exception' => $failure],
+        );
+        $component = new Comments(new NostrLinkParser(new NullLogger()), $cache, $repository, $logger);
+
+        $component->mount('missing');
+
+        self::assertTrue($component->loadFailed);
+        self::assertFalse($component->loading);
+        self::assertSame([], $component->list);
+
+        $component->loadComments('{"comments":[],"profiles":{}}');
+        self::assertFalse($component->loadFailed);
+    }
+
+    public function testTemplateDistinguishesLocalEmptyAndFailedReads(): void
+    {
+        $twig = new \Twig\Environment(new \Twig\Loader\FilesystemLoader(dirname(__DIR__, 5) . '/templates'));
+        $twig->addFilter(new \Twig\TwigFilter('trans', static fn (string $key): string => $key));
+        $twig->addFunction(new \Twig\TwigFunction('stimulus_controller', static fn (): string => ''));
+        $twig->addFunction(new \Twig\TwigFunction('stimulus_target', static fn (): string => ''));
+        $twig->addFunction(new \Twig\TwigFunction('ux_icon', static fn (): string => ''));
+        $attributes = new class {
+            public function defaults(mixed $value): self { return $this; }
+            public function __toString(): string { return ''; }
+        };
+        $context = [
+            'attributes' => $attributes, 'current' => 'missing', 'loading' => false,
+            'list' => [], 'reactions' => [], 'loadFailed' => false,
+        ];
+        $empty = $twig->render('components/Organisms/Comments.html.twig', $context);
+        self::assertStringContainsString('comments.noLocalComments', $empty);
+        self::assertStringNotContainsString('comments.noComments', $empty);
+        self::assertStringNotContainsString('comments.localLoadFailed', $empty);
+
+        $context['loadFailed'] = true;
+        $failed = $twig->render('components/Organisms/Comments.html.twig', $context);
+        self::assertStringContainsString('comments.localLoadFailed', $failed);
+        self::assertStringContainsString('role="alert"', $failed);
+        self::assertStringNotContainsString('comments.noLocalComments', $failed);
     }
 
     /**

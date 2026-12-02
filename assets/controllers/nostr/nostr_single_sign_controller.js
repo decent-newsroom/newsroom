@@ -40,11 +40,6 @@ export default class extends Controller {
   handleSignEvent(e) {
     const { nostrEvent, formData, requestFields } = e.detail || {};
     this.signAndPublishEvent(nostrEvent, requestFields, formData)
-      .then((success) => {
-        if (success) {
-          this.showStatus('Signing process completed.');
-        }
-      })
       .catch((error) => {
         console.error('[nostr_single_sign] Event handoff failed:', error);
         this.showError(error.message || 'Publish failed');
@@ -161,10 +156,12 @@ export default class extends Controller {
 
       this.showStatus('Publishing…');
       const result = await this.publishSigned(signed, requestFields, formData);
-      console.log('[nostr_single_sign] Event published successfully');
+      console.log('[nostr_single_sign] Publish request completed');
 
       // Handle redirect based on whether it's a draft or published article
-      if (result.isDraft) {
+      if (result.localCommit && result.relayConfirmationUnverified) {
+        this.showSuccess(result.message);
+      } else if (result.isDraft) {
         this.showSuccess('Draft saved successfully!');
         // Stay on current page for drafts
       } else {
@@ -219,7 +216,7 @@ export default class extends Controller {
     }
 
     // Display relay results if available
-    if (result.relayResults) {
+    if (result.relayResults && !result.relayConfirmationUnverified) {
       this.displayRelayResults(result.relayResults);
     }
 

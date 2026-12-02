@@ -14,18 +14,17 @@ export default class extends Controller {
         topic: String,
         reloadUrl: String,
         frameId: String,
+        token: String,
+        errorMessage: String,
+        timeoutMessage: String,
+        fetchingMessage: String,
         timeout: { type: Number, default: 30000 },
     };
 
     static targets = ['button', 'spinner', 'notFound', 'error', 'slowNotice', 'statusHeading', 'statusDetail'];
 
-    connect() {
-        if (this.hasTopicValue && this.topicValue) {
-            this._subscribe(this.topicValue);
-        }
-    }
-
     disconnect() {
+        this._fetchStarted = false;
         this._closeEventSource();
         this._clearTimers();
     }
@@ -35,7 +34,10 @@ export default class extends Controller {
         if (this._fetchStarted) return;
 
         this._fetchStarted = true;
-        this._setLoading();
+        if (this.hasButtonTarget) {
+            this._originalButtonHtml ??= this.buttonTarget.innerHTML;
+            this.buttonTarget.disabled = true;
+        }
 
         try {
             const payload = {
@@ -51,11 +53,17 @@ export default class extends Controller {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
+                    'X-CSRF-Token': this.tokenValue,
                 },
                 body: JSON.stringify(payload),
             });
 
             const data = await response.json();
+            if (!this._fetchStarted) return;
+            if (response.ok && data.status === 'ready') {
+                this._reloadTarget();
+                return;
+            }
             if (!response.ok || !data.queued) {
                 this._showError(data.error || 'Chapter fetch could not be queued.');
                 return;
@@ -67,7 +75,9 @@ export default class extends Controller {
                 return;
             }
 
+            this._setLoading();
             this._subscribe(topic);
+            this._pollStatus();
         } catch (error) {
             console.error('[chapter-fetch] Queueing failed', error);
             this._showError('An error occurred while queueing the chapter fetch.');
@@ -170,20 +180,22 @@ export default class extends Controller {
         if (this.hasButtonTarget) {
             this._originalButtonHtml ??= this.buttonTarget.innerHTML;
             this.buttonTarget.disabled = true;
-            this.buttonTarget.textContent = 'Fetching…';
+            this.buttonTarget.textContent = this.fetchingMessageValue;
         }
         if (this.hasSpinnerTarget) this.spinnerTarget.hidden = false;
         if (this.hasNotFoundTarget) this.notFoundTarget.hidden = true;
         if (this.hasErrorTarget) this.errorTarget.hidden = true;
+        if (this.hasSlowNoticeTarget) this.slowNoticeTarget.hidden = true;
     }
 
     _showNotFound() {
+        this._fetchStarted = false;
         this._closeEventSource();
         this._clearTimers();
         if (this.hasSpinnerTarget) this.spinnerTarget.hidden = true;
         if (this.hasButtonTarget) {
-            this.buttonTarget.disabled = true;
-            this.buttonTarget.textContent = 'Not found on relays';
+            this.buttonTarget.disabled = false;
+            this.buttonTarget.innerHTML = this._originalButtonHtml;
         }
         if (this.hasErrorTarget) this.errorTarget.hidden = true;
         if (this.hasNotFoundTarget) this.notFoundTarget.hidden = false;
@@ -197,24 +209,52 @@ export default class extends Controller {
             this.buttonTarget.disabled = false;
             this.buttonTarget.innerHTML = this._originalButtonHtml || 'Fetch Chapter';
         }
+        this._fetchStarted = false;
         if (this.hasNotFoundTarget) this.notFoundTarget.hidden = true;
         if (this.hasErrorTarget) {
-            this.errorTarget.textContent = message || 'Chapter fetch failed.';
+            this.errorTarget.textContent = this.errorMessageValue;
             this.errorTarget.hidden = false;
         }
     }
 
     _showSlowNotice() {
         if (this.hasSlowNoticeTarget) this.slowNoticeTarget.hidden = false;
-        if (this.hasStatusHeadingTarget) this.statusHeadingTarget.textContent = 'Still searching relays…';
-        if (this.hasStatusDetailTarget) {
-            this.statusDetailTarget.textContent = 'This is taking longer than usual. The chapter may live on a slow or uncommon relay.';
-        }
     }
 
     _onTimeout() {
-        this._reloadTarget();
-        this._showNotFound();
+        this._fetchStarted = false;
+        this._closeEventSource();
+        this._clearTimers();
+        if (this.hasSpinnerTarget) this.spinnerTarget.hidden = true;
+        if (this.hasSlowNoticeTarget) {
+            this.slowNoticeTarget.textContent = this.timeoutMessageValue;
+            this.slowNoticeTarget.hidden = false;
+        }
+        if (this.hasButtonTarget) {
+            this.buttonTarget.disabled = false;
+            this.buttonTarget.innerHTML = this._originalButtonHtml;
+        }
+    }
+
+    async _pollStatus() {
+        try {
+            const url = new URL('/api/fetch-chapter/status', window.location.origin);
+            url.searchParams.set('coordinate', this.coordinateValue);
+            const response = await window.fetch(url);
+            const data = await response.json();
+            if (!this._fetchStarted) return;
+            if (response.ok && data.status === 'ready') {
+                this._clearTimers();
+                this._closeEventSource();
+                this._reloadTarget();
+                return;
+            }
+        } catch {
+            // A missed status read does not start another relay request.
+        }
+        if (this._fetchStarted) {
+            this._pollId = window.setTimeout(() => this._pollStatus(), 3000);
+        }
     }
 
     _startTimers() {
@@ -231,6 +271,10 @@ export default class extends Controller {
         if (this._slowNoticeId) {
             window.clearTimeout(this._slowNoticeId);
             this._slowNoticeId = null;
+        }
+        if (this._pollId) {
+            window.clearTimeout(this._pollId);
+            this._pollId = null;
         }
     }
 

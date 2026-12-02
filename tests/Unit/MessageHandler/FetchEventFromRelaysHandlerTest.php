@@ -183,6 +183,97 @@ final class FetchEventFromRelaysHandlerTest extends TestCase
         ));
     }
 
+    public function testRelayFailureIsNotReportedAsNotFound(): void
+    {
+        $eventId = str_repeat('d', 64);
+        $lookupKey = EventLookupKey::forNevent($eventId);
+        $repository = $this->createMock(EventRepository::class);
+        $repository->method('findById')->with($eventId)->willReturn(null);
+        $client = $this->createMock(NostrClient::class);
+        $client->method('getEventById')->willThrowException(new \RuntimeException('relay unavailable'));
+        $projector = $this->createMock(GenericEventProjector::class);
+        $projector->expects(self::never())->method('projectEventFromNostrEvent');
+
+        $this->handler(
+            $client,
+            $repository,
+            $projector,
+            $this->hubExpecting($lookupKey, 'error'),
+            $this->createMock(UserRelayListService::class),
+        )(new FetchEventFromRelaysMessage(lookupKey: $lookupKey, type: 'nevent', eventId: $eventId));
+    }
+
+    public function testArticleProjectionFailureIsNotReportedAsFound(): void
+    {
+        $eventId = str_repeat('d', 64);
+        $lookupKey = EventLookupKey::forNevent($eventId);
+        $rawEvent = $this->rawEvent($eventId, KindsEnum::LONGFORM->value, str_repeat('e', 64), 'article');
+        $repository = $this->createMock(EventRepository::class);
+        $repository->method('findById')->with($eventId)->willReturn(null);
+        $client = $this->createMock(NostrClient::class);
+        $client->method('getEventById')->willReturn($rawEvent);
+        $projector = $this->createMock(GenericEventProjector::class);
+        $projector->method('projectEventFromNostrEvent')->willReturn($this->eventEntity($rawEvent));
+        $articleProjector = $this->createMock(ArticleEventProjector::class);
+        $articleProjector->expects(self::once())->method('projectArticleFromEvent')
+            ->willThrowException(new \RuntimeException('projection failed'));
+
+        $this->handler(
+            $client,
+            $repository,
+            $projector,
+            $this->hubExpecting($lookupKey, 'error'),
+            $this->createMock(UserRelayListService::class),
+            articleProjector: $articleProjector,
+        )(new FetchEventFromRelaysMessage(lookupKey: $lookupKey, type: 'nevent', eventId: $eventId));
+    }
+
+    public function testStoredArticleEventIsProjectedBeforeReportingFound(): void
+    {
+        $eventId = str_repeat('d', 64);
+        $lookupKey = EventLookupKey::forNevent($eventId);
+        $rawEvent = $this->rawEvent($eventId, KindsEnum::LONGFORM->value, str_repeat('e', 64), 'article');
+        $repository = $this->createMock(EventRepository::class);
+        $repository->method('findById')->with($eventId)->willReturn($this->eventEntity($rawEvent));
+        $client = $this->createMock(NostrClient::class);
+        $client->expects(self::never())->method('getEventById');
+        $projector = $this->createMock(GenericEventProjector::class);
+        $projector->expects(self::never())->method('projectEventFromNostrEvent');
+        $articleProjector = $this->createMock(ArticleEventProjector::class);
+        $articleProjector->expects(self::once())->method('projectArticleFromEvent')
+            ->with(self::callback(static fn (object $event): bool => $event == $rawEvent), 'async-fetch-local');
+
+        $this->handler(
+            $client,
+            $repository,
+            $projector,
+            $this->hubExpecting($lookupKey, 'found', $eventId),
+            $this->createMock(UserRelayListService::class),
+            articleProjector: $articleProjector,
+        )(new FetchEventFromRelaysMessage(lookupKey: $lookupKey, type: 'nevent', eventId: $eventId));
+    }
+
+    public function testStoredArticleProjectionFailureIsReportedAsError(): void
+    {
+        $eventId = str_repeat('d', 64);
+        $lookupKey = EventLookupKey::forNevent($eventId);
+        $rawEvent = $this->rawEvent($eventId, KindsEnum::LONGFORM->value, str_repeat('e', 64), 'article');
+        $repository = $this->createMock(EventRepository::class);
+        $repository->method('findById')->willReturn($this->eventEntity($rawEvent));
+        $articleProjector = $this->createMock(ArticleEventProjector::class);
+        $articleProjector->expects(self::once())->method('projectArticleFromEvent')
+            ->willThrowException(new \RuntimeException('projection failed'));
+
+        $this->handler(
+            $this->createMock(NostrClient::class),
+            $repository,
+            $this->createMock(GenericEventProjector::class),
+            $this->hubExpecting($lookupKey, 'error'),
+            $this->createMock(UserRelayListService::class),
+            articleProjector: $articleProjector,
+        )(new FetchEventFromRelaysMessage(lookupKey: $lookupKey, type: 'nevent', eventId: $eventId));
+    }
+
     public function testPublicationChapterFetchInvalidatesMagazineAndChapterCaches(): void
     {
         $pubkey = str_repeat('1', 64);
@@ -441,12 +532,13 @@ final class FetchEventFromRelaysHandlerTest extends TestCase
         ?LoggerInterface $logger = null,
         ?CacheItemPoolInterface $cache = null,
         ?BooksChapterLookup $booksLookup = null,
+        ?ArticleEventProjector $articleProjector = null,
     ): FetchEventFromRelaysHandler {
         return new FetchEventFromRelaysHandler(
             $nostrClient,
             $eventRepository,
             $projector,
-            $this->createMock(ArticleEventProjector::class),
+            $articleProjector ?? $this->createMock(ArticleEventProjector::class),
             $userRelayListService,
             $hub,
             $cache ?? $this->createMock(CacheItemPoolInterface::class),

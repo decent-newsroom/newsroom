@@ -283,7 +283,9 @@ export default class extends Controller {
       }
 
       // Show appropriate success message
-      if (result.isDraft) {
+      if (result.localCommit && result.relayConfirmationUnverified) {
+        this.showSuccess(result.message);
+      } else if (result.isDraft) {
         this.showSuccess('Draft saved successfully!');
         // Stay on editor page for drafts - just show success message
       } else {
@@ -627,13 +629,13 @@ export default class extends Controller {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.message || `HTTP ${response.status}: ${response.statusText}`);
+      throw new Error(errorData.error || errorData.message || `HTTP ${response.status}: ${response.statusText}`);
     }
 
     const result = await response.json();
 
     // Display relay results if available
-    if (result.relayResults) {
+    if (result.relayResults && !result.relayConfirmationUnverified) {
       this.displayRelayResults(result.relayResults);
     }
 

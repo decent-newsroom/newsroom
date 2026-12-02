@@ -4,15 +4,19 @@ import { Controller } from '@hotwired/stimulus';
  * Relay Feed controller.
  *
  * Subscribes to a Mercure topic for a specific relay feed and prepends new
- * article cards as they arrive. Also sends periodic keepalive pings so that
- * the async worker keeps its subscription alive while the page is open.
+ * article cards as they arrive. Status polling is strictly read-only; mounting
+ * or reconnecting this controller never starts or extends a relay subscription.
  *
  * stimulusFetch: 'lazy'
  */
 export default class extends Controller {
     static values = {
         topic:                 String,
-        keepaliveUrl:          String,
+        statusUrl:             String,
+        active:                Boolean,
+        observingLabel:        String,
+        inactiveLabel:         String,
+        offlineLabel:          String,
         mutedPubkeys:          Array,
         byLabel:               String,
         untitledLabel:         String,
@@ -25,29 +29,35 @@ export default class extends Controller {
         bookmarkIcon:          String,
     };
 
-    static targets = ['list', 'count', 'indicator', 'empty'];
+    static targets = ['list', 'count', 'indicator', 'status', 'empty'];
 
     /** @type {EventSource|null} */
     es = null;
 
     /** @type {number|null} */
-    keepaliveTimer = null;
+    statusTimer = null;
 
     connect() {
+        this._connected = true;
+        this._streamOpen = false;
+        this._statusFailed = false;
         this._cardCount = this.listTarget.querySelectorAll('.article-card').length;
         this._updateCount();
+        this._updateStatus();
 
         this._openEventSource();
-        this._startKeepalive();
+        this._startStatusPolling();
     }
 
     disconnect() {
+        this._connected = false;
+        this.statusAbort?.abort();
         this.es?.close();
         this.es = null;
 
-        if (this.keepaliveTimer !== null) {
-            clearInterval(this.keepaliveTimer);
-            this.keepaliveTimer = null;
+        if (this.statusTimer !== null) {
+            clearInterval(this.statusTimer);
+            this.statusTimer = null;
         }
     }
 
@@ -73,7 +83,8 @@ export default class extends Controller {
         this.es = new EventSource(url.toString());
 
         this.es.onopen = () => {
-            this._setStatus('live');
+            this._streamOpen = true;
+            this._updateStatus();
             console.debug('[relay-feed] Connected to', this.topicValue);
         };
 
@@ -93,7 +104,8 @@ export default class extends Controller {
         };
 
         this.es.onerror = () => {
-            this._setStatus('offline');
+            this._streamOpen = false;
+            this._updateStatus();
             if (this.es?.readyState === EventSource.CLOSED) {
                 console.warn('[relay-feed] SSE connection closed');
             }
@@ -217,32 +229,51 @@ export default class extends Controller {
     }
 
     _setStatus(status) {
-        if (!this.hasIndicatorTarget) return;
-        this.indicatorTarget.className = `relay-feed__indicator relay-feed__indicator--${status}`;
+        if (this.hasIndicatorTarget) {
+            this.indicatorTarget.className = `relay-feed__indicator relay-feed__indicator--${status}`;
+        }
+        if (this.hasStatusTarget) {
+            this.statusTarget.textContent = status === 'live'
+                ? this.observingLabelValue
+                : (status === 'inactive' ? this.inactiveLabelValue : this.offlineLabelValue);
+        }
     }
 
-    /**
-     * Ping the keepalive endpoint every 5 minutes to extend the Redis active flag,
-     * ensuring the async worker keeps re-dispatching.
-     */
-    _startKeepalive() {
-        if (!this.keepaliveUrlValue) return;
-
-        // Immediate ping on connect
-        this._ping();
-
-        // Then every 5 minutes
-        this.keepaliveTimer = setInterval(() => this._ping(), 5 * 60 * 1000);
+    _updateStatus() {
+        this._setStatus(this._statusFailed ? 'offline' : (!this.activeValue ? 'inactive' : (this._streamOpen ? 'live' : 'offline')));
     }
 
-    async _ping() {
+    _startStatusPolling() {
+        if (!this.statusUrlValue) return;
+        this._readStatus();
+        this.statusTimer = setInterval(() => this._readStatus(), 30 * 1000);
+    }
+
+    async _readStatus() {
+        if (this.statusAbort) return;
+        const abort = new AbortController();
+        this.statusAbort = abort;
         try {
-            await fetch(this.keepaliveUrlValue, {
-                method: 'POST',
+            const response = await fetch(this.statusUrlValue, {
+                method: 'GET',
+                cache: 'no-store',
+                signal: abort.signal,
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
             });
+            if (!response.ok) throw new Error(`Feed status: ${response.status}`);
+            const status = await response.json();
+            if (!status.ok || typeof status.active !== 'boolean') throw new Error('Invalid feed status');
+            if (!this._connected || abort.signal.aborted) return;
+            this.activeValue = status.active;
+            this._statusFailed = false;
+            this._updateStatus();
         } catch (e) {
-            console.warn('[relay-feed] Keepalive ping failed', e);
+            if (!this._connected || abort.signal.aborted) return;
+            this._statusFailed = true;
+            this._updateStatus();
+            console.warn('[relay-feed] Status read failed', e);
+        } finally {
+            if (this.statusAbort === abort) this.statusAbort = null;
         }
     }
 

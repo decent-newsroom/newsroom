@@ -945,6 +945,8 @@ card:
 comments:
     loading: 'Loading comments…'
     noComments: 'No comments yet.'
+    noLocalComments: 'No locally available comments.'
+    localLoadFailed: 'Unable to load locally available comments.'
     writeComment: 'Write your comment'
     publishComment: 'Publish Comment'
     label: 'Comment'
@@ -1706,8 +1708,24 @@ subscription_feed:
     refresh_error: 'Could not refresh subscriptions. Reload the page to try again.'
     unavailable: 'Some changed items are unavailable locally or restricted. Open the source for its references.'
 
+editor_publish:
+    login_required: 'Log in to publish.'
+    access_denied: 'You are not authorized to publish this event or use the selected relay.'
+    unavailable: 'The selected relay is unavailable.'
+    unverified: 'Saved locally. Relay acceptance could not be confirmed.'
+
+local_content:
+    not_available: 'Not available locally'
+
 relay_feed:
     title: 'Relay Feed'
+    start_live: 'Start live feed'
+    resume_live: 'Resume live feed'
+    login_to_start: 'Sign in to start or resume this feed.'
+    observing: 'Observing existing stream'
+    inactive: 'Feed inactive'
+    status_unavailable: 'Feed status unavailable'
+    empty_local: 'No articles are available locally.'
     subtitle: 'Browse the live article stream from a Nostr relay.'
     untitled: 'Untitled'
     relay_url_label: 'Relay'
@@ -1963,6 +1981,10 @@ reading_list_editor:
         event_preview: 'Nostr event preview'
 
 chapter:
+    local_missing:
+        title: 'Chapter unavailable locally'
+        detail: 'This chapter is not stored locally.'
+        back_to_magazine: 'Back to publication'
     card:
         badge: 'Chapter'
     placeholder:

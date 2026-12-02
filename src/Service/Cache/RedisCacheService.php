@@ -22,6 +22,7 @@ use Symfony\Contracts\Cache\ItemInterface;
 class RedisCacheService
 {
     private ?RedisViewStore $viewStore = null;
+    private int $localMetadataOnlyDepth = 0;
 
     public function __construct(
         private readonly NostrClient            $nostrClient,
@@ -38,6 +39,19 @@ class RedisCacheService
     public function setViewStore(RedisViewStore $viewStore): void
     {
         $this->viewStore = $viewStore;
+    }
+
+    /**
+     * Run a read without scheduling metadata refreshes, including nested reads.
+     */
+    public function withLocalMetadataOnly(callable $read): mixed
+    {
+        ++$this->localMetadataOnlyDepth;
+        try {
+            return $read();
+        } finally {
+            --$this->localMetadataOnlyDepth;
+        }
     }
 
     /**
@@ -110,7 +124,7 @@ class RedisCacheService
             $this->logger->error('Error fetching user from database.', ['exception' => $e, 'pubkey' => substr($pubkey, 0, 8)]);
         }
 
-        if ($refreshOnMiss) {
+        if ($refreshOnMiss && $this->localMetadataOnlyDepth === 0) {
             // No data in cache or database: dispatch async fetch (throttled)
             try {
                 $this->profileUpdateDispatcher->dispatch($pubkey);
@@ -210,7 +224,7 @@ class RedisCacheService
         }
 
         // Dispatch batch async fetch for all misses (throttled, non-blocking)
-        if ($refreshOnMiss && !empty($missedPubkeys)) {
+        if ($refreshOnMiss && $this->localMetadataOnlyDepth === 0 && !empty($missedPubkeys)) {
             try {
                 $queued = $this->profileUpdateDispatcher->dispatchBatch($missedPubkeys);
                 $this->logger->debug('Dispatched batch async profile fetch', [

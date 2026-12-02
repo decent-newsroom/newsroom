@@ -835,6 +835,8 @@ card:
 comments:
     loading: 'Cargando comentarios…'
     noComments: 'Aún no hay comentarios.'
+    noLocalComments: 'No hay comentarios disponibles localmente.'
+    localLoadFailed: 'No se pudieron cargar los comentarios disponibles localmente.'
     writeComment: 'Escribe tu comentario'
     publishComment: 'Publicar comentario'
     label: 'Comentario'
@@ -1592,10 +1594,30 @@ reading_list_editor:
         description: 'La lista de artículos visible se usa para crear el evento. Tu extensión NIP-07 o firmante conectado lo firmará.'
         login_required: 'Se necesita una identidad Nostr para publicar esta lista.'
         event_preview: 'Vista previa del evento Nostr'
+editor_publish:
+    login_required: 'Inicia sesión para publicar.'
+    access_denied: 'No tienes permiso para publicar este evento o usar el relay seleccionado.'
+    unavailable: 'El relay seleccionado no está disponible.'
+    unverified: 'Guardado localmente. No se pudo confirmar la aceptación de los relays.'
+
+local_content:
+    not_available: 'No disponible localmente'
+
 relay_feed:
     untitled: 'Sin título'
+    start_live: 'Iniciar feed en directo'
+    resume_live: 'Reanudar feed en directo'
+    login_to_start: 'Inicia sesión para iniciar o reanudar este feed.'
+    observing: 'Viendo la transmisión existente'
+    inactive: 'Feed inactivo'
+    status_unavailable: 'Estado del feed no disponible'
+    empty_local: 'No hay artículos disponibles localmente.'
 
 chapter:
+    local_missing:
+        title: 'Capítulo no disponible localmente'
+        detail: 'Este capítulo no está guardado localmente.'
+        back_to_magazine: 'Volver a la publicación'
     card:
         badge: 'Capítulo'
     placeholder:

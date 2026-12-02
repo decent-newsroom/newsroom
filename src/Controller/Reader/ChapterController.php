@@ -6,11 +6,10 @@ namespace App\Controller\Reader;
 
 use App\Entity\Event;
 use App\Enum\KindsEnum;
-use App\Message\FetchEventFromRelaysMessage;
 use App\Repository\EventRepository;
 use App\Service\ChapterParentPublicationResolver;
 use App\Service\BooksChapterLookup;
-use App\Service\Nostr\EventLookupKey;
+use App\Service\EventWorkspace\EventPreviewAccessPolicy;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Util\CommonMark\Converter;
 use nostriphant\NIP19\Bech32;
@@ -19,12 +18,11 @@ use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
-use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 
 class ChapterController extends AbstractController
 {
-    public function __construct(private readonly ContentAuthorAccessPolicy $authorAccess)
+    public function __construct(private readonly ContentAuthorAccessPolicy $authorAccess, private readonly EventPreviewAccessPolicy $access)
     {
     }
 
@@ -33,7 +31,6 @@ class ChapterController extends AbstractController
         string $naddr,
         EventRepository $eventRepository,
         BooksChapterLookup $booksChapterLookup,
-        MessageBusInterface $messageBus,
         Converter $converter,
         LoggerInterface $logger,
     ): Response {
@@ -53,7 +50,7 @@ class ChapterController extends AbstractController
             return $this->redirectToRoute('nevent', ['nevent' => $naddr]);
         }
 
-        if ($pubkey === '' || $identifier === '') {
+        if ($pubkey === '') {
             throw new NotFoundHttpException('Invalid chapter address.');
         }
 
@@ -62,22 +59,25 @@ class ChapterController extends AbstractController
             $chapter = $booksChapterLookup->find($pubkey, $identifier);
         }
         if (!$chapter instanceof Event) {
-            $lookupKey = EventLookupKey::forNaddr(KindsEnum::PUBLICATION_CONTENT->value, $pubkey, $identifier);
-            $messageBus->dispatch(new FetchEventFromRelaysMessage(
-                lookupKey: $lookupKey,
-                type: 'naddr',
-                kind: KindsEnum::PUBLICATION_CONTENT->value,
-                pubkey: $pubkey,
-                identifier: $identifier,
-                relays: $relays,
-            ));
-
             return $this->render('chapter/loading.html.twig', [
                 'naddr' => $naddr,
-                'lookupKey' => $lookupKey,
-                'lookupTopic' => EventLookupKey::topic($lookupKey),
-                'hasRelayHints' => $relays !== [],
+                'coordinate' => $kind . ':' . $pubkey . ':' . $identifier,
+                'relayHints' => $relays,
             ]);
+        }
+
+        $firstIdentifier = null;
+        foreach ($chapter->getTags() as $tag) {
+            if (is_array($tag) && ($tag[0] ?? null) === 'd') {
+                $firstIdentifier = $tag[1] ?? null;
+                break;
+            }
+        }
+        if ($chapter->getKind() !== $kind
+            || strtolower($chapter->getPubkey()) !== strtolower($pubkey)
+            || $firstIdentifier !== $identifier
+            || !$this->access->isReadable($chapter)) {
+            throw new NotFoundHttpException('Content not found.');
         }
 
         try {
@@ -146,7 +146,7 @@ class ChapterController extends AbstractController
         return [
             'kind' => (int) $data->kind,
             'pubkey' => (string) $data->pubkey,
-            'identifier' => trim((string) $data->identifier),
+            'identifier' => (string) $data->identifier,
             'relays' => is_array($data->relays ?? null) ? $data->relays : [],
         ];
     }
@@ -157,4 +157,5 @@ class ChapterController extends AbstractController
 
         return $title !== '' ? $title : $identifier;
     }
+
 }

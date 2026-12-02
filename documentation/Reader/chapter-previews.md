@@ -6,13 +6,12 @@ Highlight source and coordinate cards render kind `30041` references with `Molec
 
 Highlights and other addressable-reference cards use the same chapter-aware
 path. A `30041` coordinate is rendered by `Organisms:ChapterFromCoordinate`
-instead of the long-form `ArticleFromCoordinate` placeholder. Its fetch button
-posts the coordinate and any relay hint from the reference to
-`/api/fetch-chapter` when the local database and Books API both miss. A relay
-result is stored by the worker, and the Mercure update refreshes the containing
-feed or page.
+instead of the long-form `ArticleFromCoordinate` placeholder. Fetching an
+unknown target through the legacy `/api/fetch-chapter` endpoint is currently
+disabled until it can authorize the signed source and recheck target scope
+before ingestion; the fetch controls are hidden.
 
-Standalone chapter URLs live at `/chapter/{naddr}`. The controller decodes the naddr, requires kind `30041`, renders AsciiDoc content from a local row or transient Books API result, and shows a “part of” publication link when a local or Books API kind `30040` index references the chapter coordinate. Chapters missing from both sources dispatch `FetchEventFromRelaysMessage` and listen on `/event-fetch/{lookupKey}` through Mercure.
+Standalone chapter URLs live at `/chapter/{naddr}`. The controller decodes the naddr, requires kind `30041`, renders AsciiDoc content from a local row or transient Books API result, and shows a “part of” publication link when a local or Books API kind `30040` index references the chapter coordinate. Chapters missing from both sources show a local-missing state without dispatching a fetch. Rich embedded content may still trigger independent relay work.
 
 ## Reading Nook publication-index TOCs
 

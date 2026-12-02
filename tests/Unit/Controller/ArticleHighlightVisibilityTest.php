@@ -12,11 +12,13 @@ use App\Repository\ArticleRepository;
 use App\Repository\EventRepository;
 use App\Repository\HighlightRepository;
 use App\Service\HighlightService;
+use App\Service\Cache\RedisCacheService;
 use App\Service\Nostr\NostrNip19Service;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\Reader\HighlightSourceVisibility;
 use App\Service\VanityNameService;
 use App\Tests\Unit\Support\HighlightSourceVisibilityFactory;
+use App\Util\CommonMark\Converter;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -38,10 +40,9 @@ final class ArticleHighlightVisibilityTest extends TestCase
             ['id' => self::id(2), 'article_ref' => $coordinate, 'content' => 'missing exact source'],
         ];
         $highlights = $this->createMock(HighlightService::class);
-        $highlights->expects($signedIn ? self::never() : self::once())
+        $highlights->expects(self::once())
             ->method('getHighlightsForArticleFromDatabase')->with($coordinate)->willReturn($items);
-        $highlights->expects($signedIn ? self::once() : self::never())
-            ->method('getHighlightsForArticle')->with($coordinate)->willReturn($items);
+        $highlights->expects(self::never())->method('getHighlightsForArticle');
         $events = $this->createMock(EventRepository::class);
         $events->expects($signedIn ? self::never() : self::once())->method('findByIds')->willReturn([
             self::id(1) => $this->event(self::id(1), 9802, [['a', $coordinate]]),
@@ -54,8 +55,9 @@ final class ArticleHighlightVisibilityTest extends TestCase
             ]);
         $visibility = $this->visibility($events, $signedIn);
         $controller = $this->controller();
+        [$metadata, $converter] = $this->localRenderingServices();
         $response = $controller->articleHighlightsFrame(
-            'article', (new NostrNip19Service())->encodeNpub(self::AUTHOR), $highlights, $visibility,
+            'article', (new NostrNip19Service())->encodeNpub(self::AUTHOR), $highlights, $visibility, $metadata, $converter,
         );
 
         self::assertSame($signedIn ? [self::id(1), self::id(2)] : [self::id(1)],
@@ -73,8 +75,9 @@ final class ArticleHighlightVisibilityTest extends TestCase
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('database unavailable');
+        [$metadata, $converter] = $this->localRenderingServices();
         $this->controller()->articleHighlightsFrame(
-            'article', (new NostrNip19Service())->encodeNpub(self::AUTHOR), $highlights, $visibility,
+            'article', (new NostrNip19Service())->encodeNpub(self::AUTHOR), $highlights, $visibility, $metadata, $converter,
         );
     }
 
@@ -94,6 +97,15 @@ final class ArticleHighlightVisibilityTest extends TestCase
                 return $response ?? new Response();
             }
         };
+    }
+
+    private function localRenderingServices(): array
+    {
+        $metadata = $this->createMock(RedisCacheService::class);
+        $metadata->method('withLocalMetadataOnly')->willReturnCallback(static fn (callable $read): mixed => $read());
+        $converter = $this->createMock(Converter::class);
+        $converter->method('withLocalRendering')->willReturnCallback(static fn (callable $render): mixed => $render());
+        return [$metadata, $converter];
     }
 
     private function visibility(EventRepository $events, bool $signedIn): HighlightSourceVisibility

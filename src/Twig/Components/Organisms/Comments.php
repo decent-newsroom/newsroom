@@ -3,14 +3,11 @@
 namespace App\Twig\Components\Organisms;
 
 use App\Enum\KindsEnum;
-use App\Message\FetchCommentsMessage;
 use App\Repository\EventRepository;
 use App\Service\Cache\RedisCacheService;
-use App\Service\DispatchThrottle;
 use App\Service\Nostr\NostrLinkParser;
 use App\Util\Nip22TagParser;
-use Symfony\Component\Messenger\Exception\ExceptionInterface;
-use Symfony\Component\Messenger\MessageBusInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
 use Symfony\UX\LiveComponent\Attribute\LiveAction;
 use Symfony\UX\LiveComponent\Attribute\LiveArg;
@@ -63,28 +60,20 @@ final class Comments
     /** @var array<string, array{pubkey: string, content: string}|null> comment ID → parent comment preview */
     public array $parentPreview = [];
     public bool  $loading = true;
-
-    /**
-     * How long to suppress duplicate FetchCommentsMessage dispatches for the
-     * same coordinate.  Matches the CACHE_TTL in FetchCommentsHandler (30 s)
-     * so at most one relay refresh happens per cache cycle.
-     */
-    private const DISPATCH_THROTTLE_TTL = 60; // seconds
+    #[LiveProp]
+    public bool $loadFailed = false;
 
     public function __construct(
         private readonly NostrLinkParser $nostrLinkParser,
         private readonly RedisCacheService $redisCacheService,
         private readonly EventRepository $eventRepository,
-        private readonly MessageBusInterface $bus,
-        private readonly DispatchThrottle $dispatchThrottle,
+        private readonly LoggerInterface $logger,
     ) {}
 
     /**
      * Mount the component with the current coordinate.
      *
-     * Loads any existing comments straight from the database so the page
-     * renders immediately, then dispatches an async message so the worker
-     * can refresh from relays and push updates via Mercure.
+     * Loads existing comments and metadata from local storage.
      */
     public function mount(string $current, ?string $authorPubkey = null, ?array $rootContext = null, ?string $replyPublishUrl = null, ?string $replyCsrfToken = null): void
     {
@@ -93,8 +82,8 @@ final class Comments
         $this->rootContext = $rootContext;
         $this->replyPublishUrl = $replyPublishUrl;
         $this->replyCsrfToken = $replyCsrfToken;
+        $this->loadFailed = false;
 
-        // ── 1. Immediate DB load ──────────────────────────────────────
         try {
             $dbEvents = $this->eventRepository->findCommentsByCoordinate($current);
 
@@ -112,34 +101,30 @@ final class Comments
                 }, $dbEvents);
 
                 $this->parseReactions();
+                $this->parseZaps();
 
                 // Hydrate author metadata from cache
-                $pubkeys = array_unique(array_filter(array_column($this->list, 'pubkey')));
+                $pubkeys = array_values(array_unique(array_filter([
+                    ...array_column($this->list, 'pubkey'),
+                    ...array_values($this->zappers),
+                ])));
                 $this->authorsMetadata = $this->normalizeMetadata(
-                    $this->redisCacheService->getMultipleMetadata($pubkeys)
+                    $this->redisCacheService->getMultipleMetadata($pubkeys, false)
                 );
 
-                $this->parseZaps();
                 $this->parseNostrLinks();
                 $this->parseReplyMetadata();
             }
-        } catch (\Throwable) {
-            // DB unavailable – fall through to loading state
+        } catch (\Throwable $exception) {
+            $this->loadFailed = true;
+            $this->logger->error('Unable to load locally available comments.', [
+                'coordinate' => $current,
+                'exception' => $exception,
+            ]);
         }
 
         $this->loading = false;
 
-        // ── 2. Async relay refresh (may push Mercure update later) ────
-        // Throttled: at most one dispatch per coordinate per DISPATCH_THROTTLE_TTL
-        // seconds.  This prevents every concurrent page view of a popular article
-        // from stacking duplicate FetchCommentsMessage entries in the async queue.
-        try {
-            if ($this->dispatchThrottle->acquire('comments_fetch', $current, self::DISPATCH_THROTTLE_TTL)) {
-                $this->bus->dispatch(new FetchCommentsMessage($current, $this->authorPubkey));
-            }
-        } catch (\Throwable) {
-            // transport unavailable (Redis down, etc.) – not critical
-        }
     }
 
     #[LiveAction]
@@ -150,6 +135,7 @@ final class Comments
             $this->loading = false;
             return;
         }
+        $this->loadFailed = false;
 
         // If your handler doesn’t compute zaps/links yet, reuse your helpers here:
         $this->list = $data['comments'] ?? [];
@@ -454,7 +440,7 @@ final class Comments
         $missingPubkeys = array_diff(array_keys($neededPubkeys), array_keys($this->authorsMetadata));
         if (!empty($missingPubkeys)) {
             $extra = $this->normalizeMetadata(
-                $this->redisCacheService->getMultipleMetadata(array_values($missingPubkeys))
+                $this->redisCacheService->getMultipleMetadata(array_values($missingPubkeys), false)
             );
             $this->authorsMetadata = array_merge($this->authorsMetadata, $extra);
         }

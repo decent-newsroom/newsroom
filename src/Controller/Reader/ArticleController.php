@@ -13,6 +13,10 @@ use App\Service\Nostr\NostrNip19Service;
 use App\Service\HighlightService;
 use App\Service\ReadingListNavigationService;
 use App\Service\VanityNameService;
+use App\Service\Cache\RedisCacheService;
+use App\Util\CommonMark\Converter;
+use nostriphant\NIP19\Bech32;
+use nostriphant\NIP19\Bits;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use App\Service\Nostr\NostrKeyService;
@@ -31,16 +35,17 @@ class ArticleController  extends AbstractController
      * Resolve vanity name to npub, or redirect npub to vanity if exists
      * @return string|Response|array Returns npub string, Response redirect, or array with npub and vanity info
      */
-    private function resolveVanityOrRedirect(?string $npub, ?string $vanity, string $routeName, array $params = []): string|Response|array
+    private function resolveVanityOrRedirect(?string $npub, ?string $vanity, string $routeName, array $params, RedisCacheService $metadata, Converter $converter): string|Response|array
     {
         if ($vanity !== null) {
             // Vanity name provided, resolve it to npub and return both
             $vanityObj = $this->vanityNameService->getActiveByVanityName($vanity);
             if ($vanityObj === null) {
-                return $this->render('pages/article_not_found.html.twig', [
+                return $this->renderLocally('pages/article_not_found.html.twig', [
                     'message' => 'Profile not found for vanity name: ' . $vanity,
-                    'searchQuery' => $vanity
-                ]);
+                    'searchQuery' => $vanity,
+                    'localOnly' => true,
+                ], $metadata, $converter);
             }
             $this->authorAccess->assertReadable($vanityObj->getNpub());
             return [
@@ -54,7 +59,7 @@ class ArticleController  extends AbstractController
             $this->authorAccess->assertReadable($npub);
             // Npub provided, check if it has a vanity name and redirect
             $vanityObj = $this->vanityNameService->getActiveByNpub($npub);
-            if ($vanityObj !== null) {
+            if ($vanityObj !== null && ($params['slug'] ?? null) !== '') {
                 return $this->redirectToRoute($routeName, array_merge(['vanity' => $vanityObj->getVanityName()], $params), 301);
             }
             return [
@@ -64,38 +69,85 @@ class ArticleController  extends AbstractController
             ];
         }
 
-        return $this->render('pages/article_not_found.html.twig', [
+        return $this->renderLocally('pages/article_not_found.html.twig', [
             'message' => 'Profile not found.',
-            'searchQuery' => ''
-        ]);
+            'searchQuery' => '',
+            'localOnly' => true,
+        ], $metadata, $converter);
     }
-    /**
-     * Legacy route — delegates all naddr handling to EventController.
-     *
-     * EventController already does: DB lookup (event table) → sync hint-relay
-     * fetch → async fallback → article projection → redirect to author-article-slug.
-     * Duplicating that logic here caused bugs (different table lookups, missing
-     * projections) and the loading template already reloads to /e/… anyway.
-     */
+    /** Legacy article addresses resolve through the local article page. */
     #[Route('/article/{naddr}', name: 'article-naddr', requirements: ['naddr' => '^(naddr1[0-9a-zA-Z]+)$'])]
     public function naddr($naddr, NostrNip19Service $nip19): Response
     {
-        $address = $nip19->decode($naddr);
+        try {
+            $this->validateNaddrTlv($naddr);
+            $address = $nip19->decode($naddr);
+            if (!isset($address['pubkey'], $address['identifier'], $address['kind'])
+                || !is_string($address['pubkey']) || !preg_match('/^[a-f0-9]{64}$/i', $address['pubkey'])
+                || !is_string($address['identifier']) || !is_int($address['kind'])) {
+                throw new \InvalidArgumentException();
+            }
+            $npub = $nip19->encodeNpub($address['pubkey']);
+        } catch (\Throwable) {
+            throw $this->createNotFoundException('Invalid address.');
+        }
         $this->authorAccess->assertReadable($address['pubkey']);
+        if (in_array($address['kind'], [KindsEnum::LONGFORM->value, KindsEnum::LONGFORM_DRAFT->value], true)) {
+            $isDraft = $address['kind'] === KindsEnum::LONGFORM_DRAFT->value;
+            $empty = $address['identifier'] === '';
+            $route = $isDraft ? ($empty ? 'author-draft-empty' : 'author-draft-slug') : ($empty ? 'author-article-empty' : 'author-article-slug');
+            $parameters = $empty ? ['npub' => $npub] : ['npub' => $npub, 'slug' => $address['identifier']];
+            return $this->redirectToRoute($route, $parameters);
+        }
         return $this->redirectToRoute('nevent', ['nevent' => $naddr]);
     }
 
-
+    private function validateNaddrTlv(string $naddr): void
+    {
+        $encoded = strtolower($naddr);
+        if (!str_starts_with($encoded, 'naddr1') || strlen($encoded) < 13) {
+            throw new \InvalidArgumentException();
+        }
+        $values = [];
+        foreach (str_split(substr($encoded, 6, -6)) as $character) {
+            $value = strpos(Bech32::BECH32_CHARSET, $character);
+            if ($value === false) {
+                throw new \InvalidArgumentException();
+            }
+            $values[] = $value;
+        }
+        $bytes = Bits::decode($values);
+        $required = [];
+        for ($offset = 0, $count = count($bytes); $offset < $count;) {
+            if ($offset + 2 > $count) {
+                throw new \InvalidArgumentException();
+            }
+            $type = $bytes[$offset++];
+            $length = $bytes[$offset++];
+            if ($offset + $length > $count || ($type === 2 && $length !== 32) || ($type === 3 && $length !== 4)) {
+                throw new \InvalidArgumentException();
+            }
+            if (in_array($type, [0, 2, 3], true)) {
+                if (isset($required[$type])) {
+                    throw new \InvalidArgumentException();
+                }
+                $required[$type] = true;
+            }
+            $offset += $length;
+        }
+        if (!isset($required[0], $required[2], $required[3])) {
+            throw new \InvalidArgumentException();
+        }
+    }
 
     #[Route('/article/d/{slug}/draft', name: 'draft-slug', requirements: ['slug' => '.+'], priority: 10)]
-    public function draftSlug($slug, EntityManagerInterface $entityManager): Response
+    public function draftSlug($slug, EntityManagerInterface $entityManager, RedisCacheService $metadata, Converter $converter): Response
     {
         // Drafts require authentication
         if (!$this->getUser()) {
             throw $this->createAccessDeniedException('You must be logged in to view drafts.');
         }
 
-        $slug = urldecode($slug);
         try {
             $key = new NostrKeyService();
             $currentPubkey = $key->convertToHex($this->getUser()->getUserIdentifier());
@@ -113,10 +165,11 @@ class ArticleController  extends AbstractController
         ], ['createdAt' => 'DESC']);
 
         if (!$draft) {
-            return $this->render('pages/article_not_found.html.twig', [
+            return $this->renderLocally('pages/article_not_found.html.twig', [
                 'message' => 'Draft not found or you do not have permission to view it.',
-                'searchQuery' => $slug
-            ]);
+                'searchQuery' => $slug,
+                'localOnly' => true,
+            ], $metadata, $converter);
         }
 
         // Redirect to the full author-draft-slug route
@@ -137,17 +190,18 @@ class ArticleController  extends AbstractController
      * @return Response
      */
     #[Route('/article/d/{slug}', name: 'article-slug', requirements: ['slug' => '.+'], priority: 10)]
-    public function disambiguation($slug, EntityManagerInterface $entityManager): Response
+    public function disambiguation($slug, EntityManagerInterface $entityManager, RedisCacheService $metadata, Converter $converter): Response
     {
-        $slug = urldecode($slug);
         $repository = $entityManager->getRepository(Article::class);
-        $articles = $repository->findBy(['slug' => $slug], ['createdAt' => 'DESC']);
+        $articles = $repository->findBy(['slug' => $slug, 'kind' => KindsEnum::LONGFORM], ['createdAt' => 'DESC']);
         $count = count($articles);
         if ($count === 0) {
-            return $this->render('pages/article_not_found.html.twig', [
-                'message' => 'No articles found for this slug. Try searching or pasting a Nostr address (naddr) below.',
-                'searchQuery' => $slug
-            ]);
+            return $this->renderLocally('pages/article_not_found.html.twig', [
+                'message' => 'reading_list_editor.article.not_found',
+                'searchQuery' => $slug,
+                'localOnly' => true,
+                'translateMessage' => true,
+            ], $metadata, $converter);
         }
 
         $articles = array_values(array_filter(
@@ -201,23 +255,26 @@ class ArticleController  extends AbstractController
             ];
         }
 
-        return $this->render('pages/article_disambiguation.html.twig', [
+        return $this->renderLocally('pages/article_disambiguation.html.twig', [
             'slug' => $slug,
             'authors' => $authors,
             'articles' => $uniqueArticles
-        ]);
+        ], $metadata, $converter);
     }
 
     #[Route('/p/{npub}/d/{slug}/draft', name: 'author-draft-slug', requirements: ['slug' => '.+'], priority: 5)]
+    #[Route('/p/{npub}/d-empty/draft', name: 'author-draft-empty', defaults: ['slug' => ''], priority: 10)]
     #[Route('/{vanity}/d/{slug}/draft', name: 'author-vanity-draft-slug', requirements: ['slug' => '.+'], priority: 5)]
     public function authorDraft(
         $slug,
         ArticlePageLoader $articlePageLoader,
+        RedisCacheService $metadata,
+        Converter $converter,
         $npub = null,
         $vanity = null
     ): Response
     {
-        $resolved = $this->resolveVanityOrRedirect($npub, $vanity, 'author-vanity-draft-slug', ['slug' => $slug]);
+        $resolved = $this->resolveVanityOrRedirect($npub, $vanity, 'author-vanity-draft-slug', ['slug' => $slug], $metadata, $converter);
         if ($resolved instanceof Response) {
             return $resolved;
         }
@@ -231,19 +288,24 @@ class ArticleController  extends AbstractController
         }
 
         if ($page->isNotFound()) {
-            return $this->render('pages/article_not_found.html.twig', $page->notFoundTemplateParameters());
+            return $this->renderLocally('pages/article_not_found.html.twig', [
+                ...$page->notFoundTemplateParameters(),
+                'localOnly' => true,
+            ], $metadata, $converter);
         }
 
-        return $this->render('pages/article.html.twig', $page->articleTemplateParameters());
+        return $this->renderLocally('pages/article.html.twig', $page->articleTemplateParameters(), $metadata, $converter);
     }
     #[Route('/p/{npub}/d/{slug}/aside', name: 'article-aside-frame', requirements: ['slug' => '.+'], priority: 6)]
+    #[Route('/p/{npub}/d-empty/aside', name: 'article-empty-aside-frame', defaults: ['slug' => ''], priority: 10)]
     public function articleAsideFrame(
         string $slug,
         ArticlePublicationIndexer $publicationIndexer,
         string $npub,
+        RedisCacheService $metadata,
+        Converter $converter,
     ): Response {
         $this->authorAccess->assertReadable($npub);
-        $slug = urldecode($slug);
         $publications = [];
         try {
             $key = new NostrKeyService();
@@ -251,19 +313,21 @@ class ArticleController  extends AbstractController
             $publications = $publicationIndexer->findPublicationsForArticle($pubkey, $slug);
         } catch (\Throwable) {}
 
-        return $this->render('pages/_article_aside_frame.html.twig', [
+        return $this->renderLocally('pages/_article_aside_frame.html.twig', [
             'publications' => $publications,
-        ]);
+        ], $metadata, $converter);
     }
 
     #[Route('/p/{npub}/d/{slug}/list-nav', name: 'article-list-nav-frame', requirements: ['slug' => '.+'], priority: 6)]
+    #[Route('/p/{npub}/d-empty/list-nav', name: 'article-empty-list-nav-frame', defaults: ['slug' => ''], priority: 10)]
     public function articleListNavFrame(
         string $slug,
         ReadingListNavigationService $readingListNavigation,
         string $npub,
+        RedisCacheService $metadata,
+        Converter $converter,
     ): Response {
         $this->authorAccess->assertReadable($npub);
-        $slug = urldecode($slug);
         $listNav = null;
         try {
             $key = new NostrKeyService();
@@ -271,42 +335,45 @@ class ArticleController  extends AbstractController
             $listNav = $readingListNavigation->findNavigation('30023:' . $pubkey . ':' . $slug);
         } catch (\Throwable) {}
 
-        return $this->render('pages/_article_list_nav_frame.html.twig', [
+        return $this->renderLocally('pages/_article_list_nav_frame.html.twig', [
             'listNav' => $listNav,
-        ]);
+        ], $metadata, $converter);
     }
 
     #[Route('/p/{npub}/d/{slug}/comments', name: 'article-comments-frame', requirements: ['slug' => '.+'], priority: 6)]
+    #[Route('/p/{npub}/d-empty/comments', name: 'article-empty-comments-frame', defaults: ['slug' => ''], priority: 10)]
     public function articleCommentsFrame(
         string $slug,
         string $npub,
+        RedisCacheService $metadata,
+        Converter $converter,
     ): Response {
         $this->authorAccess->assertReadable($npub);
-        $slug = urldecode($slug);
-
         try {
             $key = new NostrKeyService();
             $pubkey = $key->convertToHex($npub);
             $articleRoot = '30023:' . $pubkey . ':' . $slug;
         } catch (\Throwable) {
-            return $this->render('pages/_article_comments_frame.html.twig');
+            return $this->renderLocally('pages/_article_comments_frame.html.twig', [], $metadata, $converter);
         }
 
-        return $this->render('pages/_article_comments_frame.html.twig', [
+        return $this->renderLocally('pages/_article_comments_frame.html.twig', [
             'articleRoot' => $articleRoot,
             'articlePubkey' => $pubkey,
-        ]);
+        ], $metadata, $converter);
     }
 
     #[Route('/p/{npub}/d/{slug}/highlights', name: 'article-highlights-frame', requirements: ['slug' => '.+'], priority: 6)]
+    #[Route('/p/{npub}/d-empty/highlights', name: 'article-empty-highlights-frame', defaults: ['slug' => ''], priority: 10)]
     public function articleHighlightsFrame(
         string $slug,
         string $npub,
         HighlightService $highlightService,
         HighlightSourceVisibility $highlightSources,
+        RedisCacheService $metadata,
+        Converter $converter,
     ): Response {
         $this->authorAccess->assertReadable($npub);
-        $slug = urldecode($slug);
         $highlights = [];
         $isAnonymous = $highlightSources->isAnonymous();
 
@@ -315,7 +382,7 @@ class ArticleController  extends AbstractController
             $pubkey = $key->convertToHex($npub);
             $articleCoordinate = '30023:' . $pubkey . ':' . $slug;
             if (!$isAnonymous) {
-                $highlights = $highlightService->getHighlightsForArticle($articleCoordinate);
+                $highlights = $highlightService->getHighlightsForArticleFromDatabase($articleCoordinate);
             }
         } catch (\Throwable) {
             // Best-effort only
@@ -325,22 +392,24 @@ class ArticleController  extends AbstractController
             $highlights = $highlightService->getHighlightsForArticleFromDatabase($articleCoordinate);
         }
 
-        $response = $this->render('pages/_article_highlights_frame.html.twig', [
+        $response = $this->renderLocally('pages/_article_highlights_frame.html.twig', [
             'highlights' => $highlightSources->filter($highlights),
-        ]);
+        ], $metadata, $converter);
         $response->headers->set('Cache-Control', 'private, no-store');
         return $response;
     }
 
     #[Route('/p/{npub}/d/{slug}/related', name: 'article-related-frame', requirements: ['slug' => '.+'], priority: 6)]
+    #[Route('/p/{npub}/d-empty/related', name: 'article-empty-related-frame', defaults: ['slug' => ''], priority: 10)]
     public function articleRelatedFrame(
         string $slug,
         string $npub,
         EntityManagerInterface $entityManager,
         ArticleAccessService $articleAccess,
+        RedisCacheService $metadata,
+        Converter $converter,
     ): Response {
         $this->authorAccess->assertReadable($npub);
-        $slug = urldecode($slug);
         $article = null;
 
         try {
@@ -349,6 +418,7 @@ class ArticleController  extends AbstractController
             $article = $entityManager->getRepository(Article::class)->findOneBy([
                 'slug' => $slug,
                 'pubkey' => $pubkey,
+                'kind' => KindsEnum::LONGFORM,
             ], ['createdAt' => 'DESC']);
 
             if ($article?->isEssayistExclusive() && !$articleAccess->canViewEssayistExclusive($this->getUser(), $article)) {
@@ -358,22 +428,25 @@ class ArticleController  extends AbstractController
             $article = null;
         }
 
-        return $this->render('pages/_article_related_frame.html.twig', [
+        return $this->renderLocally('pages/_article_related_frame.html.twig', [
             'article' => $article,
-        ]);
+        ], $metadata, $converter);
     }
 
     #[Route('/p/{npub}/d/{slug}', name: 'author-article-slug', requirements: ['slug' => '.+'], priority: 5)]
+    #[Route('/p/{npub}/d-empty', name: 'author-article-empty', defaults: ['slug' => ''], priority: 10)]
     #[Route('/{vanity}/d/{slug}', name: 'author-vanity-article-slug', requirements: ['slug' => '.+'], priority: 5)]
     public function authorArticle(
         $slug,
         ArticlePageLoader $articlePageLoader,
         LoggerInterface $logger,
+        RedisCacheService $metadata,
+        Converter $converter,
         $npub = null,
         $vanity = null
     ): Response
     {
-        $resolved = $this->resolveVanityOrRedirect($npub, $vanity, 'author-vanity-article-slug', ['slug' => $slug]);
+        $resolved = $this->resolveVanityOrRedirect($npub, $vanity, 'author-vanity-article-slug', ['slug' => $slug], $metadata, $converter);
         if ($resolved instanceof Response) {
             return $resolved;
         }
@@ -386,16 +459,20 @@ class ArticleController  extends AbstractController
             throw $this->createNotFoundException('Invalid author identifier.');
         }
 
-        if ($page->isLoading()) {
-            return $this->render('pages/article_loading.html.twig', $page->loadingTemplateParameters());
+        if ($page->isNotFound()) {
+            return $this->renderLocally('pages/article_not_found.html.twig', [
+                ...$page->notFoundTemplateParameters(),
+                'localOnly' => true,
+                'translateMessage' => true,
+            ], $metadata, $converter, new Response(status: Response::HTTP_NOT_FOUND));
         }
 
         if ($page->requiresAccess()) {
-            return $this->render('pages/article_essayist_access_required.html.twig');
+            return $this->renderLocally('pages/article_essayist_access_required.html.twig', [], $metadata, $converter);
         }
 
         try {
-            return $this->render('pages/article.html.twig', $page->articleTemplateParameters());
+            return $this->renderLocally('pages/article.html.twig', $page->articleTemplateParameters(), $metadata, $converter);
         } catch (\Throwable $e) {
             $logger->critical('ARTICLE RENDER CRASHED', [
                 'error' => $e->getMessage(),
@@ -410,4 +487,10 @@ class ArticleController  extends AbstractController
         }
     }
 
+    private function renderLocally(string $view, array $parameters, RedisCacheService $metadata, Converter $converter, ?Response $response = null): Response
+    {
+        return $metadata->withLocalMetadataOnly(fn (): Response => $converter->withLocalRendering(
+            fn (): Response => $this->render($view, $parameters, $response),
+        ));
+    }
 }

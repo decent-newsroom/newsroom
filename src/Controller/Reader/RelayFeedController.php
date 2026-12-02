@@ -32,8 +32,8 @@ use Symfony\Component\Routing\Attribute\Route;
  *      - buffers up to 100 cards in Redis so late-joining viewers get history
  *   4. GET /relay-feed/{key} renders the buffered cards and opens an EventSource
  *      for live updates via the Stimulus relay-feed controller.
- *   5. GET /relay-feed/{key}/keepalive refreshes the Redis active flag so the
- *      worker keeps re-dispatching while viewers are present.
+ *   5. Status reads and page views never renew the active flag. Only an explicit,
+ *      authenticated Start/Resume POST grants another bounded subscription window.
  */
 class RelayFeedController extends AbstractController
 {
@@ -59,7 +59,14 @@ class RelayFeedController extends AbstractController
         MessageBusInterface $bus,
         RelayRegistry $relays,
     ): Response {
-        $relayUrl    = trim((string) $request->get('relay_url', ''));
+        if ($this->getUser() === null) {
+            throw $this->createAccessDeniedException();
+        }
+        if (!$this->isCsrfTokenValid('relay_feed_start', $request->request->getString('_token'))) {
+            throw $this->createAccessDeniedException('Invalid CSRF token.');
+        }
+
+        $relayUrl    = trim($request->request->getString('relay_url'));
         $allowed     = $this->allowedRelays($relays);
         $normalized  = RelayUrlNormalizer::normalize($relayUrl);
 
@@ -87,10 +94,6 @@ class RelayFeedController extends AbstractController
         $buffer->storeRelayUrl($key, $normalized);
         $buffer->markActive($key);
 
-        // Only dispatch a new subscription if one is not already running.
-        // isActive() was just set, so we check the buffer instead: if it already
-        // has events the worker is (or was) running; dispatching again is harmless
-        // because the handler checks isActive() before connecting.
         $bus->dispatch(new StartRelayFeedMessage($normalized, $key));
 
         return $this->redirectToRoute('relay_feed_show', ['key' => $key]);
@@ -110,9 +113,6 @@ class RelayFeedController extends AbstractController
         if ($relayUrl === null) {
             throw new NotFoundHttpException('Feed not found or expired. Please start a new feed.');
         }
-
-        // Renew the active flag so the handler keeps re-dispatching.
-        $buffer->markActive($key);
 
         // ── Resolve user-level mute list (kind 10000, NIP-51) ──
 //        $mutedPubkeys = [];
@@ -143,15 +143,16 @@ class RelayFeedController extends AbstractController
             'relay_key'      => $key,
             'articles'       => $articles,
             'mercure_topic'  => '/relay-feed/' . $key,
+            'feed_active'    => $buffer->isActive($key),
             'muted_pubkeys'  => [] // $mutedPubkeys,
         ]);
     }
 
     /**
-     * Keepalive endpoint — refresh the active flag so the worker keeps re-dispatching.
-     * Called by the Stimulus controller every ~5 minutes.
+     * Read-only status, including for older clients still posting keepalives.
+     * Never extends or resurrects a relay subscription.
      */
-    #[Route('/relay-feed/{key}/keepalive', name: 'relay_feed_keepalive', requirements: ['key' => '[a-f0-9]{16}'], methods: ['POST'])]
+    #[Route('/relay-feed/{key}/keepalive', name: 'relay_feed_keepalive', requirements: ['key' => '[a-f0-9]{16}'], methods: ['GET', 'POST'])]
     public function keepalive(
         string $key,
         RelayFeedBufferService $buffer,
@@ -159,12 +160,10 @@ class RelayFeedController extends AbstractController
         $relayUrl = $buffer->getRelayUrl($key);
 
         if ($relayUrl === null) {
-            return new JsonResponse(['ok' => false, 'error' => 'Feed expired'], 404);
+            return new JsonResponse(['ok' => false, 'active' => false, 'error' => 'Feed expired'], 404, ['Cache-Control' => 'no-store']);
         }
 
-        $buffer->markActive($key);
-
-        return new JsonResponse(['ok' => true]);
+        return new JsonResponse(['ok' => true, 'active' => $buffer->isActive($key)], 200, ['Cache-Control' => 'no-store']);
     }
 
     /** @return string[] */
@@ -190,8 +189,3 @@ class RelayFeedController extends AbstractController
         ));
     }
 }
-
-
-
-
-

@@ -20,8 +20,10 @@ use App\Repository\UserEntityRepository;
 use App\Service\ArticleEventProjector;
 use App\Service\ArticlePublicationIndexer;
 use App\Service\BooksChapterLookup;
+use App\Service\FollowPackService;
 use App\Service\Cache\RedisCacheService;
 use App\Service\ChapterParentPublicationResolver;
+use App\Service\EventWorkspace\EventPreviewAccessPolicy;
 use App\Service\GenericEventProjector;
 use App\Service\HighlightService;
 use App\Service\Nostr\NostrClient;
@@ -46,6 +48,7 @@ use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -127,26 +130,35 @@ final class SuppressedAuthorRequestTest extends TestCase
         yield [(string) Bech32::nevent(id: self::ID, kind: 1)];
     }
 
-    public function testIdOnlyRelayHitIsRejectedBeforeProjection(): void
+    /** @dataProvider idOnlyLinks */
+    public function testIdOnlyLocalMissDoesNotFetchOrProject(string $identifier): void
     {
         $client = $this->createMock(NostrClient::class);
-        $client->expects(self::once())->method('getEventById')->with(self::ID)
-            ->willReturn((object) ['id' => self::ID, 'pubkey' => self::HEX, 'kind' => 1]);
+        $client->expects(self::never())->method('getEventById');
         $projector = $this->createMock(GenericEventProjector::class);
         $projector->expects(self::never())->method('projectEventFromNostrEvent');
         $metadata = $this->createMock(RedisCacheService::class);
         $metadata->expects(self::never())->method('getMetadata');
         $bus = $this->createMock(MessageBusInterface::class);
         $bus->expects(self::never())->method('dispatch');
-        $controller = new EventController($this->createMock(ArticleEventProjector::class), $this->policy());
-
-        $this->expectException(NotFoundHttpException::class);
-        $controller->index(
-            (new NostrNip19Service())->encodeNote(self::ID), new Request(), $metadata,
+        $repository = $this->createMock(EventRepository::class);
+        $repository->expects(self::once())->method('findById')->with(self::ID)->willReturn(null);
+        $authorAccess = $this->createMock(ContentAuthorAccessPolicy::class);
+        $authorAccess->expects(self::never())->method('assertReadable');
+        $controller = new class($this->createMock(ArticleEventProjector::class), $authorAccess) extends EventController {
+            public function render(string $view, array $parameters = [], ?Response $response = null): Response
+            {
+                return new Response($view);
+            }
+        };
+        $response = $controller->index(
+            $identifier, new Request(), $metadata,
             new NostrLinkParser(new NullLogger()), new NullLogger(),
-            $this->createMock(EventRepository::class), $bus, $client, $projector,
+            $repository, $bus, $client, $projector,
             $this->createMock(UserRelayListService::class),
         );
+        self::assertSame('event/local_unavailable.html.twig', $response->getContent());
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
     }
 
     public function testProfileStopsBeforeVanityLookupOrRedirect(): void
@@ -183,7 +195,7 @@ final class SuppressedAuthorRequestTest extends TestCase
         (new DefaultController())->followPackView(
             (new NostrNip19Service())->encodeNpub(self::HEX), 'spam', new Request(), $manager,
             $this->createMock(RedisCacheService::class), $this->createMock(ArticleRepository::class),
-            $bus, $this->policy(),
+            $bus, $this->policy(), $this->createMock(FollowPackService::class),
         );
     }
 
@@ -197,7 +209,7 @@ final class SuppressedAuthorRequestTest extends TestCase
 
         $this->expectException(NotFoundHttpException::class);
         $method = new \ReflectionMethod(ArticleController::class, 'resolveVanityOrRedirect');
-        $method->invoke($controller, null, 'spam', 'author-vanity-article-slug');
+        $method->invoke($controller, null, 'spam', 'author-vanity-article-slug', [], $this->createMock(RedisCacheService::class), $this->createMock(Converter::class));
     }
 
     /** @dataProvider articleFrames */
@@ -211,21 +223,22 @@ final class SuppressedAuthorRequestTest extends TestCase
             case 'aside':
                 $indexer = $this->createMock(ArticlePublicationIndexer::class);
                 $indexer->expects(self::never())->method('findPublicationsForArticle');
-                $controller->articleAsideFrame('spam', $indexer, $npub);
+                $controller->articleAsideFrame('spam', $indexer, $npub, $this->createMock(RedisCacheService::class), $this->createMock(Converter::class));
                 break;
             case 'navigation':
                 $navigation = $this->createMock(ReadingListNavigationService::class);
                 $navigation->expects(self::never())->method('findNavigation');
-                $controller->articleListNavFrame('spam', $navigation, $npub);
+                $controller->articleListNavFrame('spam', $navigation, $npub, $this->createMock(RedisCacheService::class), $this->createMock(Converter::class));
                 break;
             case 'comments':
-                $controller->articleCommentsFrame('spam', $npub);
+                $controller->articleCommentsFrame('spam', $npub, $this->createMock(RedisCacheService::class), $this->createMock(Converter::class));
                 break;
             case 'highlights':
                 $highlights = $this->createMock(HighlightService::class);
                 $highlights->expects(self::never())->method('getHighlightsForArticle');
                 $controller->articleHighlightsFrame(
                     'spam', $npub, $highlights, $this->makeHighlightVisibility($this->createMock(EventRepository::class)),
+                    $this->createMock(RedisCacheService::class), $this->createMock(Converter::class),
                 );
                 break;
             case 'related':
@@ -235,7 +248,7 @@ final class SuppressedAuthorRequestTest extends TestCase
                     $this->createMock(Nip19DecoderInterface::class),
                     $this->createMock(Nip19EncoderInterface::class),
                 );
-                $controller->articleRelatedFrame('spam', $npub, $manager, new ArticleAccessService($identity));
+                $controller->articleRelatedFrame('spam', $npub, $manager, new ArticleAccessService($identity), $this->createMock(RedisCacheService::class), $this->createMock(Converter::class));
                 break;
         }
     }
@@ -253,14 +266,12 @@ final class SuppressedAuthorRequestTest extends TestCase
         $repository->expects(self::never())->method('findByNaddr');
         $books = $this->createMock(BooksChapterLookup::class);
         $books->expects(self::never())->method('find');
-        $bus = $this->createMock(MessageBusInterface::class);
-        $bus->expects(self::never())->method('dispatch');
-        $controller = new ChapterController($this->policy(true));
+        $controller = new ChapterController($this->policy(true), $this->unusedChapterAccess());
 
         $this->expectException(NotFoundHttpException::class);
         $controller->show(
             (new NostrNip19Service())->encodeAddr(self::HEX, 'spam', 30041),
-            $repository, $books, $bus, $this->createMock(Converter::class), new NullLogger(),
+            $repository, $books, $this->createMock(Converter::class), new NullLogger(),
         );
     }
 
@@ -271,10 +282,15 @@ final class SuppressedAuthorRequestTest extends TestCase
         $http = $this->createMock(HttpClientInterface::class);
         $http->expects(self::never())->method('request');
         $resolver = new ChapterParentPublicationResolver($repository, $http, 'https://books.example', new NullLogger());
-        $controller = new ChapterController($this->policy());
+        $controller = new ChapterController($this->policy(), $this->unusedChapterAccess());
 
         $this->expectException(NotFoundHttpException::class);
         $controller->parentFrame((new NostrNip19Service())->encodeAddr(self::HEX, 'spam', 30041), $resolver);
+    }
+
+    private function unusedChapterAccess(): EventPreviewAccessPolicy
+    {
+        return (new \ReflectionClass(EventPreviewAccessPolicy::class))->newInstanceWithoutConstructor();
     }
 
     /** @dataProvider fetchRequests */

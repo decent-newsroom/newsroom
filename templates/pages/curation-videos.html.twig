@@ -62,7 +62,7 @@
                                     {% if hasPendingMediaSync %}
                                         <span class="video-playlist__item-title">⏳ {{ 'curation.syncing'|trans|default('Syncing…') }}</span>
                                     {% else %}
-                                        <span class="video-playlist__item-title">⚠ {{ 'curation.not_found'|trans|default('Not found on relays') }}</span>
+                                        <span class="video-playlist__item-title">⚠ {{ 'local_content.not_available'|trans }}</span>
                                     {% endif %}
                                     <div><code class="small">{{ (event.id ?? event.coordinate ?? 'Unknown')|slice(0, 24) }}…</code></div>
                                 </div>

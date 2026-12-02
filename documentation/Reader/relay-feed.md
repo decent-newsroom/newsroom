@@ -5,7 +5,7 @@
 
 ## Overview
 
-Relay feeds let visitors browse the live kind:30023 article stream from a curated set of Nostr relays — without going through the application's ingestion, QA, or content-parsing pipelines. Articles are displayed as lightweight raw cards (title, summary, cover image) using the shared `.card` component. Full parsing is deferred until the user actually clicks to read.
+Relay feeds let visitors browse buffered kind:30023 article cards from a curated set of Nostr relays without going through the application's ingestion, QA, or content-parsing pipelines. An authenticated visitor may explicitly start or resume a live subscription; viewing or reloading a page never starts or extends one.
 
 ### Available relays
 
@@ -22,8 +22,8 @@ Browser                      Symfony Worker                Redis / Mercure
 ──────                       ──────────────                ───────────────
 GET /relay-feed
   └─ renders dropdown (allowed_relays from RelayRegistry)
-POST /relay-feed
-  └─ allowlist check (RelayUrlNormalizer)
+POST /relay-feed (explicit Start/Resume)
+  └─ authentication, CSRF, and allowlist checks
   └─ makeKey(normalizedUrl)  -                             setex relay_feed:url:{key}
   └─ markActive(key)         -                             setex relay_feed:active:{key}  TTL 10 min
   └─ dispatch StartRelayFeedMessage → async_relay_feeds
@@ -45,15 +45,14 @@ POST /relay-feed
 
 GET /relay-feed/{key}
   └─ getBuffer(key)          -                             lRange relay_feed:buffer:{key}
-  └─ markActive(key)         -                             refresh TTL
-  └─ renders feed.html.twig (buffered cards + Mercure subscription)
+  └─ renders feed.html.twig (buffered cards and current activity status)
 
 [EventSource → /.well-known/mercure?topic=/relay-feed/{key}]
   ← Mercure SSE ─────────────────────────────────────────────────
   new card → prepend to .article-list (max 100 visible)
 
-POST /relay-feed/{key}/keepalive   (every 5 min from Stimulus)
-  └─ markActive(key)         -                             refresh TTL
+GET /relay-feed/{key}/keepalive   (read-only status poll)
+  └─ isActive(key)           -                             reads activity flag
 ```
 
 ### Components
@@ -63,9 +62,9 @@ POST /relay-feed/{key}/keepalive   (every 5 min from Stimulus)
 | `RelayFeedBufferService` | `src/Service/Nostr/RelayFeedBufferService.php` | Redis buffer: URL store, buffer list, seen set, active flag |
 | `StartRelayFeedMessage` | `src/Message/StartRelayFeedMessage.php` | Messenger message carrying relay URL + key |
 | `StartRelayFeedHandler` | `src/MessageHandler/StartRelayFeedHandler.php` | WebSocket subscription loop, Mercure publisher, self-re-dispatch |
-| `RelayFeedController` | `src/Controller/Reader/RelayFeedController.php` | HTTP routes: index (dropdown), start (POST + allowlist check), show, keepalive |
+| `RelayFeedController` | `src/Controller/Reader/RelayFeedController.php` | HTTP routes: index (dropdown), authenticated start (POST + CSRF and allowlist checks), show, read-only status |
 | Twig templates | `templates/relay_feed/` | `index.html.twig` (form), `feed.html.twig` (live feed), `_card.html.twig` (adapter to `Molecules:Card`) |
-| Stimulus controller | `assets/controllers/content/relay_feed_controller.js` | EventSource subscription, card rendering, keepalive ping |
+| Stimulus controller | `assets/controllers/content/relay_feed_controller.js` | EventSource subscription, card rendering, read-only status polling |
 | CSS | `assets/styles/04-pages/relay-feed.css` | Page scaffold only (header, indicator, form). Cards use the shared `.card` system. |
 
 ### Redis Keys
@@ -75,7 +74,7 @@ POST /relay-feed/{key}/keepalive   (every 5 min from Stimulus)
 | `relay_feed:url:{key}` | String | 1 h | Canonical relay URL for the key |
 | `relay_feed:buffer:{key}` | List | 1 h | Rolling buffer of up to 100 JSON cards (newest at index 0) |
 | `relay_feed:seen:{key}` | Set | 1 h | Deduplication set of seen event IDs |
-| `relay_feed:active:{key}` | String | 10 min | Presence flag; renewed by page loads and keepalive pings |
+| `relay_feed:active:{key}` | String | 10 min | Explicitly requested activity window; never renewed by page loads or polling |
 
 ### Relay key
 
@@ -89,9 +88,14 @@ POST /relay-feed/{key}/keepalive   (every 5 min from Stimulus)
 
 The handler runs for ~4.5 minutes per dispatch. Before exiting it checks the `relay_feed:active:{key}` flag:
 - **Set** → re-dispatch `StartRelayFeedMessage` to keep the subscription alive.
-- **Expired** (no viewers for >10 min) → exit without re-dispatching.
+- **Expired** → exit without re-dispatching. A signed-in visitor can start another window explicitly.
 
 The transport is `async_relay_feeds` (`redeliver_timeout: 600`), giving the 4.5-min window comfortable margin. Three parallel consumers run on this transport (spawned by `app:run-workers` as `relay-feed-1/2/3`), so up to three feeds can run concurrently without queuing behind each other or blocking the `async_low_priority` queue.
+
+The active flag records a requested window, not a confirmed worker connection.
+Repeated starts can create duplicate subscriptions, and a swallowed transport
+failure can leave the flag set without a worker. Admission deduplication and
+durable dispatch recovery are not yet implemented.
 
 ### Project relay resolution
 
@@ -132,7 +136,7 @@ Cards contain only metadata extracted from event tags — **no content parsing, 
 
 ### Deferred ingestion
 
-When a visitor clicks a card, the link resolves to `/article/{naddr}`. The existing `ArticleController` handles the "article not found → async fetch" flow: it dispatches `FetchEventFromRelaysMessage`, which goes through the full ingestion pipeline (signature verify, QA, HTML parsing, database persistence).
+When a visitor clicks a card, its event link opens the normal event or article reader. Relay-feed buffering itself does not ingest the underlying event.
 
 ## Configuration
 

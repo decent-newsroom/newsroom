@@ -92,7 +92,7 @@ Highlights use a two-tier read-only cache to minimise article page load latency.
 
 2. **PostgreSQL (warm cache)**: On Redis miss, highlights are loaded via `findByArticleCoordinateDeduplicated()` — a DB-level dedup query (GROUP BY `MD5(content||pubkey)`) that avoids pulling duplicate rows into PHP. The result is written back to Redis for subsequent requests. Guest article frames read fresh highlight references from PostgreSQL and check source availability without changing the shared Redis entry.
 
-3. **Async ingestion (cron + relay workers)**: Highlights are fetched from relays and persisted to the database entirely in the background by cron jobs (`app:fetch-highlights` every 15 min, `app:cache-latest-highlights` every 30 min) and relay subscription workers. After saving new highlights the Redis key is invalidated so the next page load picks up fresh data.
+3. **Async ingestion (cron + relay workers)**: Highlights are fetched from relays and persisted to the database entirely in the background by cron jobs (`app:fetch-highlights` every 30 min, `app:cache-latest-highlights` every 30 min) and relay subscription workers. The highlights feed does not dispatch a fetch on a cache miss. After saving new highlights the Redis key is invalidated so the next page load picks up fresh data.
 
 **Compound index**: `idx_article_coordinate_cached_at` on `(article_coordinate, cached_at)` covers both aggregate and per-coordinate lookups in a single B-tree scan.
 

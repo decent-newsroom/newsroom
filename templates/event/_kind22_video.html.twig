@@ -156,7 +156,7 @@
             <h4>Participants:</h4>
             <div class="participants-list">
                 {% for pubkey in participants %}
-                    <twig:Molecules:UserFromNpub ident="{{ pubkey }}" />
+                    <twig:Molecules:UserFromNpub ident="{{ pubkey }}" :refreshOnMiss="not eventLocalMetadataOnly|default(false)" />
                 {% endfor %}
             </div>
         </div>

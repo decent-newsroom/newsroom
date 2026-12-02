@@ -22,4 +22,3 @@ final class StartRelayFeedMessage
         public readonly string $relayKey,
     ) {}
 }
-

@@ -6,163 +6,139 @@ namespace App\Controller\Api;
 
 use App\Entity\Event;
 use App\Enum\KindsEnum;
-use App\Message\FetchEventFromRelaysMessage;
-use App\Service\Magazine\MagazineStructureService;
-use App\Service\Nostr\EventLookupKey;
+use App\Repository\EventRepository;
+use App\Repository\HiddenCoordinateRepository;
+use App\Service\EventWorkspace\EventPreviewAccessPolicy;
+use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
+use App\Service\Nostr\NostrKeyService;
+use App\Service\Reader\ContentAuthorAccessPolicy;
+use App\Service\UserMuteListService;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 
 #[Route('/api')]
 class ChapterFetchController extends AbstractController
 {
     public function __construct(
-        private readonly MessageBusInterface $messageBus,
-        private readonly MagazineStructureService $magazineStructure,
+        private readonly EventRepository $events,
+        private readonly ContentAuthorAccessPolicy $authors,
+        private readonly EventPreviewAccessPolicy $access,
+        private readonly HiddenCoordinateRepository $hidden,
+        private readonly UserMuteListService $mutes,
+        private readonly NostrKeyService $keys,
         private readonly LoggerInterface $logger,
     ) {}
 
     #[Route('/fetch-chapter', name: 'api_fetch_chapter', methods: ['POST'])]
     public function fetchChapter(Request $request): JsonResponse
     {
+        $user = $this->getUser();
+        if ($user === null) {
+            return new JsonResponse(['error' => 'Authentication required'], 401);
+        }
+        if (!$this->isCsrfTokenValid('fetch_chapter', $request->headers->get('X-CSRF-Token'))) {
+            return new JsonResponse(['error' => 'Invalid CSRF token'], 403);
+        }
+        if (strlen($request->getContent()) > 8192) {
+            return new JsonResponse(['error' => 'Request too large'], 413);
+        }
         $data = json_decode($request->getContent(), true);
-        if (!is_array($data)) {
-            return new JsonResponse([
-                'queued' => false,
-                'error' => 'Invalid request data',
-            ], 400);
-        }
-
-        $coordinate = $data['coordinate'] ?? null;
-        if (!is_string($coordinate) || $coordinate === '') {
-            return new JsonResponse([
-                'queued' => false,
-                'error' => 'Missing required parameter: coordinate',
-            ], 400);
-        }
-
-        $parsed = $this->parseChapterCoordinate($coordinate);
+        $parsed = $this->parseCoordinate(is_array($data) ? ($data['coordinate'] ?? null) : null);
         if ($parsed === null) {
-            return new JsonResponse([
-                'queued' => false,
-                'error' => 'Invalid coordinate. Expected kind 30041 coordinate: 30041:pubkey:d-tag',
-            ], 400);
+            return new JsonResponse(['error' => 'Invalid chapter coordinate'], 400);
+        }
+        [$pubkey, $identifier, $coordinate] = $parsed;
+        if (!$this->canRequest($pubkey, $coordinate, $user->getUserIdentifier())) {
+            return new JsonResponse(['error' => 'Not found'], 404);
+        }
+        $local = $this->events->findByNaddr(KindsEnum::PUBLICATION_CONTENT->value, $pubkey, $identifier);
+        if ($local instanceof Event) {
+            return $this->matches($local, $pubkey, $identifier)
+                && !EventWorkspaceScopePolicy::isScoped($local->getTags())
+                && $this->access->isReadable($local)
+                ? new JsonResponse(['queued' => false, 'status' => 'ready'])
+                : new JsonResponse(['error' => 'Not found'], 404);
         }
 
-        $mag = $data['mag'] ?? null;
-        $mag = is_string($mag) && $mag !== '' ? $mag : null;
-        $relayHints = $this->normalizeRelayHints($data['relayHints'] ?? []);
-        if ($relayHints === [] && $mag !== null) {
-            $relayHints = $this->relayHintsFromMagazine($mag, $coordinate);
-        }
-
-        $lookupKey = EventLookupKey::forNaddr($parsed['kind'], $parsed['pubkey'], $parsed['identifier']);
-
-        $this->messageBus->dispatch(new FetchEventFromRelaysMessage(
-            lookupKey: $lookupKey,
-            type: 'naddr',
-            kind: $parsed['kind'],
-            pubkey: $parsed['pubkey'],
-            identifier: $parsed['identifier'],
-            relays: $relayHints,
-            mag: $mag,
-        ));
-
-        $this->logger->info('Queued async chapter fetch', [
-            'coordinate' => $coordinate,
-            'lookup_key' => $lookupKey,
-            'mag' => $mag,
-            'relay_hints' => $relayHints,
-        ]);
-
-        return new JsonResponse([
-            'queued' => true,
-            'success' => true,
-            'lookupKey' => $lookupKey,
-            'lookupTopic' => EventLookupKey::topic($lookupKey),
-        ], 202);
+        // Fetching an unknown target needs an authorized signed source and a
+        // worker that rechecks target scope before ingestion. This endpoint
+        // lacks that contract; do not enqueue unrestricted relay work.
+        return new JsonResponse(['queued' => false, 'error' => 'Fetch unavailable'], 403);
     }
 
-    /**
-     * @return array{kind: int, pubkey: string, identifier: string}|null
-     */
-    private function parseChapterCoordinate(string $coordinate): ?array
+    #[Route('/fetch-chapter/status', name: 'api_fetch_chapter_status', methods: ['GET'])]
+    public function status(Request $request): JsonResponse
     {
+        $user = $this->getUser();
+        if ($user === null) {
+            return new JsonResponse(['error' => 'Authentication required'], 401);
+        }
+        $parsed = $this->parseCoordinate($request->query->get('coordinate'));
+        if ($parsed === null) {
+            return new JsonResponse(['error' => 'Invalid chapter coordinate'], 400);
+        }
+        [$pubkey, $identifier, $coordinate] = $parsed;
+        if (!$this->canRequest($pubkey, $coordinate, $user->getUserIdentifier())) {
+            return new JsonResponse(['error' => 'Not found'], 404);
+        }
+        $local = $this->events->findByNaddr(KindsEnum::PUBLICATION_CONTENT->value, $pubkey, $identifier);
+        if ($local instanceof Event) {
+            return $this->matches($local, $pubkey, $identifier)
+                && !EventWorkspaceScopePolicy::isScoped($local->getTags())
+                && $this->access->isReadable($local)
+                ? new JsonResponse(['status' => 'ready'])
+                : new JsonResponse(['error' => 'Not found'], 404);
+        }
+        return new JsonResponse(['status' => 'missing']);
+    }
+
+    /** @return array{string, string, string}|null */
+    private function parseCoordinate(mixed $coordinate): ?array
+    {
+        if (!is_string($coordinate) || strlen($coordinate) > 1024) {
+            return null;
+        }
         $parts = explode(':', $coordinate, 3);
-        if (count($parts) !== 3 || !ctype_digit($parts[0])) {
+        if (count($parts) !== 3 || $parts[0] !== '30041'
+            || preg_match('/^[a-f0-9]{64}$/iD', $parts[1]) !== 1
+            || strlen($parts[2]) > 512) {
             return null;
         }
-
-        $kind = (int) $parts[0];
-        if (
-            $kind !== KindsEnum::PUBLICATION_CONTENT->value
-            || strlen($parts[1]) !== 64
-            || !ctype_xdigit($parts[1])
-            || $parts[2] === ''
-        ) {
-            return null;
-        }
-
-        return [
-            'kind' => $kind,
-            'pubkey' => $parts[1],
-            'identifier' => $parts[2],
-        ];
+        $pubkey = strtolower($parts[1]);
+        return [$pubkey, $parts[2], '30041:' . $pubkey . ':' . $parts[2]];
     }
 
-    /**
-     * @param mixed $relayHints
-     * @return string[]
-     */
-    private function normalizeRelayHints(mixed $relayHints): array
-    {
-        if (!is_array($relayHints)) {
-            return [];
-        }
-
-        $normalized = [];
-        foreach ($relayHints as $relayHint) {
-            if (!is_string($relayHint)) {
-                continue;
-            }
-
-            $relayHint = rtrim(trim($relayHint), '/');
-            if ($relayHint === '' || !preg_match('#^wss?://#i', $relayHint)) {
-                continue;
-            }
-
-            if (!in_array($relayHint, $normalized, true)) {
-                $normalized[] = $relayHint;
-            }
-        }
-
-        return $normalized;
-    }
-
-    /**
-     * @return string[]
-     */
-    private function relayHintsFromMagazine(string $mag, string $coordinate): array
+    private function canRequest(string $pubkey, string $coordinate, string $viewer): bool
     {
         try {
-            $magazine = $this->magazineStructure->findLatestIndexBySlug($mag);
-            if (!$magazine instanceof Event) {
-                return [];
-            }
-
-            $structure = $this->magazineStructure->parseStructure($magazine);
-            return $structure->chapterRelayHints[$coordinate] ?? [];
-        } catch (\Throwable $e) {
-            $this->logger->warning('Unable to resolve chapter relay hints from magazine index', [
-                'mag' => $mag,
-                'coordinate' => $coordinate,
-                'error' => $e->getMessage(),
+            $this->authors->assertReadable($pubkey);
+            return !$this->hidden->isHidden($coordinate)
+                && !in_array($pubkey, array_map('strtolower', $this->mutes->getMutedPubkeysStrict($this->keys->convertToHex($viewer))), true);
+        } catch (NotFoundHttpException) {
+            return false;
+        } catch (\Throwable $exception) {
+            $this->logger->error('Chapter fetch access check failed; denying request.', [
+                'exception' => $exception,
             ]);
-
-            return [];
+            return false;
         }
     }
+
+    private function matches(Event $event, string $pubkey, string $identifier): bool
+    {
+        if ($event->getKind() !== KindsEnum::PUBLICATION_CONTENT->value || strtolower($event->getPubkey()) !== $pubkey) {
+            return false;
+        }
+        foreach ($event->getTags() as $tag) {
+            if (is_array($tag) && ($tag[0] ?? null) === 'd') {
+                return ($tag[1] ?? null) === $identifier;
+            }
+        }
+        return false;
+    }
+
 }

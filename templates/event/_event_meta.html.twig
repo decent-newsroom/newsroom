@@ -93,7 +93,7 @@
         <div class="event-meta-mentions">
             <small class="event-meta-label">{{ 'event.mentions'|trans }}:</small>
             {% for mention in metaMentions|slice(0, 10) %}
-                <twig:Molecules:UserFromNpub :ident="mention.npub" :relayHint="mention.relay" />{% if not loop.last %}, {% endif %}
+                <twig:Molecules:UserFromNpub :ident="mention.npub" :relayHint="mention.relay" :refreshOnMiss="not eventLocalMetadataOnly|default(false)" />{% if not loop.last %}, {% endif %}
             {% endfor %}
         </div>
     {% endif %}

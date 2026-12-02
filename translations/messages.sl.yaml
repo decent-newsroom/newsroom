@@ -835,6 +835,8 @@ card:
 comments:
     loading: 'Nalaganje komentarjev…'
     noComments: 'Še ni komentarjev.'
+    noLocalComments: 'Lokalno ni na voljo nobenega komentarja.'
+    localLoadFailed: 'Lokalno dostopnih komentarjev ni bilo mogoče naložiti.'
     writeComment: 'Napišite svoj komentar'
     publishComment: 'Objavi komentar'
     label: 'Komentar'
@@ -1591,10 +1593,30 @@ reading_list_editor:
         description: 'Dogodek se sestavi iz prikazanega seznama člankov. Podpiše ga razširitev NIP-07 ali povezani podpisnik.'
         login_required: 'Za objavo tega seznama potrebujete identiteto Nostr.'
         event_preview: 'Predogled dogodka Nostr'
+editor_publish:
+    login_required: 'Za objavo se prijavite.'
+    access_denied: 'Za objavo tega dogodka ali uporabo izbranega releja nimate dovoljenja.'
+    unavailable: 'Izbrani rele ni na voljo.'
+    unverified: 'Shranjeno lokalno. Sprejema pri relejih ni bilo mogoče potrditi.'
+
+local_content:
+    not_available: 'Lokalno ni na voljo'
+
 relay_feed:
     untitled: 'Brez naslova'
+    start_live: 'Zaženi vir v živo'
+    resume_live: 'Nadaljuj vir v živo'
+    login_to_start: 'Prijavite se, da zaženete ali nadaljujete ta vir.'
+    observing: 'Prikaz obstoječega toka'
+    inactive: 'Vir ni aktiven'
+    status_unavailable: 'Stanje vira ni na voljo'
+    empty_local: 'Lokalno ni na voljo nobenega članka.'
 
 chapter:
+    local_missing:
+        title: 'Poglavje lokalno ni na voljo'
+        detail: 'To poglavje ni shranjeno lokalno.'
+        back_to_magazine: 'Nazaj na publikacijo'
     card:
         badge: 'Poglavje'
     placeholder:

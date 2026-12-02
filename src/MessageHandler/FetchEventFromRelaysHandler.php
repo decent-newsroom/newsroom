@@ -63,6 +63,27 @@ final class FetchEventFromRelaysHandler
             $this->logger->info('Event already in DB, skipping relay fetch', [
                 'lookup_key' => $message->lookupKey,
             ]);
+            if (in_array($event->getKind(), [KindsEnum::LONGFORM->value, KindsEnum::LONGFORM_DRAFT->value], true)) {
+                try {
+                    $this->articleEventProjector->projectArticleFromEvent((object) [
+                        'id' => $event->getId(),
+                        'kind' => $event->getKind(),
+                        'pubkey' => $event->getPubkey(),
+                        'content' => $event->getContent(),
+                        'created_at' => $event->getCreatedAt(),
+                        'tags' => $event->getTags(),
+                        'sig' => $event->getSig(),
+                    ], 'async-fetch-local');
+                } catch (\Throwable $e) {
+                    $this->logger->error('Failed to project locally stored article', [
+                        'lookup_key' => $message->lookupKey,
+                        'event_id' => $event->getId(),
+                        'error' => $e->getMessage(),
+                    ]);
+                    $this->publishResult($message->lookupKey, 'error');
+                    return;
+                }
+            }
             $this->invalidateChapterCaches($message, $event->getId());
             $this->publishResult($message->lookupKey, 'found', $event->getId());
             return;
@@ -127,6 +148,8 @@ final class FetchEventFromRelaysHandler
                 'lookup_key' => $message->lookupKey,
                 'error' => $e->getMessage(),
             ]);
+            $this->publishResult($message->lookupKey, 'error');
+            return;
         }
 
         if ($rawEvent === null) {
@@ -210,6 +233,8 @@ final class FetchEventFromRelaysHandler
                         'lookup_key' => $message->lookupKey,
                         'error' => $e->getMessage(),
                     ]);
+                    $this->publishResult($message->lookupKey, 'error');
+                    return;
                 }
             }
 

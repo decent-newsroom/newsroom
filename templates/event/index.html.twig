@@ -89,6 +89,7 @@
 {% endblock %}
 
 {% block body %}
+    {% set eventLocalMetadataOnly = true %}
     {# Title from tags #}
     {% set title = 'Untitled' %}
     {% for tag in event.tags %}
@@ -117,7 +118,7 @@
             <div class="byline">
                     <span>
                         {{ 'text.byline'|trans }} <a href="{{ path('author-redirect', {'pubkey': event.pubkey}) }}">
-                            <twig:Molecules:UserFromNpub :ident="event.pubkey" />
+                            <twig:Molecules:UserFromNpub :ident="event.pubkey" :refreshOnMiss="false" />
                         </a>
                     </span>
                 <span>

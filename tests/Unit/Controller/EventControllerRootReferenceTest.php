@@ -22,7 +22,7 @@ final class EventControllerRootReferenceTest extends TestCase
      * @dataProvider rootReferenceTags
      * @param list<string> $tag
      */
-    public function testRootLookupReceivesTheOriginalRelayHint(array $tag): void
+    public function testMissingRootDoesNotContactRelay(array $tag): void
     {
         $rootId = str_repeat('b', 64);
         $event = (object) [
@@ -33,7 +33,7 @@ final class EventControllerRootReferenceTest extends TestCase
         $repository = $this->createMock(EventRepository::class);
         $repository->expects(self::once())->method('findById')->with($rootId)->willReturn(null);
         $client = $this->createMock(NostrClient::class);
-        $client->expects(self::once())->method('getEventById')->with($rootId, [self::RELAY])->willReturn(null);
+        $client->expects(self::never())->method('getEventById');
         $projector = $this->createMock(GenericEventProjector::class);
         $projector->expects(self::never())->method('projectEventFromNostrEvent');
         $logger = $this->createMock(LoggerInterface::class);
@@ -45,7 +45,33 @@ final class EventControllerRootReferenceTest extends TestCase
         );
         $method = new \ReflectionMethod($controller, 'resolveRootOpEvent');
 
-        self::assertNull($method->invoke($controller, $event, $repository, $client, $projector, $logger));
+        self::assertNull($method->invoke($controller, $event, $repository));
+    }
+
+    public function testAvailableRootIsResolvedOnlyByExactId(): void
+    {
+        $rootId = str_repeat('b', 64);
+        $root = new \App\Entity\Event();
+        $root->setId($rootId);
+        $root->setKind(1);
+        $root->setPubkey(str_repeat('c', 64));
+        $root->setTags([]);
+        $root->setContent('root');
+        $root->setSig(str_repeat('f', 128));
+        $root->setCreatedAt(123);
+        $repository = $this->createMock(EventRepository::class);
+        $repository->expects(self::once())->method('findById')->with($rootId)->willReturn($root);
+        $controller = new EventController(
+            $this->createMock(ArticleEventProjector::class),
+            $this->createMock(ContentAuthorAccessPolicy::class),
+        );
+        $method = new \ReflectionMethod($controller, 'resolveRootOpEvent');
+        $result = $method->invoke($controller, (object) [
+            'id' => str_repeat('a', 64), 'kind' => 1,
+            'tags' => [['e', $rootId, self::RELAY, 'root']],
+        ], $repository);
+        self::assertSame($rootId, $result->id);
+        self::assertSame('root', $result->content);
     }
 
     /** @return array<string, array{list<string>}> */

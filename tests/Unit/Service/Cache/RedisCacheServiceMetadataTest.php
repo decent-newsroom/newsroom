@@ -120,6 +120,36 @@ final class RedisCacheServiceMetadataTest extends TestCase
         yield 'local only' => [false, false];
     }
 
+    public function testLocalScopeSuppressesDefaultRefreshAndRestoresItAfterExceptions(): void
+    {
+        $item = $this->createMock(CacheItemInterface::class);
+        $item->method('isHit')->willReturn(false);
+        $pool = $this->createMock(CacheItemPoolInterface::class);
+        $pool->method('getItem')->willReturn($item);
+        $pool->method('getItems')->willReturn(['0_' . self::PUBKEY => $item]);
+        $pool->expects(self::never())->method('save');
+        $users = $this->createMock(UserEntityRepository::class);
+        $users->method('findOneBy')->willReturn(null);
+        $users->method('findByNpubs')->willReturn([]);
+        $dispatcher = $this->createMock(ProfileUpdateDispatcher::class);
+        $dispatcher->expects(self::once())->method('dispatch')->with(self::PUBKEY)->willReturn(true);
+        $dispatcher->expects(self::never())->method('dispatchBatch');
+        $service = $this->service($pool, $users, $dispatcher);
+
+        try {
+            $service->withLocalMetadataOnly(function () use ($service): void {
+                $service->getMetadata(self::PUBKEY);
+                $service->withLocalMetadataOnly(fn () => $service->getMultipleMetadata([self::PUBKEY]));
+                throw new \RuntimeException('Read failed');
+            });
+            self::fail('Expected the read to fail.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('Read failed', $exception->getMessage());
+        }
+
+        $service->getMetadata(self::PUBKEY);
+    }
+
     private function npub(): string
     {
         return PublicKey::fromHex(self::PUBKEY)?->toBech32()

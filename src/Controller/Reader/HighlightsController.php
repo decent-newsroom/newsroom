@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace App\Controller\Reader;
 
-use App\Message\FetchHighlightsMessage;
+use App\Service\Cache\RedisCacheService;
 use App\Service\HighlightFeedService;
 use App\Service\Reader\HighlightSourceVisibility;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 
 class HighlightsController extends AbstractController
@@ -20,11 +19,18 @@ class HighlightsController extends AbstractController
     public function __construct(
         private readonly LoggerInterface $logger,
         private readonly HighlightFeedService $highlightFeedService,
-        private readonly MessageBusInterface $messageBus,
+        private readonly RedisCacheService $redisCacheService,
     ) {}
 
     #[Route('/highlights', name: 'highlights')]
     public function index(HighlightSourceVisibility $highlightSources): Response
+    {
+        return $this->redisCacheService->withLocalMetadataOnly(
+            fn (): Response => $this->renderIndex($highlightSources)
+        );
+    }
+
+    private function renderIndex(HighlightSourceVisibility $highlightSources): Response
     {
         try {
             $feed = $this->highlightFeedService->loadLatestHighlights(self::MAX_DISPLAY_HIGHLIGHTS);
@@ -33,16 +39,6 @@ class HighlightsController extends AbstractController
 
             if ($fromRedisView) {
                 $this->logger->info('Loaded highlights from Redis view', ['count' => count($highlights)]);
-            }
-
-            // Warm refresh when we are in fallback mode.
-            if (!$fromRedisView) {
-                try {
-                    $this->messageBus->dispatch(new FetchHighlightsMessage(self::MAX_DISPLAY_HIGHLIGHTS));
-                    $this->logger->debug('Dispatched async fetch for highlights');
-                } catch (\Throwable $e) {
-                    $this->logger->warning('Failed to dispatch highlights fetch', ['error' => $e->getMessage()]);
-                }
             }
 
             $response = $this->render('pages/highlights.html.twig', [

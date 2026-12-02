@@ -128,14 +128,16 @@
         {% set recipientLud06 = author.lud06 is defined and author.lud06 ? (author.lud06 is iterable ? author.lud06|first : author.lud06) : null %}
 
         {% if isDraft is defined and isDraft %}
+        {% if article.slug != '' %}
         <div class="article-actions">
             <a class="btn btn-primary" href="{{ path('editor-edit-slug-draft', {'slug': article.slug}) }}">{{ 'article.editDraft'|trans }}</a>
         </div>
+        {% endif %}
         {% else %}
             <div class="article-actions"
                  data-ui--highlights-toggle-target="actionBar"
                  {% if not canEdit and not app.user %}data-highlights-only="true" hidden{% endif %}>
-                {% if canEdit %}
+                {% if canEdit and article.slug != '' %}
                     <a class="btn btn-primary" href="{{ path('editor-edit-slug', {'slug': article.slug}) }}">{{ 'article.editArticle'|trans }}</a>
                 {% endif %}
 
@@ -322,21 +324,21 @@
         </details>
 
         <turbo-frame id="article-comments"
-                     src="{{ path('article-comments-frame', {npub: npub, slug: article.slug}) }}"
+                     src="{{ article.slug == '' ? path('article-empty-comments-frame', {npub: npub}) : path('article-comments-frame', {npub: npub, slug: article.slug}) }}"
                      loading="lazy">
         </turbo-frame>
         {% endif %}
 
         {% if not (isDraft is defined and isDraft) %}
             <turbo-frame id="article-highlights"
-                         src="{{ path('article-highlights-frame', {npub: npub, slug: article.slug}) }}">
+                         src="{{ article.slug == '' ? path('article-empty-highlights-frame', {npub: npub}) : path('article-highlights-frame', {npub: npub, slug: article.slug}) }}">
             </turbo-frame>
         {% endif %}
 
         {# Prev/Next article navigation from reading list — lazy Turbo Frame #}
         {% if not (isDraft is defined and isDraft) %}
         <turbo-frame id="article-list-nav"
-                     src="{{ path('article-list-nav-frame', {npub: npub, slug: article.slug}) }}"
+                     src="{{ article.slug == '' ? path('article-empty-list-nav-frame', {npub: npub}) : path('article-list-nav-frame', {npub: npub, slug: article.slug}) }}"
                      loading="lazy"
                      target="_top"
         >
@@ -345,7 +347,7 @@
     </article>
     {% if article.topics|length > 0 and not (isDraft is defined and isDraft) %}
         <turbo-frame id="article-related-articles"
-                     src="{{ path('article-related-frame', {npub: npub, slug: article.slug}) }}"
+                     src="{{ article.slug == '' ? path('article-empty-related-frame', {npub: npub}) : path('article-related-frame', {npub: npub, slug: article.slug}) }}"
                      loading="lazy"
                      target="_top"
         >
@@ -356,7 +358,7 @@
 {% block aside %}
     {% if not (isDraft is defined and isDraft) %}
         <turbo-frame id="article-publications"
-                     src="{{ path('article-aside-frame', {npub: npub, slug: article.slug}) }}"
+                     src="{{ article.slug == '' ? path('article-empty-aside-frame', {npub: npub}) : path('article-aside-frame', {npub: npub, slug: article.slug}) }}"
                      target="_top">
         </turbo-frame>
     {% endif %}

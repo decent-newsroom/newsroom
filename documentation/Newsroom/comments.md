@@ -17,10 +17,14 @@ Comments use Nostr kind 1111 events. They are fetched from relays, persisted to 
 
 ## Flow
 
-1. Article page loads → `Comments` component fetches from database
-2. `FetchCommentsMessage` dispatched async to fetch fresh comments from relays
-3. New comments persisted via `CommentEventProjector`
-4. Real-time updates pushed to browser via Mercure SSE
+1. Article page loads → `Comments` component reads comments and profile metadata locally.
+2. No relay fetch is dispatched by mounting or reloading the component.
+3. Persisted comments and updates from other ingestion or publishing paths can be shown via Mercure SSE.
+
+An empty local result does not establish that no comments exist on relays.
+The component labels this state accordingly and reports local read failures
+separately. Remote-only comments require an independent ingestion or backfill
+path; opening an article does not discover them.
 
 ## NIP-22 Tag Handling
 
@@ -79,5 +83,5 @@ Only distinct reacting pubkeys count within each bucket. Other article-tagged ev
 
 ## Lessons Learned
 
-- **Comment fetching refactoring**: Comments were originally fetched inline during page load, causing slow renders. Moved to async via Messenger for non-blocking display.
+- **Comment fetching refactoring**: Page rendering reads local comments only; relay fetching is separate from the page-load path.
 - **Database persistence**: Comments must be persisted to survive relay unavailability. The `Event` entity stores raw comment events alongside articles.

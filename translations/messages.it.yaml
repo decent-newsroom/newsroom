@@ -794,6 +794,8 @@ card:
 comments:
     loading: 'Caricamento commenti…'
     noComments: 'Nessun commento ancora.'
+    noLocalComments: 'Nessun commento disponibile localmente.'
+    localLoadFailed: 'Impossibile caricare i commenti disponibili localmente.'
     writeComment: 'Scrivi il tuo commento'
     publishComment: 'Pubblica commento'
     label: 'Commento'
@@ -1537,10 +1539,34 @@ subscription_feed:
     refresh_error: 'Impossibile aggiornare le iscrizioni. Ricarica la pagina.'
     unavailable: 'Alcuni elementi modificati non sono disponibili localmente o hanno accesso limitato. Apri la fonte per i suoi riferimenti.'
 
+editor_publish:
+    login_required: 'Accedi per pubblicare.'
+    access_denied: 'Non sei autorizzato a pubblicare questo evento o a usare il relay selezionato.'
+    unavailable: 'Il relay selezionato non è disponibile.'
+    unverified: 'Salvato localmente. Non è stato possibile confermare l’accettazione da parte dei relay.'
+
+local_content:
+    not_available: 'Non disponibile localmente'
+
+reading_list_editor:
+    article:
+        not_found: 'Articolo non trovato localmente'
+
 relay_feed:
     untitled: 'Senza titolo'
+    start_live: 'Avvia il feed in diretta'
+    resume_live: 'Riprendi il feed in diretta'
+    login_to_start: 'Accedi per avviare o riprendere questo feed.'
+    observing: 'Visualizzazione del flusso esistente'
+    inactive: 'Feed inattivo'
+    status_unavailable: 'Stato del feed non disponibile'
+    empty_local: 'Nessun articolo disponibile localmente.'
 
 chapter:
+    local_missing:
+        title: 'Capitolo non disponibile localmente'
+        detail: 'Questo capitolo non è salvato localmente.'
+        back_to_magazine: 'Torna alla pubblicazione'
     card:
         badge: 'Capitolo'
     placeholder:

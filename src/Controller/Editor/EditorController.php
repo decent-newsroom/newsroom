@@ -27,6 +27,7 @@ use App\Enum\AuthorContentType;
 use App\Message\FetchAuthorContentMessage;
 use App\Message\RevalidateProfileCacheMessage;
 use App\Service\ProfileUpdateDispatcher;
+use App\Service\Publishing\EditorArticleAuthorizer;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use App\Service\Nostr\NostrKeyService;
@@ -36,6 +37,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 class EditorController extends AbstractController
 {
@@ -304,6 +306,8 @@ class EditorController extends AbstractController
         EventIngestionListener $eventIngestionListener,
         Converter $converter,
         ReplaceableEventCleanupService $replaceableEventCleanupService,
+        EditorArticleAuthorizer $articleAuthorizer,
+        TranslatorInterface $translator,
         string $essayistRelayPublicUrl = '',
         string $essayistRelayInternalUrl = '',
     ): JsonResponse {
@@ -313,19 +317,39 @@ class EditorController extends AbstractController
         try {
             // Get JSON data
             $data = json_decode($request->getContent(), true);
-            if (!$data || !isset($data['event'])) {
+            if (!is_array($data) || !isset($data['event']) || !is_array($data['event'])) {
                 return new JsonResponse(['error' => 'Invalid request data'], 400);
             }
 
             $signedEvent = $data['event'];
+            $actor = $this->getUser();
+            if (!$actor instanceof User) {
+                return new JsonResponse(['error' => $translator->trans('editor_publish.login_required')], 401);
+            }
+            if (!$articleAuthorizer->isAuthorized($actor, $signedEvent)) {
+                return new JsonResponse(['error' => $translator->trans('editor_publish.access_denied')], 403);
+            }
+            $formData = $data['formData'] ?? [];
+            if (!is_array($formData)) {
+                return new JsonResponse(['error' => 'Invalid request data'], 400);
+            }
+            $canTargetEssayist = $this->isGranted('ROLE_ESSAYIST_MEMBER')
+                || $this->isGranted('ROLE_ESSAYIST_EARLY_BIRD')
+                || $this->isGranted('ROLE_ADMIN');
+            if (!empty($formData['publishToEssayist']) || !empty($formData['publishOnlyToEssayist'])) {
+                if (!$canTargetEssayist) {
+                    return new JsonResponse(['error' => $translator->trans('editor_publish.access_denied')], 403);
+                }
+                if ($essayistRelayPublicUrl === '') {
+                    return new JsonResponse(['error' => $translator->trans('editor_publish.unavailable')], 503);
+                }
+            }
             // Convert the signed event array to a proper Event object
             $eventObj = $eventVerifier->fromArray($signedEvent);
 
             if (!$eventVerifier->verify($eventObj)) {
                 return new JsonResponse(['error' => 'Event signature verification failed'], 400);
             }
-
-            $formData = $data['formData'] ?? [];
 
             // Extract article data from the signed event
             // $articleData = $this->extractArticleDataFromEvent($signedEvent, $formData);
@@ -345,10 +369,7 @@ class EditorController extends AbstractController
             // does not alter the signed event. The author can flip it back
             // and forth later from the article actions dropdown.
             $publishOnlyToEssayistForm = !empty(($data['formData'] ?? [])['publishOnlyToEssayist']);
-            $canTargetEssayistAtIngest = $this->isGranted('ROLE_ESSAYIST_MEMBER')
-                || $this->isGranted('ROLE_ESSAYIST_EARLY_BIRD')
-                || $this->isGranted('ROLE_ADMIN');
-            if ($publishOnlyToEssayistForm && $canTargetEssayistAtIngest) {
+            if ($publishOnlyToEssayistForm && $canTargetEssayist) {
                 $article->setEssayistExclusive(true);
             }
             // ────────────────────────────────────────────────────────────────
@@ -491,7 +512,6 @@ class EditorController extends AbstractController
             // members-only relay just by toggling a form flag.
             $publishToEssayist     = !empty($formData['publishToEssayist']);
             $publishOnlyToEssayist = !empty($formData['publishOnlyToEssayist']);
-            $canTargetEssayist     = $this->isGranted('ROLE_ESSAYIST_MEMBER') || $this->isGranted('ROLE_ADMIN');
             $ensureLocalRelay      = true;
 
             if ($canTargetEssayist && $essayistRelayPublicUrl !== '' && ($publishToEssayist || $publishOnlyToEssayist)) {
@@ -553,7 +573,7 @@ class EditorController extends AbstractController
             try {
                 // Use shorter timeout (10s) to fail faster - article is already saved locally
                 $rawResults = $nostrClient->publishEvent($eventObj, $relays, 10, $ensureLocalRelay);
-                $logger->info('Published to Nostr relays', [
+                $logger->info('Relay publish attempts completed; confirmations are unverified', [
                     'event_id' => $eventObj->getId(),
                     'results' => $rawResults
                 ]);
@@ -596,7 +616,9 @@ class EditorController extends AbstractController
 
             return new JsonResponse([
                 'success' => true,
-                'message' => $isDraft ? 'Draft saved successfully' : 'Article published successfully',
+                'message' => $translator->trans('editor_publish.unverified'),
+                'localCommit' => true,
+                'relayConfirmationUnverified' => true,
                 'articleId' => $article->getId(),
                 'slug' => $article->getSlug(),
                 'isDraft' => $isDraft,
@@ -610,69 +632,6 @@ class EditorController extends AbstractController
                 'trace' => $e->getTraceAsString()
             ]);
 
-            // Check if the article was saved to the database despite the error
-            // This handles timeout scenarios where the article persisted but relay publishing timed out
-            try {
-                if (isset($signedEvent) && isset($signedEvent['tags'])) {
-                    // Extract slug from event tags
-                    $slug = null;
-                    foreach ($signedEvent['tags'] as $tag) {
-                        if (is_array($tag) && count($tag) >= 2 && $tag[0] === 'd') {
-                            $slug = $tag[1];
-                            break;
-                        }
-                    }
-
-                    // Extract pubkey and check if article exists in DB
-                    if ($slug && isset($signedEvent['pubkey'])) {
-                        $isDraft = ($signedEvent['kind'] === KindsEnum::LONGFORM_DRAFT->value);
-                        $kind = $isDraft ? KindsEnum::LONGFORM_DRAFT : KindsEnum::LONGFORM;
-
-                        $savedArticle = $entityManager->getRepository(Article::class)
-                            ->findOneBy([
-                                'slug' => $slug,
-                                'pubkey' => $signedEvent['pubkey'],
-                                'kind' => $kind
-                            ]);
-
-                        if ($savedArticle) {
-                            // Article was saved! Return success with warning about relay publish
-                            $logger->info('Article found in DB despite error - likely timeout during relay publish', [
-                                'slug' => $slug,
-                                'article_id' => $savedArticle->getId()
-                            ]);
-
-                            $redirectUrl = null;
-                            if (!$isDraft) {
-                                $key = new NostrKeyService();
-                                $npub = $key->convertPublicKeyToBech32($savedArticle->getPubkey());
-                                $redirectUrl = $this->generateUrl('author-article-slug', [
-                                    'npub' => $npub,
-                                    'slug' => $savedArticle->getSlug()
-                                ]);
-                            }
-
-                            return new JsonResponse([
-                                'success' => true,
-                                'message' => $isDraft
-                                    ? 'Draft saved successfully (relay publishing timed out)'
-                                    : 'Article saved successfully (relay publishing may still be in progress)',
-                                'articleId' => $savedArticle->getId(),
-                                'slug' => $savedArticle->getSlug(),
-                                'isDraft' => $isDraft,
-                                'redirectUrl' => $redirectUrl,
-                                'warning' => 'The article was saved locally. Relay publishing may have timed out.',
-                                'relayResults' => ['error' => 'Timeout during relay publish']
-                            ]);
-                        }
-                    }
-                }
-            } catch (\Exception $fallbackError) {
-                // If the fallback check fails, log it but continue to return the original error
-                $logger->error('Fallback article check failed', ['error' => $fallbackError->getMessage()]);
-            }
-
-            // Article was not found in DB or we couldn't check - return original error
             return new JsonResponse([
                 'error' => 'Publishing failed: ' . $e->getMessage()
             ], 500);
@@ -682,7 +641,8 @@ class EditorController extends AbstractController
     /**
      * Transform relay response objects/arrays into a simple format for the frontend.
      *
-     * Two response shapes exist depending on the publish path:
+     * The legacy response shapes do not establish a matching positive OK;
+     * success-shaped results are reported as unknown, not confirmations.
      *
      *  1. Direct publish (local relay via publishDirect / RelaySet::send()):
      *     RelayResponseOk object with ->type, ->isSuccess, ->message, ->eventId
@@ -734,6 +694,14 @@ class EditorController extends AbstractController
                 $result['success'] = RelayPublishResult::isSuccessful($response);
                 $result['type']    = 'ok';
                 $result['message'] = $response['message'] ?? '';
+            }
+
+            // The current relay adapter does not prove that a matching
+            // positive OK was received. Do not expose its transport-level
+            // success as a relay confirmation.
+            if ($result['success']) {
+                $result['success'] = false;
+                $result['type'] = 'unknown';
             }
 
             $results[] = $result;
