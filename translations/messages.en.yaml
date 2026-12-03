@@ -1,5 +1,8 @@
 # ── General / shared ─────────────────────────────────────────────
 admin_mcp:
+    description: "Requests, errors, and response times by day and operation"
+    daily: "Daily activity"
+    date: "Date (UTC)"
     title: 'MCP analytics'
     note: 'Today and the previous six UTC days. Attributed article and book API requests, not MCP sessions or unique users. Resource reads share tool operation names. Errors include HTTP 400 and above.'
     unavailable: 'MCP analytics are unavailable. Check the application logs.'
@@ -9,6 +12,26 @@ admin_mcp:
     latency: 'Average server response (ms)'
     operations: 'Popular operations'
     operation: 'Operation'
+admin_traffic:
+    title: "Visitor analytics"
+    description: "Unique visitors, bot traffic, and popular pages"
+    back_to_admin: "Administration dashboard"
+    period: "Reporting period"
+    week: "Last 7 days"
+    day: "Last 24 hours"
+    pending: "Waiting for the visitor analytics snapshot. If this persists, check the analytics refresh job."
+    updated: "Updated %time%"
+    stale: "The snapshot is out of date."
+    partial: "Partial results from the newest %count% recorded requests in this period."
+    visitors: "Unique visitors"
+    page_views: "Page views"
+    bot_requests: "Bot requests"
+    referred_views: "Referred page views"
+    counting_note: "Unique visitors are distinct browser or session identifiers. Bot counts use user-agent detection. Referred views include a referrer header."
+    top_pages: "Most viewed pages"
+    page: "Page"
+    empty: "No page views recorded in this period."
+    report_unavailable: "This report is temporarily unavailable. Try again shortly."
 content_stream:
     tagline: 'Read, collect, and publish on Nostr.'
     headline: 'Follow good ideas further.'

@@ -15,12 +15,12 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 class VisitTrackingListenerTest extends TestCase
 {
-    public function testReaderInteractionRequestsDoNotCreatePageVisits(): void
+    public function testAdminAndReaderInteractionRequestsDoNotCreatePageVisits(): void
     {
         $repository = $this->createMock(VisitRepository::class);
         $repository->expects(self::never())->method('save');
         $listener = new VisitTrackingListener($repository, new BotDetector());
-        foreach (['/unfold/api/interactions', '/unfold/api/interactions/me', '/unfold/api/interactions/status'] as $path) {
+        foreach (['/admin', '/admin/analytics/mcp', '/admin/analytics/bot/frame/summary', '/unfold/api/interactions', '/unfold/api/interactions/me', '/unfold/api/interactions/status'] as $path) {
             $listener->onKernelRequest(new RequestEvent(
                 $this->createMock(HttpKernelInterface::class),
                 Request::create($path),

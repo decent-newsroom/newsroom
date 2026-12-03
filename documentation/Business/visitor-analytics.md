@@ -1,44 +1,30 @@
 # Visitor Analytics
 
-## Overview
+## Visitor overview
 
-The visitor analytics page at `/admin/analytics` tracks page-level visit activity for admins.
+Open `/admin/analytics` from the administration dashboard to see the last seven days or last 24 hours. Each window shows page views, unique visitor identifiers, bot requests, and page views with a referrer. The top ten pages are ranked by views and also show distinct visitor identifiers per page. The same path on two hosted subdomains appears as two pages.
 
-Both `/admin` and `/admin/analytics` show the same lightweight snapshot, cached for 60 seconds. The query first selects at most the latest 1,000,000 recorded requests using the visit primary-key index, then keeps those from the last 24 hours and applies the page-traffic filters. Limiting the source rows before filtering and aggregation bounds the work even when traffic is mostly bots or API calls, and needs no new database index or migration.
+A unique visitor is a distinct, non-empty browser-cookie or session identifier in the selected window. Cookie resets, separate devices, and session changes can give the same person several identifiers. Visitors on different pages are deduplicated in the overall total. Bot requests include recorded routes of any type and use the stored user-agent classification. Page metrics exclude bots, admin paths, public and internal APIs, asset routes, and editor previews.
 
-The snapshot shows page views, distinct non-null visitor/session IDs, visits with a referer, and the five most visited routes. Counts describe only this sample; they are not extrapolated totals. A notice appears when the 1,000,000-record cap is reached. The same route path on different subdomains is combined, as in the existing generic analytics. Empty data is shown as zero, while a failed query or cache read shows an unavailable message.
+## Refresh and performance
 
-The dashboard no longer performs corpus-wide article deduplication, database/user totals, all-time bounce-rate queries, or live relay diagnostics. Admin tool links remain available. The analytics overview no longer runs long-range charts, referrer rankings, publish/zap totals, or bot summaries. Detail, bot, and subdomain reports now render lightweight shells. Each report loads through its own admin-only Turbo Frame endpoint; expensive sections require an explicit click.
+The administration landing page links to reports and loads without analytics queries. The visitor overview reads one precomputed Redis snapshot. `admin:analytics:refresh` builds both windows from the newest 200,000 recorded requests in the past seven days, using the `(visited_at, id)` index. PostgreSQL stops the indexed read after one additional row so the overview can flag only the windows affected by the cap. A flagged total describes the included requests and can undercount the full period.
 
-The dashboard Refresh action invalidates the shared snapshot for both pages.
+The `cron` Docker service refreshes the snapshot every five minutes and logs to `/var/log/cron-visit-analytics.log`. The overview shows the generation time. A failed refresh leaves the previous snapshot available for up to seven days, with an out-of-date notice after 15 minutes. A missing snapshot has its own status. To populate it immediately after applying the concurrent index migration, run `docker compose exec php bin/console admin:analytics:refresh`.
+
+The migration creates the index concurrently to allow normal visit writes during the build. Admin requests and their report frames are excluded from new visit capture, so opening the dashboard avoids an analytics insert and keeps admin activity out of new traffic data.
 
 ## Independent reports and route lookup
 
-The detail page starts without aggregate queries. Page views and unique visitors load in separate lazy frames; average visits per session, bounce rate, and recent sessions load when selected. Thirty-day detail metrics use at most the newest 100,000 recorded visits before applying the time and human-traffic filters. They may cover only part of a busy 30-day period and are labeled as sampled figures. Recent sessions use at most the newest 5,000 recorded visits and return at most 50 sessions.
+The existing detail, bot, and subdomain pages load independent reports. Fixed reports cache successful results for five minutes. Each PostgreSQL statement has a local 1.5-second limit, and failed reports show an unavailable state. Failed fixed reports are cached for 30 seconds to reduce immediate retry load. The daily visitor graph shows the last seven completed days.
 
-Bot and subdomain report pages also render without aggregate queries. Their metrics and charts use independent frames, with expensive reports opened on demand. The all-time subdomain total was removed from the report.
+Thirty-day detail metrics use at most the newest 100,000 recorded requests before applying time and human-traffic filters. Recent sessions use at most the newest 5,000 recorded requests and show up to 50 sessions. These reports can cover a shorter interval during busy periods.
 
-The visits-over-time page has its own daily chart frame. It shows tracked human page views for the seven completed calendar days before today. It does not run engagement, session, bot, or subdomain aggregates.
-
-The route lookup at `/admin/analytics/route-lookup` accepts one exact stored path, such as `/topics` or `/search`. Its result frame shows the total and daily recorded request counts for today and the six preceding calendar days. Counts include bots, API requests, and all subdomains, unlike the general human-visit reports. The query is restricted to that path and date window; a `(route, visited_at)` index supports the lookup. Its transactional migration may block visit writes while the index builds. Query strings are not stored in `visit.route`, so older records cannot distinguish topic selections or search queries. This feature does not change visit capture or backfill historical data.
+The route lookup at `/admin/analytics/route-lookup` accepts one exact stored path such as `/topics` or `/search`. It shows recorded request counts for today and the six preceding calendar days, including bots, API requests, and visits on all subdomains. A `(route, visited_at)` index supports the lookup, which has the same statement limit and runs on demand. Visit records store paths without query strings.
 
 ## What is tracked
 
-### Page visits
-
-Visitor tracking is handled by `VisitTrackingListener` (`src/EventListener/VisitTrackingListener.php`).
-
-For each tracked main request, the application stores:
-
-- the request path (`route`)
-- the visitor identifier (`sessionId` field, used for both authenticated sessions and anonymous cookie-based continuity)
-- the visit timestamp
-- the HTTP `Referer` header when present
-- the subdomain name when the request is for an Unfold subdomain site (null for main domain requests)
-
-### Referrer analytics
-
-The overview counts page visits with a non-null, non-empty referer in the bounded sample. Full referer ranking methods remain available in `VisitRepository`, but are not called by the overview.
+`VisitTrackingListener` stores the request path, timestamp, browser-cookie or session identifier, the HTTP referrer when present, and the hosted publication subdomain when applicable. It also records user-agent information and the resulting bot classification for operational reports.
 
 ### API utility analytics
 
@@ -92,14 +78,17 @@ Editor preview routes serve HTML fragments (partials), not full pages. They are 
 - `/editor/markdown/preview` — legacy Markdown preview panel exclusion kept for historical rows and compatibility
 - `/article-editor/preview/` — article editor live preview
 
-## Affected files
+## Key files
 
-- `src/Entity/Visit.php`
-- `src/EventListener/VisitTrackingListener.php`
-- `src/Repository/VisitRepository.php`
-- `src/Controller/Administration/VisitorAnalyticsController.php`
-- `templates/admin/analytics.html.twig`
-- `migrations/Version20260325120000.php`
+| File | Role |
+|---|---|
+| `src/EventListener/VisitTrackingListener.php` | Captures public traffic |
+| `src/Repository/VisitRepository.php` | Indexed overview and report queries |
+| `src/Service/Admin/AdminDashboardService.php` | Snapshot refresh, cache reads, and bounded report loading |
+| `src/Command/RefreshVisitAnalyticsCommand.php` | Scheduled and manual snapshot refresh |
+| `src/Controller/Administration/VisitorAnalyticsController.php` | Visitor and MCP analytics pages |
+
+See the [MCP analytics documentation](../MCP/mcp-server.md#admin-dashboard-analytics) for API usage reports.
 
 ## Notes
 

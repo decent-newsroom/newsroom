@@ -1,6 +1,6 @@
 {% extends 'layout.html.twig' %}
 
-{% block title %}{{ 'admin_snapshot.analytics_title'|trans }}{% endblock %}
+{% block title %}{{ 'admin_traffic.title'|trans }}{% endblock %}
 
 {% block stylesheets %}
     {{ parent() }}
@@ -9,9 +9,16 @@
 
 {% block body %}
     <div class="analytics-container">
-        <h1>{{ 'admin_snapshot.analytics_title'|trans }}</h1>
+        <h1>{{ 'admin_traffic.title'|trans }}</h1>
+        <p><a href="{{ path('admin_dashboard') }}">{{ 'admin_traffic.back_to_admin'|trans }}</a></p>
 
-        {% include 'admin/_visit_snapshot.html.twig' with {snapshot: snapshot} %}
+        <nav class="analytics-period" aria-label="{{ 'admin_traffic.period'|trans }}">
+            {% for option, label in {'7d': 'admin_traffic.week', '24h': 'admin_traffic.day'} %}
+                <a href="{{ path('admin_analytics', {period: option}) }}"{% if period == option %} aria-current="page"{% endif %}>{{ label|trans }}</a>
+            {% endfor %}
+        </nav>
+
+        {% include 'admin/_visit_snapshot.html.twig' with {snapshot: snapshot, period: period} only %}
 
         <div class="analytics-summary-row">
             <div class="analytics-card">
@@ -22,7 +29,7 @@
                     <li><a href="{{ path('admin_analytics_route_lookup') }}">{{ 'admin_snapshot.route_lookup'|trans }}</a></li>
                     <li><a href="{{ path('admin_analytics_bot') }}">{{ 'admin_snapshot.bots'|trans }}</a></li>
                     <li><a href="{{ path('admin_analytics_subdomains') }}">{{ 'admin_snapshot.subdomains'|trans }}</a></li>
-                    <li><a href="{{ path('admin_dashboard') }}">{{ 'admin_snapshot.dashboard'|trans }}</a></li>
+                    <li><a href="{{ path('admin_analytics_mcp') }}">{{ 'admin_mcp.title'|trans }}</a></li>
                 </ul>
             </div>
         </div>

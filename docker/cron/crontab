@@ -18,6 +18,9 @@ PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
 # Runs every 15 minutes to keep cache fresh
 */15 * * * * . /etc/environment && /usr/local/bin/php /app/bin/console app:cache-latest-articles >> /var/log/cron-cache-articles.log 2>&1
 
+# Refresh the admin visitor analytics overview without blocking web requests.
+*/5 * * * * . /etc/environment && /usr/local/bin/php /app/bin/console admin:analytics:refresh >> /var/log/cron-visit-analytics.log 2>&1
+
 # Fetch highlights from Nostr relays to database
 # Runs every 30 minutes (reduced from 15 — network-intensive external relay calls)
 */30 * * * * . /etc/environment && /usr/local/bin/php /app/bin/console app:fetch-highlights --limit=200 >> /var/log/cron-fetch-highlights.log 2>&1

@@ -138,7 +138,7 @@ Each page owns one feature or operational topic. Pages explicitly labeled as pro
 - [Payment Targets (NIP-A3 — kind 10133, `payto:` Tips)](Business/payment-targets.md)
 - [Publication Subdomain Subscriptions](Business/publication-subdomain.md)
 - [Vanity links (NIP-05)](Business/vanity-names.md)
-- [Visitor Analytics](Business/visitor-analytics.md)
+- [Visitor Analytics](Business/visitor-analytics.md) and [MCP Analytics](MCP/mcp-server.md#admin-dashboard-analytics)
 
 ### Lightning
 

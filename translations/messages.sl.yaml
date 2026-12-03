@@ -1,5 +1,8 @@
 # ── Splošno ────────────────────────────────────────────────────────
 admin_mcp:
+    description: "Zahteve, napake in odzivni časi po dnevu in operaciji"
+    daily: "Dnevna dejavnost"
+    date: "Datum (UTC)"
     title: 'Analitika MCP'
     note: 'Danes in prejšnjih šest dni po UTC. Pripisane zahteve API za članke in knjige, ne seje MCP ali edinstveni uporabniki. Branje virov uporablja ista imena operacij kot orodja. Napake vključujejo HTTP 400 in višje.'
     unavailable: 'Analitika MCP ni na voljo. Preverite dnevnike aplikacije.'
@@ -9,6 +12,26 @@ admin_mcp:
     latency: 'Povprečni odziv strežnika (ms)'
     operations: 'Priljubljene operacije'
     operation: 'Operacija'
+admin_traffic:
+    title: "Statistika obiska"
+    description: "Edinstveni obiskovalci, promet botov in priljubljene strani"
+    back_to_admin: "Skrbniška nadzorna plošča"
+    period: "Obdobje poročila"
+    week: "Zadnjih 7 dni"
+    day: "Zadnjih 24 ur"
+    pending: "Pripravljamo statistiko obiska. Če čakanje traja, preverite opravilo za osveževanje."
+    updated: "Posodobljeno %time%"
+    stale: "Podatki so zastareli."
+    partial: "Delni rezultati iz zadnjih %count% zabeleženih zahtev v tem obdobju."
+    visitors: "Edinstveni obiskovalci"
+    page_views: "Ogledi strani"
+    bot_requests: "Zahteve botov"
+    referred_views: "Ogledi z napotiteljem"
+    counting_note: "Edinstvene obiskovalce štejemo po identifikatorjih brskalnikov ali sej. Bote prepoznamo po uporabniškem agentu. Ogledi z napotiteljem vsebujejo glavo Referer."
+    top_pages: "Najbolj obiskane strani"
+    page: "Stran"
+    empty: "V tem obdobju ni zabeleženih ogledov strani."
+    report_unavailable: "Poročilo je začasno nedosegljivo. Poskusite znova čez nekaj trenutkov."
 content_stream:
     tagline: 'Berite, zbirajte in objavljajte na Nostru.'
     headline: 'Sledite dobrim idejam dlje.'

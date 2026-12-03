@@ -1,5 +1,7 @@
 <turbo-frame id="analytics-detail-{{ metric }}">
-    {% if metric == 'visits' or metric == 'visitors' %}
+    {% if value is null %}
+        <p role="alert">{{ 'admin_traffic.report_unavailable'|trans }}</p>
+    {% elseif metric == 'visits' or metric == 'visitors' %}
         <p class="analytics-stats">{{ value|number_format }}</p>
     {% elseif metric == 'average' %}
         <p class="analytics-stats">{{ value }}</p>

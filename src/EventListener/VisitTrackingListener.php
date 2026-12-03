@@ -26,6 +26,7 @@ class VisitTrackingListener
         '/chat-sw.js',
         '/manifest.webmanifest',
         '/robots.txt',
+        '/admin/',
         // Main-domain asset paths
         '/assets/',
         '/icons/',
@@ -80,7 +81,7 @@ class VisitTrackingListener
         $request = $event->getRequest();
         $route = $request->getPathInfo();
 
-        if ($this->isExcludedRoute($route)) {
+        if ($route === '/admin' || $this->isExcludedRoute($route)) {
             return;
         }
 

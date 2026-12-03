@@ -1,5 +1,8 @@
 # ── General ────────────────────────────────────────────────────────
 admin_mcp:
+    description: "Solicitudes, errores y tiempos de respuesta por día y operación"
+    daily: "Actividad diaria"
+    date: "Fecha (UTC)"
     title: 'Estadísticas de MCP'
     note: 'Hoy y los seis días UTC anteriores. Solicitudes atribuidas a las API de artículos y libros, no sesiones MCP ni usuarios únicos. Las lecturas de recursos comparten los nombres de las operaciones de herramientas. Los errores incluyen HTTP 400 y superiores.'
     unavailable: 'Las estadísticas de MCP no están disponibles. Consulta los registros de la aplicación.'
@@ -9,6 +12,26 @@ admin_mcp:
     latency: 'Respuesta media del servidor (ms)'
     operations: 'Operaciones populares'
     operation: 'Operación'
+admin_traffic:
+    title: "Estadísticas de visitas"
+    description: "Visitantes únicos, tráfico de bots y páginas populares"
+    back_to_admin: "Panel de administración"
+    period: "Período del informe"
+    week: "Últimos 7 días"
+    day: "Últimas 24 horas"
+    pending: "Las estadísticas de visitas se están preparando. Si la espera continúa, revisa la tarea de actualización."
+    updated: "Actualizado el %time%"
+    stale: "Los datos están desactualizados."
+    partial: "Resultados parciales de las %count% solicitudes registradas más recientes del período."
+    visitors: "Visitantes únicos"
+    page_views: "Vistas de página"
+    bot_requests: "Solicitudes de bots"
+    referred_views: "Vistas con referencia"
+    counting_note: "Los visitantes únicos se cuentan por identificador de navegador o sesión. Los bots se detectan por su agente de usuario. Las vistas con referencia incluyen la cabecera Referer."
+    top_pages: "Páginas más vistas"
+    page: "Página"
+    empty: "No se registraron vistas en este período."
+    report_unavailable: "Este informe no está disponible temporalmente. Vuelve a intentarlo en breve."
 content_stream:
     tagline: 'Lee, colecciona y publica en Nostr.'
     headline: 'Sigue las buenas ideas más lejos.'

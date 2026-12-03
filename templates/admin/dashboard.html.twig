@@ -11,12 +11,6 @@
 <div class="admin-dashboard">
     <div class="admin-header">
         <h1>Administration Dashboard</h1>
-        <div class="admin-actions">
-            <form method="post" action="{{ path('admin_dashboard_refresh') }}" style="display: inline;">
-                <input type="hidden" name="_token" value="{{ csrf_token('refresh') }}">
-                <button type="submit" class="btn btn-sm btn-outline-primary">Refresh</button>
-            </form>
-        </div>
     </div>
 
     {% for label, messages in app.flashes %}
@@ -25,16 +19,17 @@
         {% endfor %}
     {% endfor %}
 
-    {% include 'admin/_visit_snapshot.html.twig' with {snapshot: metrics.visits} only %}
-    {% include 'admin/_mcp_snapshot.html.twig' with {snapshot: mcp} only %}
-
     <!-- Navigation Grid -->
     <section class="metric-section">
         <h2>Tools</h2>
         <div class="nav-grid">
             <a href="{{ path('admin_analytics') }}" class="nav-card">
-                <div class="nav-title">Visit Analytics</div>
-                <div class="nav-description">Detailed visitor tracking and analysis</div>
+                <div class="nav-title">{{ 'admin_traffic.title'|trans }}</div>
+                <div class="nav-description">{{ 'admin_traffic.description'|trans }}</div>
+            </a>
+            <a href="{{ path('admin_analytics_mcp') }}" class="nav-card">
+                <div class="nav-title">{{ 'admin_mcp.title'|trans }}</div>
+                <div class="nav-description">{{ 'admin_mcp.description'|trans }}</div>
             </a>
             <a href="{{ path('admin_relay_index') }}" class="nav-card">
                 <div class="nav-title">Relay Management</div>

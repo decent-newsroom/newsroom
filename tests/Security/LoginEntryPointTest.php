@@ -25,6 +25,7 @@ final class LoginEntryPointTest extends WebTestCase
     public static function protectedPages(): iterable
     {
         yield 'firewall access control' => ['/admin'];
+        yield 'MCP analytics' => ['/admin/analytics/mcp'];
         yield 'controller authorization' => ['/my-content'];
     }
 

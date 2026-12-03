@@ -1,5 +1,8 @@
 # ── Allgemein ──────────────────────────────────────────────────────
 admin_mcp:
+    description: "Anfragen, Fehler und Antwortzeiten nach Tag und Vorgang"
+    daily: "Tägliche Aktivität"
+    date: "Datum (UTC)"
     title: 'MCP-Analysen'
     note: 'Heute und die letzten sechs UTC-Tage. Zugeordnete Artikel- und Buch-API-Anfragen, keine MCP-Sitzungen oder einzelnen Nutzer. Ressourcenabrufe teilen die Operationsnamen der Tools. Fehler umfassen HTTP 400 und höher.'
     unavailable: 'MCP-Analysen sind nicht verfügbar. Prüfen Sie die Anwendungsprotokolle.'
@@ -9,6 +12,26 @@ admin_mcp:
     latency: 'Mittlere Serverantwortzeit (ms)'
     operations: 'Beliebte Operationen'
     operation: 'Operation'
+admin_traffic:
+    title: "Besucherstatistiken"
+    description: "Eindeutige Besucher, Bot-Verkehr und beliebte Seiten"
+    back_to_admin: "Verwaltungsübersicht"
+    period: "Berichtszeitraum"
+    week: "Letzte 7 Tage"
+    day: "Letzte 24 Stunden"
+    pending: "Die Besucherstatistik wird vorbereitet. Prüfe bei anhaltender Wartezeit den Aktualisierungsjob."
+    updated: "Aktualisiert %time%"
+    stale: "Die Statistik ist veraltet."
+    partial: "Teilergebnisse aus den neuesten %count% aufgezeichneten Anfragen in diesem Zeitraum."
+    visitors: "Eindeutige Besucher"
+    page_views: "Seitenaufrufe"
+    bot_requests: "Bot-Anfragen"
+    referred_views: "Seitenaufrufe mit Referrer"
+    counting_note: "Eindeutige Besucher werden anhand von Browser- oder Sitzungskennungen gezählt. Bots werden anhand des User-Agents erkannt. Verwiesene Aufrufe enthalten einen Referrer-Header."
+    top_pages: "Meistbesuchte Seiten"
+    page: "Seite"
+    empty: "In diesem Zeitraum wurden keine Seitenaufrufe erfasst."
+    report_unavailable: "Dieser Bericht ist vorübergehend nicht verfügbar. Versuche es in Kürze erneut."
 content_stream:
     tagline: 'Lesen, sammeln und veröffentlichen auf Nostr.'
     headline: 'Guten Ideen weiter folgen.'

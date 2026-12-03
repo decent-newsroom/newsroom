@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller\Administration;
 
 use App\Repository\VisitRepository;
+use App\Service\Admin\AdminDashboardService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -21,7 +22,7 @@ final class VisitRouteLookupController extends AbstractController
     }
 
     #[Route('/admin/analytics/route-lookup/result', name: 'admin_analytics_route_lookup_result', methods: ['GET'])]
-    public function result(Request $request, VisitRepository $visits): Response
+    public function result(Request $request, VisitRepository $visits, AdminDashboardService $analytics): Response
     {
         $route = trim($request->query->getString('route'));
         $valid = $route !== ''
@@ -40,7 +41,12 @@ final class VisitRouteLookupController extends AbstractController
 
         $today = new \DateTimeImmutable('today');
         $since = $today->modify('-6 days');
-        $rows = $visits->getRawVisitCountsByExactRouteBetween($route, $since, $since->modify('+7 days'));
+        $rows = $analytics->getVisitReport('route_lookup', fn () => $visits->getRawVisitCountsByExactRouteBetween(
+            $route, $since, $today->modify('+1 day'),
+        ), cache: false);
+        if ($rows === null) {
+            return $this->render('admin/_analytics_route_lookup_result.html.twig', ['unavailable' => true]);
+        }
         $byDay = [];
         foreach ($rows as $row) {
             $byDay[$row['day']] = (int) $row['count'];

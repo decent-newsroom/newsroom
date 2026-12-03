@@ -38,6 +38,11 @@ class McpAnalyticsTest extends TestCase
             ['operation' => 'get_book', 'requests' => 1, 'errors' => 0, 'average_ms' => 120.0],
         ], $result['operations']);
         $today = new \DateTimeImmutable('today', new \DateTimeZone('UTC'));
+        self::assertCount(7, $result['daily']);
+        self::assertSame([
+            'day' => $today->modify('-1 day')->format('Y-m-d'), 'requests' => 2, 'errors' => 1, 'average_ms' => 70.0,
+        ], $result['daily'][5]);
+        self::assertSame(20.0, $result['daily'][6]['average_ms']);
         self::assertSame('mcp_analytics:v1:' . $today->format('Y-m-d'), $days[0]);
         self::assertSame('mcp_analytics:v1:' . $today->modify('-6 days')->format('Y-m-d'), $days[6]);
     }
@@ -46,9 +51,12 @@ class McpAnalyticsTest extends TestCase
     {
         $redis = $this->createMock(\Redis::class);
         $redis->method('hGetAll')->willReturn([]);
-        self::assertSame([
-            'requests' => 0, 'errors' => 0, 'average_ms' => null, 'operations' => [],
-        ], (new McpAnalytics($redis, $this->createMock(LoggerInterface::class)))->snapshot());
+        $result = (new McpAnalytics($redis, $this->createMock(LoggerInterface::class)))->snapshot();
+        self::assertSame(0, $result['requests']);
+        self::assertSame(0, $result['errors']);
+        self::assertNull($result['average_ms']);
+        self::assertSame([], $result['operations']);
+        self::assertSame(array_fill(0, 7, null), array_column($result['daily'], 'average_ms'));
     }
 
     /** @dataProvider statusProvider */

@@ -1,5 +1,7 @@
 <turbo-frame id="analytics-bot-{{ report }}">
-{% if report == 'summary' %}
+{% if data is null %}
+    <p role="alert">{{ 'admin_traffic.report_unavailable'|trans }}</p>
+{% elseif report == 'summary' %}
     <div class="analytics-summary-row">
         {% for period, stats in data %}
             {% set label = period == 'last_24_hours' ? 'admin_snapshot.last_24_hours'|trans : (period == 'last_7_days' ? 'admin_snapshot.last_7_days'|trans : 'admin_snapshot.last_14_days'|trans) %}

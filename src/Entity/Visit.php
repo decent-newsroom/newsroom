@@ -7,6 +7,7 @@ use Doctrine\ORM\Mapping as ORM;
 use App\Repository\VisitRepository;
 
 #[ORM\Entity(repositoryClass: VisitRepository::class)]
+#[ORM\Index(name: 'idx_visit_visited_at_id', columns: ['visited_at', 'id'])]
 class Visit
 {
     private const ROUTE_MAX_LENGTH = 255;

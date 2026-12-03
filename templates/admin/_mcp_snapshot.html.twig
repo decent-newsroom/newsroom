@@ -1,5 +1,4 @@
 <section class="metric-section">
-    <h2>{{ 'admin_mcp.title'|trans }}</h2>
     <p class="analytics-note">{{ 'admin_mcp.note'|trans }}</p>
     {% if snapshot.error|default(false) %}
         <div class="notice error">{{ 'admin_mcp.unavailable'|trans }}</div>
@@ -21,7 +20,30 @@
             </div>
         </div>
         <div class="analytics-card">
-            <h3>{{ 'admin_mcp.operations'|trans }}</h3>
+            <h2>{{ 'admin_mcp.daily'|trans }}</h2>
+            <table class="analytics-table">
+                <thead>
+                    <tr>
+                        <th scope="col">{{ 'admin_mcp.date'|trans }}</th>
+                        <th scope="col" class="text-right">{{ 'admin_mcp.requests'|trans }}</th>
+                        <th scope="col" class="text-right">{{ 'admin_mcp.errors'|trans }}</th>
+                        <th scope="col" class="text-right">{{ 'admin_mcp.latency'|trans }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for day in snapshot.daily %}
+                        <tr>
+                            <th scope="row">{{ day.day }}</th>
+                            <td class="text-right">{{ day.requests|number_format }}</td>
+                            <td class="text-right">{{ day.errors|number_format }}</td>
+                            <td class="text-right">{{ day.average_ms is null ? '—' : day.average_ms|number_format(1) }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="analytics-card">
+            <h2>{{ 'admin_mcp.operations'|trans }}</h2>
             <table class="analytics-table">
                 <thead>
                     <tr>

@@ -4,6 +4,7 @@ namespace App\Repository;
 
 use App\Entity\Visit;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\QueryBuilder;
@@ -14,7 +15,7 @@ use Doctrine\Persistence\ManagerRegistry;
  */
 class VisitRepository extends ServiceEntityRepository
 {
-    public const ADMIN_SNAPSHOT_LIMIT = 1000000;
+    public const ADMIN_SNAPSHOT_LIMIT = 200000;
 
     private const TRACKED_VISIT_API_ROOT = '/api';
     private const TRACKED_VISIT_API_PREFIX = '/api/%';
@@ -61,91 +62,95 @@ class VisitRepository extends ServiceEntityRepository
         }
     }
 
-    /**
-     * Return bounded, 24-hour visitor analytics for the admin overview.
-     *
-     * The newest rows are sampled by primary key before the time and tracking
-     * filters or any aggregation are applied. This keeps the query bounded
-     * even when visited_at is not indexed or contains delayed events.
-     */
-    public function getAdminSnapshot(): array
+    /** Keep an analytics statement's PostgreSQL timeout local to its transaction. */
+    public function runAdminReport(callable $report, int $timeoutMs): mixed
     {
-        $conn = $this->getEntityManager()->getConnection();
-        $since = new \DateTimeImmutable('-24 hours');
+        return $this->getEntityManager()->getConnection()->transactional(static function (Connection $connection) use ($report, $timeoutMs): mixed {
+            $connection->executeStatement("SET LOCAL statement_timeout = {$timeoutMs}");
+
+            return $report();
+        });
+    }
+
+    /** Build both overview windows from the same bounded, timestamp-indexed sample. */
+    public function getAdminSnapshot(\DateTimeImmutable $now): array
+    {
         $params = [
             'sampleLimit' => self::ADMIN_SNAPSHOT_LIMIT,
-            'since' => $since->format('Y-m-d H:i:s'),
-            'apiRoot' => self::TRACKED_VISIT_API_ROOT,
-            'apiPrefix' => self::TRACKED_VISIT_API_PREFIX,
+            'scanLimit' => self::ADMIN_SNAPSHOT_LIMIT + 1,
+            'since24h' => $now->modify('-24 hours')->format('Y-m-d H:i:s'),
+            'since7d' => $now->modify('-7 days')->format('Y-m-d H:i:s'),
+            'until' => $now->format('Y-m-d H:i:s'),
         ];
-        $types = [
-            'sampleLimit' => ParameterType::INTEGER,
-        ];
-
-        $assetClauses = '';
-        foreach (self::ASSET_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'adminSnapshotAsset' . $i;
-            $assetClauses .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
+        $exclusions = '';
+        foreach ([self::TRACKED_VISIT_API_PREFIX, '/admin/%', '/internal/api/%', '/books/api/%', ...self::ASSET_ROUTE_PREFIXES, ...self::PARTIAL_ROUTE_PREFIXES] as $i => $prefix) {
+            $exclusions .= " AND route NOT LIKE :excluded{$i}";
+            $params['excluded' . $i] = $prefix;
         }
 
-        $partialClauses = '';
-        foreach (self::PARTIAL_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'adminSnapshotPartial' . $i;
-            $partialClauses .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
-
+        // The extra row is used only to detect truncation in each window.
         $sql = "WITH sample AS MATERIALIZED (
-                    SELECT visited_at, route, session_id, referer, is_bot
+                    SELECT visited_at, route, subdomain, session_id, is_bot,
+                           (referer IS NOT NULL AND referer <> '') AS referred,
+                           ROW_NUMBER() OVER (ORDER BY visited_at DESC, id DESC) AS sample_rank
                     FROM visit
-                    ORDER BY id DESC
-                    LIMIT :sampleLimit
+                    WHERE visited_at >= :since7d AND visited_at <= :until
+                    ORDER BY visited_at DESC, id DESC
+                    LIMIT :scanLimit
+                ), windows AS (
+                    SELECT '24h' AS period, CAST(:since24h AS timestamp) AS since
+                    UNION ALL SELECT '7d', CAST(:since7d AS timestamp)
                 ), recent AS MATERIALIZED (
-                    SELECT *
-                    FROM sample
-                    WHERE visited_at >= :since
-                ), tracked AS MATERIALIZED (
-                    SELECT *
+                    SELECT windows.period, sample.*,
+                           (NOT is_bot AND route NOT IN ('/api', '/internal/api', '/books/api', '/admin') {$exclusions}) AS is_page
+                    FROM windows JOIN sample ON sample.visited_at >= windows.since
+                ), metrics AS (
+                    SELECT period,
+                           COUNT(*) FILTER (WHERE is_page AND sample_rank <= :sampleLimit) AS visits,
+                           COUNT(DISTINCT NULLIF(session_id, '')) FILTER (WHERE is_page AND sample_rank <= :sampleLimit) AS unique_sessions,
+                           COUNT(*) FILTER (WHERE is_page AND referred AND sample_rank <= :sampleLimit) AS referred_visits,
+                           COUNT(*) FILTER (WHERE is_bot AND sample_rank <= :sampleLimit) AS bot_requests,
+                           COUNT(*) FILTER (WHERE sample_rank <= :sampleLimit) AS sampled_records,
+                           COUNT(*) FILTER (WHERE sample_rank > :sampleLimit) AS omitted
                     FROM recent
-                    WHERE is_bot = false
-                    AND route <> :apiRoot
-                    AND route NOT LIKE :apiPrefix
-                    {$assetClauses}
-                    {$partialClauses}
+                    GROUP BY period
+                ), page_totals AS (
+                    SELECT period, subdomain, route, COUNT(*) AS views,
+                           COUNT(DISTINCT NULLIF(session_id, '')) AS visitors
+                    FROM recent WHERE is_page AND sample_rank <= :sampleLimit
+                    GROUP BY period, subdomain, route
+                ), ranked_pages AS (
+                    SELECT *, ROW_NUMBER() OVER (PARTITION BY period ORDER BY views DESC, subdomain NULLS FIRST, route) AS position
+                    FROM page_totals
+                ), top_pages AS (
+                    SELECT period, json_agg(json_build_object('route', route, 'subdomain', subdomain,
+                                                             'count', views, 'visitors', visitors) ORDER BY position) AS pages
+                    FROM ranked_pages WHERE position <= 10
+                    GROUP BY period
                 )
-                SELECT
-                    (SELECT COUNT(*) FROM tracked) AS visits,
-                    (SELECT COUNT(DISTINCT session_id) FROM tracked WHERE session_id IS NOT NULL) AS unique_sessions,
-                    (SELECT COUNT(*) FROM tracked WHERE referer IS NOT NULL AND referer <> '') AS referred_visits,
-                    (SELECT COUNT(*) FROM recent) AS sampled_records,
-                    (SELECT COUNT(*) FROM sample) AS source_records,
-                    COALESCE(
-                        (SELECT json_agg(json_build_object('route', route, 'count', visit_count)
-                                         ORDER BY visit_count DESC, route ASC)
-                         FROM (
-                             SELECT route, COUNT(*) AS visit_count
-                             FROM tracked
-                             GROUP BY route
-                             ORDER BY visit_count DESC, route ASC
-                             LIMIT 5
-                         ) top_routes),
-                        '[]'::json
-                    ) AS top_routes";
+                SELECT windows.period, metrics.visits, metrics.unique_sessions, metrics.referred_visits,
+                       metrics.bot_requests, metrics.sampled_records, metrics.omitted, top_pages.pages
+                FROM windows LEFT JOIN metrics USING (period) LEFT JOIN top_pages USING (period)";
 
-        $row = $conn->executeQuery($sql, $params, $types)->fetchAssociative();
-        $topRoutes = json_decode((string) ($row['top_routes'] ?? '[]'), true);
+        $rows = $this->getEntityManager()->getConnection()->executeQuery($sql, $params, [
+            'sampleLimit' => ParameterType::INTEGER,
+            'scanLimit' => ParameterType::INTEGER,
+        ])->fetchAllAssociative();
 
-        return [
-            'visits' => (int) ($row['visits'] ?? 0),
-            'unique_sessions' => (int) ($row['unique_sessions'] ?? 0),
-            'referred_visits' => (int) ($row['referred_visits'] ?? 0),
-            'sampled_records' => (int) ($row['sampled_records'] ?? 0),
-            'top_routes' => is_array($topRoutes) ? $topRoutes : [],
-            'sample_limit' => self::ADMIN_SNAPSHOT_LIMIT,
-            'window_hours' => 24,
-            'capped' => (int) ($row['source_records'] ?? 0) >= self::ADMIN_SNAPSHOT_LIMIT,
-        ];
+        $periods = [];
+        foreach ($rows as $row) {
+            $periods[$row['period']] = [
+                'visits' => (int) ($row['visits'] ?? 0),
+                'unique_sessions' => (int) ($row['unique_sessions'] ?? 0),
+                'referred_visits' => (int) ($row['referred_visits'] ?? 0),
+                'bot_requests' => (int) ($row['bot_requests'] ?? 0),
+                'sampled_records' => (int) ($row['sampled_records'] ?? 0),
+                'top_routes' => json_decode($row['pages'] ?? '[]', true, flags: JSON_THROW_ON_ERROR),
+                'capped' => (int) ($row['omitted'] ?? 0) > 0,
+            ];
+        }
+
+        return $periods;
     }
 
     /**

@@ -116,10 +116,12 @@ never logged, so inspect the service with `docker compose logs -f mcp`.
 
 ### Admin dashboard analytics
 
-The admin dashboard includes MCP usage for **today and the previous six UTC
-calendar days**. It shows API requests, HTTP errors (400 and above, including
-404), request-weighted average server response time in milliseconds, and
-operations ranked by request count.
+Open **MCP analytics** from the administration dashboard or visitor analytics
+at `/admin/analytics/mcp`. The page shows usage for **today and the previous six
+UTC calendar days**, with API requests, HTTP errors (400 and above, including
+404), and request-weighted average server response time. Counts and response
+times are shown by day and by operation. The dashboard landing page links to
+the report without reading these counters.
 
 Both MCP clients attach `X-Newsroom-Client: mcp` and `X-Internal-Token`.
 `McpAnalyticsSubscriber` verifies the token and records only the nine supported

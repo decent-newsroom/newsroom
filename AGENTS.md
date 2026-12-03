@@ -207,6 +207,7 @@ docker compose exec php vendor/bin/phpstan analyse
 |----------|-----|
 | `*/5 min` | Post-process articles (QA, indexing) |
 | `*/15 min` | Cache latest articles to Redis |
+| `*/5 min` | Refresh the admin visitor analytics overview |
 | `*/15 min` | Fetch highlights from relays |
 | `*/30 min` | Cache latest highlights |
 | `*/10 min` | Project magazine indices |

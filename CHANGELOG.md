@@ -2,6 +2,9 @@
 
 ## v0.1.1
 
+- [Improvement] Keep visitor analytics off the admin landing request and show cached visitor, bot, and page-view counts for one-day and seven-day windows.
+- [Feature] Add a dedicated MCP analytics page with daily and per-operation request, error, and response-time reports.
+- [Fix] Keep requests working when the optional MCP internal API token is unset.
 - [Improvement] Resolve background chapter lookups through the configured Books Elasticsearch index and reuse successful lookups from the chapter cache.
 - [Improvement] Load Bookshelf and chapter reads directly from local storage and Elasticsearch, and use stored data for payment targets, login relay preferences, and hosted publication settings.
 - [Fix] Give browser relay authentication a separate two-minute signer approval timeout without slowing ordinary relay reads.

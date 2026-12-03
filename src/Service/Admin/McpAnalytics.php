@@ -49,6 +49,7 @@ class McpAnalytics
     /**
      * @return array{error: true}|array{
      *     requests: int, errors: int, average_ms: ?float,
+     *     daily: list<array{day: string, requests: int, errors: int, average_ms: ?float}>,
      *     operations: list<array{operation: string, requests: int, errors: int, average_ms: float}>
      * }
      */
@@ -56,18 +57,29 @@ class McpAnalytics
     {
         try {
             $today = new \DateTimeImmutable('today', new \DateTimeZone('UTC'));
+            $daily = [];
             /** @var array<string, array{requests: int, errors: int, duration_us: int}> $totals */
             $totals = array_fill_keys(self::OPERATIONS, ['requests' => 0, 'errors' => 0, 'duration_us' => 0]);
             for ($day = 0; $day < 7; ++$day) {
-                $data = $this->redis->hGetAll(self::PREFIX . $today->modify("-$day days")->format('Y-m-d'));
+                $date = $today->modify("-$day days")->format('Y-m-d');
+                $data = $this->redis->hGetAll(self::PREFIX . $date);
                 if ($data === false) {
                     throw new \RuntimeException('MCP analytics read failed.');
                 }
+                $dayTotals = ['requests' => 0, 'errors' => 0, 'duration_us' => 0];
                 foreach (self::OPERATIONS as $operation) {
-                    foreach (['requests', 'errors', 'duration_us'] as $field) {
-                        $totals[$operation][$field] += (int) ($data[$operation . ':' . $field] ?? 0);
+                    foreach (array_keys($dayTotals) as $field) {
+                        $value = (int) ($data[$operation . ':' . $field] ?? 0);
+                        $totals[$operation][$field] += $value;
+                        $dayTotals[$field] += $value;
                     }
                 }
+                $daily[] = [
+                    'day' => $date,
+                    'requests' => $dayTotals['requests'],
+                    'errors' => $dayTotals['errors'],
+                    'average_ms' => $dayTotals['requests'] > 0 ? $dayTotals['duration_us'] / $dayTotals['requests'] / 1000.0 : null,
+                ];
             }
 
             $requests = array_sum(array_column($totals, 'requests'));
@@ -90,6 +102,7 @@ class McpAnalytics
                 'errors' => array_sum(array_column($totals, 'errors')),
                 'average_ms' => $requests > 0 ? $duration / $requests / 1000.0 : null,
                 'operations' => $operations,
+                'daily' => array_reverse($daily),
             ];
         } catch (\RedisException | \RuntimeException $e) {
             $this->logger->error('Failed to read MCP analytics', ['exception' => $e]);

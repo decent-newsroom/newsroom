@@ -1,55 +1,58 @@
 <section class="metric-section visit-snapshot">
-    <h2>{{ 'admin_snapshot.window'|trans }}</h2>
-
     {% if snapshot.error|default(false) %}
-        <div class="notice error">{{ 'admin_snapshot.unavailable'|trans }}</div>
+        <p role="alert">{{ 'admin_snapshot.unavailable'|trans }}</p>
+    {% elseif snapshot.pending|default(false) %}
+        <p>{{ 'admin_traffic.pending'|trans }}</p>
     {% else %}
+        {% set stats = snapshot.periods[period] %}
         <p class="analytics-note">
-            {{ 'admin_snapshot.sample_note'|trans({
-                '%limit%': snapshot.sample_limit|number_format,
-                '%records%': snapshot.sampled_records|number_format
-            }) }}
-            {% if snapshot.capped|default(false) %}
-                {{ 'admin_snapshot.capped_note'|trans }}
+            {{ 'admin_traffic.updated'|trans({'%time%': snapshot.generated_at|format_datetime('medium', 'short')}) }}
+            {% if snapshot.stale %}
+                <strong>{{ 'admin_traffic.stale'|trans }}</strong>
             {% endif %}
         </p>
+        {% if stats.capped %}
+            <p class="analytics-note">{{ 'admin_traffic.partial'|trans({'%count%': stats.sampled_records|number_format}) }}</p>
+        {% endif %}
 
         <div class="metric-grid">
-            <div class="metric-card">
-                <div class="metric-value">{{ snapshot.visits|number_format }}</div>
-                <div class="metric-label">{{ 'admin_snapshot.visits'|trans }}</div>
-            </div>
-            <div class="metric-card">
-                <div class="metric-value">{{ snapshot.unique_sessions|number_format }}</div>
-                <div class="metric-label">{{ 'admin_snapshot.unique_sessions'|trans }}</div>
-            </div>
-            <div class="metric-card">
-                <div class="metric-value">{{ snapshot.referred_visits|number_format }}</div>
-                <div class="metric-label">{{ 'admin_snapshot.referred_visits'|trans }}</div>
-            </div>
+            {% for label, count in {
+                'admin_traffic.visitors': stats.unique_sessions,
+                'admin_traffic.page_views': stats.visits,
+                'admin_traffic.bot_requests': stats.bot_requests,
+                'admin_traffic.referred_views': stats.referred_visits,
+            } %}
+                <div class="metric-card">
+                    <div class="metric-value">{{ count|number_format }}</div>
+                    <div class="metric-label">{{ label|trans }}</div>
+                </div>
+            {% endfor %}
         </div>
+        <p class="analytics-note">{{ 'admin_traffic.counting_note'|trans }}</p>
 
         <div class="analytics-card">
-            <h3>{{ 'admin_snapshot.top_routes'|trans }}</h3>
-            {% if snapshot.top_routes|length > 0 %}
+            <h2>{{ 'admin_traffic.top_pages'|trans }}</h2>
+            {% if stats.top_routes is not empty %}
                 <table class="analytics-table">
                     <thead>
-                    <tr>
-                        <th>{{ 'admin_snapshot.route'|trans }}</th>
-                        <th class="text-right">{{ 'admin_snapshot.count'|trans }}</th>
-                    </tr>
+                        <tr>
+                            <th scope="col">{{ 'admin_traffic.page'|trans }}</th>
+                            <th scope="col" class="text-right">{{ 'admin_traffic.page_views'|trans }}</th>
+                            <th scope="col" class="text-right">{{ 'admin_traffic.visitors'|trans }}</th>
+                        </tr>
                     </thead>
                     <tbody>
-                    {% for route in snapshot.top_routes|slice(0, 5) %}
-                        <tr>
-                            <td>{{ route.route }}</td>
-                            <td class="text-right">{{ route.count|number_format }}</td>
-                        </tr>
-                    {% endfor %}
+                        {% for item in stats.top_routes %}
+                            <tr>
+                                <td>{% if item.subdomain %}<strong>{{ item.subdomain }}</strong> {% endif %}<code>{{ item.route }}</code></td>
+                                <td class="text-right">{{ item.count|number_format }}</td>
+                                <td class="text-right">{{ item.visitors|number_format }}</td>
+                            </tr>
+                        {% endfor %}
                     </tbody>
                 </table>
             {% else %}
-                <p>{{ 'admin_snapshot.no_routes'|trans }}</p>
+                <p>{{ 'admin_traffic.empty'|trans }}</p>
             {% endif %}
         </div>
     {% endif %}

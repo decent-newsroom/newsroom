@@ -1,6 +1,8 @@
 <turbo-frame id="analytics-visits-graph">
     <div class="analytics-card">
-        {% if dailyVisits|length > 0 %}
+        {% if dailyVisits is null %}
+            <p role="alert">{{ 'admin_traffic.report_unavailable'|trans }}</p>
+        {% elseif dailyVisits|length > 0 %}
             <canvas id="visitsPerDayChart"
                     data-controller="analytics--visits-per-day-chart"
                     data-analytics--visits-per-day-chart-labels-value="{{ dailyVisits|map(stat => stat.day|date('Y-m-d'))|json_encode|e('html_attr') }}"

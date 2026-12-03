@@ -1,0 +1,16 @@
+{% extends 'layout.html.twig' %}
+
+{% block title %}{{ 'admin_mcp.title'|trans }}{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    <link rel="stylesheet" href="{{ asset('styles/04-pages/admin-dashboard.css') }}">
+{% endblock %}
+
+{% block body %}
+    <div class="analytics-container">
+        <h1>{{ 'admin_mcp.title'|trans }}</h1>
+        <p><a href="{{ path('admin_analytics') }}">{{ 'admin_visit_detail.back'|trans }}</a></p>
+        {% include 'admin/_mcp_snapshot.html.twig' with {snapshot: snapshot} only %}
+    </div>
+{% endblock %}

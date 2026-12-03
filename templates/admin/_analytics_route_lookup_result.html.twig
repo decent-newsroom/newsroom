@@ -1,5 +1,7 @@
 <turbo-frame id="route-lookup-result" aria-live="polite">
-    {% if error %}
+    {% if unavailable|default(false) %}
+        <p role="alert">{{ 'admin_traffic.report_unavailable'|trans }}</p>
+    {% elseif error %}
         <p role="alert">{{ 'admin_analytics.route_lookup.validation'|trans }}</p>
     {% else %}
         <div class="analytics-card">

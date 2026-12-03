@@ -7,73 +7,56 @@ namespace AppTests\Unit\Service;
 use App\Repository\VisitRepository;
 use App\Service\Admin\AdminDashboardService;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
 class AdminDashboardServiceTest extends TestCase
 {
-    public function testDashboardMetricsAndVisitStatsShareCachedSnapshot(): void
+    public function testColdOverviewDoesNotQueryPostgres(): void
     {
-        $snapshot = ['total' => 12, 'unique' => 9];
-        $visitRepository = $this->createMock(VisitRepository::class);
-        $visitRepository->expects(self::once())
-            ->method('getAdminSnapshot')
-            ->willReturn($snapshot);
+        $visits = $this->createMock(VisitRepository::class);
+        $visits->expects(self::never())->method('runAdminReport');
+        $visits->expects(self::never())->method('getAdminSnapshot');
+        $service = new AdminDashboardService($visits, new ArrayAdapter(), new ArrayAdapter(), new NullLogger());
 
-        $service = new AdminDashboardService(
-            $visitRepository,
-            new ArrayAdapter(),
-            $this->createMock(LoggerInterface::class),
-        );
-
-        self::assertSame(['visits' => $snapshot], $service->getDashboardMetrics());
-        self::assertSame($snapshot, $service->getVisitStats());
+        self::assertSame(['pending' => true], $service->getVisitStats());
     }
 
-    public function testClearCacheCausesRepositoryToBeReadAgain(): void
+    public function testFailedRefreshKeepsPreviousSnapshot(): void
     {
-        $firstSnapshot = ['total' => 12];
-        $secondSnapshot = ['total' => 15];
-        $visitRepository = $this->createMock(VisitRepository::class);
-        $visitRepository->expects(self::exactly(2))
-            ->method('getAdminSnapshot')
-            ->willReturnOnConsecutiveCalls($firstSnapshot, $secondSnapshot);
-
-        $service = new AdminDashboardService(
-            $visitRepository,
-            new ArrayAdapter(),
-            $this->createMock(LoggerInterface::class),
+        $periods = ['24h' => ['visits' => 12], '7d' => ['visits' => 29]];
+        $visits = $this->createMock(VisitRepository::class);
+        $visits->expects(self::exactly(2))->method('runAdminReport')
+            ->with(self::callback('is_callable'), 20000)->willReturnCallback(static fn (callable $query) => $query());
+        $visits->expects(self::exactly(2))->method('getAdminSnapshot')->willReturnOnConsecutiveCalls(
+            $periods,
+            $this->throwException(new \RuntimeException('PostgreSQL unavailable')),
         );
+        $service = new AdminDashboardService($visits, new ArrayAdapter(), new ArrayAdapter(), new NullLogger());
+        $service->refreshVisitStats();
+        $snapshot = $service->getVisitStats();
+        self::assertSame($periods, $snapshot['periods']);
+        self::assertFalse($snapshot['stale']);
 
-        self::assertSame($firstSnapshot, $service->getVisitStats());
-        $service->clearCache();
-        self::assertSame($secondSnapshot, $service->getVisitStats());
+        try {
+            $service->refreshVisitStats();
+            self::fail('Expected the refresh to report a failure.');
+        } catch (\RuntimeException $e) {
+            self::assertSame('PostgreSQL unavailable', $e->getMessage());
+        }
+        self::assertEquals($snapshot, $service->getVisitStats());
     }
 
-    public function testRepositoryFailureReturnsErrorAndLogsException(): void
+    public function testEmptyAndUnavailableReportsHaveDifferentResults(): void
     {
-        $exception = new \RuntimeException('database unavailable');
-        $visitRepository = $this->createMock(VisitRepository::class);
-        $visitRepository->expects(self::once())
-            ->method('getAdminSnapshot')
-            ->willThrowException($exception);
+        $visits = $this->createMock(VisitRepository::class);
+        $visits->expects(self::exactly(2))->method('runAdminReport')
+            ->with(self::callback('is_callable'), 1500)->willReturnCallback(static fn (callable $query) => $query());
+        $service = new AdminDashboardService($visits, new ArrayAdapter(), new ArrayAdapter(), new NullLogger());
+        $failedQuery = static fn () => throw new \RuntimeException('timed out');
 
-        $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects(self::once())
-            ->method('error')
-            ->with(
-                'Failed to get admin visit snapshot',
-                self::callback(static function (array $context) use ($exception): bool {
-                    return ($context['exception'] ?? null) === $exception;
-                }),
-            );
-
-        $service = new AdminDashboardService(
-            $visitRepository,
-            new ArrayAdapter(),
-            $logger,
-        );
-
-        self::assertSame(['error' => true], $service->getVisitStats());
+        self::assertSame(0, $service->getVisitReport('visits', static fn () => 0));
+        self::assertSame(0, $service->getVisitReport('visits', $failedQuery));
+        self::assertNull($service->getVisitReport('route_lookup', $failedQuery, cache: false));
     }
 }
