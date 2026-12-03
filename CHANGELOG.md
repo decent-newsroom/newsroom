@@ -2,6 +2,8 @@
 
 ## v0.1.1
 
+- [Improvement] Reuse converted AsciiDoc for Bookshelf chapters and introductions across reader requests.
+- [Improvement] Load Bookshelf reader chapters in batches from Elasticsearch, with each chapter address resolved independently to its latest revision.
 - [Fix] Allow the PHP container to start with pending concurrent index migrations by honoring each migration's transaction setting.
 - [Improvement] Keep visitor analytics off the admin landing request and show cached visitor, bot, and page-view counts for one-day and seven-day windows.
 - [Feature] Add a dedicated MCP analytics page with daily and per-operation request, error, and response-time reports.
@@ -12,7 +14,7 @@
 - [Feature] Fetch locally missing events explicitly from browser-connected relays, display verified results immediately, and enrich the local index with an independent best-effort upload.
 - [Improvement] Render hosted publications without page-triggered cache refreshes, shared cache writes, or network-capable event gateway fallbacks.
 - [Improvement] Render shared note, comment, and caption bodies without automatic metadata refreshes or relay-backed embeds.
-- [Improvement] Read continuous Bookshelf pages without populating shared event, reference, or body caches during rendering.
+- [Improvement] Read continuous Bookshelf pages from existing shared event and reference caches.
 - [Improvement] Render standalone chapters without relay-backed embeds or request-time Books cache writes.
 - [Improvement] Render magazine pages and manifests from existing caches and local data without rebuilding shared caches on page loads.
 - [Improvement] Enter the blog setup wizard without automatically scheduling an article relay sync.

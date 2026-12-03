@@ -62,6 +62,19 @@ class BookshelfIndex
         return $this->byAddresses(30041, $authors, $limit, $identifiers);
     }
 
+    /**
+     * @param list<array{pubkey: string, identifier: string}> $coordinates
+     * @return list<MercuryEvent>
+     */
+    public function getChapterRevisions(array $coordinates): array
+    {
+        return $this->search(
+            'chapters.by_coordinate',
+            fn (): array => $this->eventQueries->chapterRevisions($coordinates),
+            latestInBuckets: 'coordinates',
+        );
+    }
+
     /** @return list<MercuryEvent> */
     public function findParentIndexes(string $chapterCoordinate): array
     {
@@ -101,10 +114,10 @@ class BookshelfIndex
     }
 
     /** @param callable(): array<string, mixed> $buildQuery @return list<MercuryEvent> */
-    private function search(string $operation, callable $buildQuery): array
+    private function search(string $operation, callable $buildQuery, ?string $latestInBuckets = null): array
     {
         try {
-            $hits = $this->index->search($operation, $buildQuery());
+            $hits = $this->index->search($operation, $buildQuery(), $latestInBuckets);
         } catch (ApiException $exception) {
             if ($exception->status() < 500) {
                 throw new MercuryRequestException('Invalid Books index query.', previous: $exception);

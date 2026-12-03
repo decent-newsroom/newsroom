@@ -47,15 +47,15 @@ as the label. Opening one loads its outline, introduction, and direct chapter
 bodies together. Each loaded
 index has its own table of contents. Repeated references remain separate
 occurrences. Missing or invalid references stay visible as unavailable;
-version pins are resolved only by their exact event IDs and must match the
-referenced coordinate. Root and pinned event reads start with the exact-ID
-cache. Cold exact IDs and unpinned targets use the local Event database, then
-the Books index for unresolved references. The chapter lookup batches exact
-IDs and groups nonblank chapter identifiers by author. Elasticsearch returns
-revisions by newest timestamp and then lowest event ID. Blank identifiers can
-resolve from PostgreSQL or cache. Lookup misses and index outages leave
-references unavailable. An available index with missing chapter events can
-still render a reader shell.
+version pins resolve by exact event ID and must match the referenced
+coordinate. Root and nested publication indexes use the exact-ID cache and
+local Event database, with the Books index available for misses. Chapter
+events come from the Books Elasticsearch index. The reader batches exact pins
+by event ID and unpinned chapters by full address, including empty identifiers.
+Each unpinned address gets its own newest revision, with the lowest event ID
+as the timestamp tiebreaker. Lookup misses and index outages leave those
+references unavailable in their original positions. An available index with
+missing chapter events can still render a reader shell.
 
 Each reader index renders up to 500 direct occurrences. Nested index events
 load when their disclosures open. Traversal is limited to six levels. Cycles are detected on the current
@@ -116,16 +116,19 @@ can also query Elasticsearch.
 ### Reader cache
 
 The continuous reader can read existing entries in Symfony's shared `cache.app`
-pool under versioned `bookshelf_reader_v1_` keys: exact event snapshots, parsed
-references, tag-only outlines, coordinate results, and converted bodies keyed
-by exact event ID and content hash. It does not populate or refresh these
-entries on a page or fragment read. On a miss it resolves from the local database
-and, where applicable, Elasticsearch, or parses and converts locally.
-Repeated cold bodies may therefore be converted more than once.
+pool under versioned `bookshelf_reader_v1_` keys for exact publication index
+snapshots, parsed references, tag-only outlines, and publication index coordinate
+results. The reader fills the cache for successfully converted chapter and
+index introduction HTML. These entries expire after 30 days and are keyed by
+exact event ID, source content hash, and the installed AsciiDoc converter
+revision. Duplicate chapter occurrences and later requests can reuse the same
+conversion. Cache reads and writes are best effort, and the reader can return
+freshly converted HTML if the cache is unavailable.
 
-Local database revisions take precedence over cached unpinned coordinate
-results. Exact version pins use only their exact cached event, never the
-unpinned coordinate mapping. Missing targets and conversion failures are not
+For publication indexes, local database revisions take precedence over cached
+unpinned coordinate results. Pinned publication indexes use the exact-ID
+cache where available. Pinned chapters use their exact event ID in
+Elasticsearch. Missing targets and conversion failures are not
 cached, so a retry can recover immediately.
 
 The cache stores data and rendered bodies, not authorization decisions or whole
@@ -134,9 +137,8 @@ checks author suppression, hidden coordinates, scope, and sensitivity before
 using cached content. On a warm chapter traversal, author and coordinate checks
 run in one batch. A cold nested index can require checking the traversed path
 before looking up the next index. Fragment responses remain private/no-store so a
-browser cache cannot bypass those checks. Cache read failures are logged;
-normal resolution and rendering remain available. Clearing `cache.app` also
-clears the reader cache; cold reader requests do not rebuild it.
+browser cache cannot bypass those checks. Clearing `cache.app` also clears
+the reader cache. Subsequent reads rebuild converted HTML as needed.
 
 ## Continuous reader layout
 

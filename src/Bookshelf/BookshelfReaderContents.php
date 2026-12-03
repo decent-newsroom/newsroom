@@ -9,6 +9,7 @@ use App\Repository\EventRepository;
 use App\Repository\HiddenCoordinateRepository;
 use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
 use App\Service\Reader\ContentAuthorAccessPolicy;
+use Composer\InstalledVersions;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryApiException;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryEvent;
 use Psr\Cache\CacheException;
@@ -25,6 +26,8 @@ final readonly class BookshelfReaderContents
     public const MAX_PAGES = self::MAX_ENTRIES / self::PAGE_SIZE;
     private const MAX_DEPTH = 6;
     private const MAX_INDEX_PASSES = 3;
+    private const CHAPTER_BATCH_SIZE = 100;
+    private const BODY_CACHE_TTL = 30 * 86400;
 
     public function __construct(
         private EventRepository $events,
@@ -176,12 +179,31 @@ final readonly class BookshelfReaderContents
     /** @param callable(): string $render */
     public function renderedBody(string $eventId, string $content, callable $render): string
     {
-        $key = 'html:' . $eventId . ':' . hash('sha256', $content);
-        $cached = $this->cacheRead($key);
-        if (is_string($cached)) {
-            return $cached;
+        $renderer = InstalledVersions::getReference('decent-newsroom/asciidoc-html');
+        $key = $this->cacheKey('html:v2:' . $renderer . ':' . $eventId . ':' . hash('sha256', $content));
+        $item = null;
+        try {
+            $item = $this->cache->getItem($key);
+            if ($item->isHit() && is_string($cached = $item->get())) {
+                return $cached;
+            }
+        } catch (CacheException $exception) {
+            $this->logger->warning('Bookshelf body cache read failed.', ['exception' => $exception]);
         }
-        return $render();
+
+        $html = $render();
+        if ($item !== null) {
+            try {
+                $item->set($html)->expiresAfter(self::BODY_CACHE_TTL);
+                if (!$this->cache->save($item)) {
+                    $this->logger->warning('Could not cache the rendered Bookshelf body.');
+                }
+            } catch (CacheException $exception) {
+                $this->logger->warning('Bookshelf body cache write failed.', ['exception' => $exception]);
+            }
+        }
+
+        return $html;
     }
 
     /** @return array<string, mixed>|null */
@@ -227,7 +249,7 @@ final readonly class BookshelfReaderContents
             return null;
         }
 
-        $target = $this->targets([$reference])[$reference['key']] ?? null;
+        $target = $this->chapterTargets([$reference])[$reference['key']] ?? null;
         if ($target === null || $this->publicCoordinate($target) === null) {
             return null;
         }
@@ -275,7 +297,7 @@ final readonly class BookshelfReaderContents
             $blocked = $this->blockedCoordinates(array_column($sections, 'pubkey', 'coordinate'));
             $sections = array_values(array_filter($sections, static fn (array $ref): bool => !isset($blocked[$ref['coordinate']])));
         }
-        $targets = $this->targets($sections, $wholeLevel);
+        $targets = $this->chapterTargets($sections);
         $targets = $wholeLevel
             ? array_filter($targets, fn (object $event): bool => $this->publicCoordinate($event) !== null)
             : $this->readableTargets($targets);
@@ -425,12 +447,16 @@ final readonly class BookshelfReaderContents
      * @param list<array<string, mixed>> $refs
      * @return array<string, object>
      */
-    private function targets(array $refs, bool $wholeLevel = false): array
+    private function targets(array $refs): array
     {
         $result = $uncached = [];
-        $ids = $coordinates = [];
+        $ids = $coordinates = $chapters = [];
         foreach ($refs as $ref) {
             if ($ref['invalid']) {
+                continue;
+            }
+            if ($ref['kind'] === 30041) {
+                $chapters[] = $ref;
                 continue;
             }
             if ($ref['pin'] !== null) {
@@ -445,11 +471,12 @@ final readonly class BookshelfReaderContents
             }
             $uncached[] = $ref;
         }
+        $result += $this->chapterTargets($chapters);
         if ($uncached === []) {
             return $result;
         }
 
-        $local = $this->events->findBookshelfReaderTargets(array_keys($coordinates), array_keys($ids));
+        $local = $this->events->findPublicationIndexTargets(array_keys($coordinates), array_keys($ids));
         $events = array_map($this->wireEvent(...), array_values($local['coordinates'] + $local['eventIds']));
         $localMatches = $this->matchTargets($uncached, $events);
         $result += $localMatches;
@@ -462,18 +489,47 @@ final readonly class BookshelfReaderContents
                 $result[$ref['key']] = $cached;
             }
         }
-        $passes = $wholeLevel ? 1 : self::MAX_INDEX_PASSES;
-        for ($pass = 0; $pass < $passes; ++$pass) {
+        for ($pass = 0; $pass < self::MAX_INDEX_PASSES; ++$pass) {
             $missing = array_values(array_filter($uncached, static fn (array $ref): bool => !isset($result[$ref['key']])));
             if ($missing === []) {
                 break;
             }
-            $matched = $this->matchTargets($missing, $this->indexedTargets($missing, $wholeLevel));
+            $matched = $this->matchTargets($missing, $this->indexedPublications($missing));
             if ($matched === []) {
                 break;
             }
             $result += $matched;
         }
+        return $result;
+    }
+
+    /** @param list<array<string, mixed>> $refs @return array<string, object> */
+    private function chapterTargets(array $refs): array
+    {
+        $addresses = $pinned = [];
+        foreach ($refs as $ref) {
+            if ($ref['pin'] === null) {
+                $addresses[$ref['key']] = $ref;
+            } else {
+                $pinned[$ref['key']] = $ref;
+            }
+        }
+
+        $result = [];
+        foreach (array_chunk($pinned, self::CHAPTER_BATCH_SIZE) as $batch) {
+            $ids = array_values(array_unique(array_column($batch, 'pin')));
+            $events = $this->indexEvents(fn (): array => $this->booksIndex->getEventsByIds($ids));
+            $result += $this->matchTargets($batch, $events);
+        }
+        foreach (array_chunk($addresses, self::CHAPTER_BATCH_SIZE) as $batch) {
+            $coordinates = array_map(static fn (array $ref): array => [
+                'pubkey' => $ref['pubkey'],
+                'identifier' => $ref['identifier'],
+            ], $batch);
+            $events = $this->indexEvents(fn (): array => $this->booksIndex->getChapterRevisions($coordinates));
+            $result += $this->matchTargets($batch, $events);
+        }
+
         return $result;
     }
 
@@ -496,7 +552,7 @@ final readonly class BookshelfReaderContents
     private function cacheRead(string $key): mixed
     {
         try {
-            $item = $this->cache->getItem('bookshelf_reader_v1_' . hash('sha256', $key));
+            $item = $this->cache->getItem($this->cacheKey($key));
             return $item->isHit() ? $item->get() : null;
         } catch (CacheException $exception) {
             $this->logger->warning('Bookshelf reader cache read failed.', ['exception' => $exception]);
@@ -504,33 +560,32 @@ final readonly class BookshelfReaderContents
         }
     }
 
+    private function cacheKey(string $key): string
+    {
+        return 'bookshelf_reader_v1_' . hash('sha256', $key);
+    }
+
     /**
      * @param list<array<string, mixed>> $refs
      * @return list<object>
      */
-    private function indexedTargets(array $refs, bool $wholeLevel): array
+    private function indexedPublications(array $refs): array
     {
         $events = [];
-        foreach ([30040, 30041] as $kind) {
-            $matching = array_values(array_filter($refs, static fn (array $ref): bool => $ref['kind'] === $kind));
-            $ids = array_values(array_unique(array_filter(array_column($matching, 'pin'), 'is_string')));
-            if ($ids !== []) {
-                array_push($events, ...$this->indexEvents(fn (): array => $kind === 30040
-                    ? $this->booksIndex->getPublicationEventsByIds($ids) : $this->booksIndex->getEventsByIds($ids)));
+        $ids = array_values(array_unique(array_filter(array_column($refs, 'pin'), 'is_string')));
+        if ($ids !== []) {
+            $events = $this->indexEvents(fn (): array => $this->booksIndex->getPublicationEventsByIds($ids));
+        }
+        $coordinates = [];
+        foreach ($refs as $ref) {
+            if ($ref['pin'] === null && trim($ref['identifier']) !== '') {
+                $coordinates[$ref['coordinate']] = $ref;
             }
-            $byAuthor = [];
-            foreach ($matching as $ref) {
-                if ($ref['pin'] === null && trim($ref['identifier']) !== '') {
-                    $byAuthor[$ref['pubkey']][] = $ref['identifier'];
-                }
-            }
-            foreach ($byAuthor as $author => $identifiers) {
-                foreach (array_chunk(array_values(array_unique($identifiers)), $wholeLevel ? 100 : 1) as $batch) {
-                    array_push($events, ...$this->indexEvents(fn (): array => $kind === 30040
-                        ? $this->booksIndex->getPublicationsByAuthors([$author], count($batch), $batch)
-                        : $this->booksIndex->getChaptersByAuthors([$author], count($batch), $batch)));
-                }
-            }
+        }
+        foreach ($coordinates as $ref) {
+            array_push($events, ...$this->indexEvents(fn (): array => $this->booksIndex->getPublicationsByAuthors(
+                [$ref['pubkey']], 1, [$ref['identifier']],
+            )));
         }
 
         return $events;

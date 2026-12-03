@@ -6,6 +6,7 @@ namespace App\Api\Books\Elasticsearch;
 
 use App\Api\Books\Http\ApiException;
 use Elastica\Client;
+use Elastica\Result;
 use Psr\Log\LoggerInterface;
 
 final class BooksIndex
@@ -24,7 +25,7 @@ final class BooksIndex
      * @param array<string, mixed> $query
      * @return list<array<string, mixed>>
      */
-    public function search(string $operation, array $query): array
+    public function search(string $operation, array $query, ?string $latestInBuckets = null): array
     {
         $startedAt = microtime(true);
         $queryContext = $this->queryContext($operation, $query);
@@ -32,8 +33,18 @@ final class BooksIndex
 
         try {
             $resultSet = $this->client->getIndex($this->booksElasticsearchIndex)->search($query);
+            if ($latestInBuckets === null) {
+                $hits = $resultSet->getResults();
+            } else {
+                $hits = [];
+                foreach ($resultSet->getAggregation($latestInBuckets)['buckets'] as $bucket) {
+                    if (isset($bucket['latest']['hits']['hits'][0])) {
+                        $hits[] = new Result($bucket['latest']['hits']['hits'][0]);
+                    }
+                }
+            }
             $results = [];
-            foreach ($resultSet->getResults() as $result) {
+            foreach ($hits as $result) {
                 $results[] = [
                     'id' => (string) $result->getId(),
                     'source' => $result->getData(),

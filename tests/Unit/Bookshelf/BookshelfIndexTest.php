@@ -60,6 +60,60 @@ final class BookshelfIndexTest extends TestCase
         $this->bookshelfIndex($index)->searchPublications('A book');
     }
 
+    public function testChapterBatchSelectsOneRevisionPerFullCoordinate(): void
+    {
+        $author = str_repeat('a', 64);
+        $otherAuthor = str_repeat('b', 64);
+        $coordinates = [
+            ['pubkey' => $author, 'identifier' => 'Part:A'],
+            ['pubkey' => $otherAuthor, 'identifier' => 'Part:A'],
+            ['pubkey' => $author, 'identifier' => ''],
+        ];
+        $buckets = [];
+        foreach (array_slice($coordinates, 0, 2) as $position => $coordinate) {
+            $id = str_repeat((string) ($position + 1), 64);
+            $source = [
+                'id' => $id,
+                'pubkey' => $coordinate['pubkey'],
+                'kind' => 30041,
+                'created_at' => 150,
+                'content' => 'Chapter body',
+                'tags' => [['d', $coordinate['identifier']]],
+                'sig' => str_repeat('c', 128),
+            ];
+            $buckets[] = ['latest' => ['hits' => ['hits' => [['_id' => $id, '_source' => $source]]]]];
+        }
+        $buckets[] = ['latest' => ['hits' => ['hits' => []]]];
+        $resultSet = $this->createMock(ResultSet::class);
+        $resultSet->expects(self::once())->method('getAggregation')->with('coordinates')->willReturn(['buckets' => $buckets]);
+
+        $index = $this->createMock(Index::class);
+        $index->expects(self::once())->method('search')->with(self::callback(
+            static function (array $query) use ($coordinates): bool {
+                self::assertSame(0, $query['size']);
+                self::assertSame([['term' => ['kind' => 30041]]], $query['query']['bool']['filter']);
+                $aggregation = $query['aggs']['coordinates'];
+                $filters = $aggregation['filters']['filters'];
+                self::assertCount(3, $filters);
+                foreach ($coordinates as $position => $coordinate) {
+                    self::assertSame([
+                        ['term' => ['pubkey' => $coordinate['pubkey']]],
+                        ['term' => ['tags_flat.d' => $coordinate['identifier']]],
+                    ], $filters[$position]['bool']['filter']);
+                }
+                self::assertSame(1, $aggregation['aggs']['latest']['top_hits']['size']);
+                self::assertSame([
+                    ['created_at' => ['order' => 'desc']], ['id' => ['order' => 'asc']],
+                ], $aggregation['aggs']['latest']['top_hits']['sort']);
+                return true;
+            },
+        ))->willReturn($resultSet);
+
+        $events = $this->bookshelfIndex($index)->getChapterRevisions($coordinates);
+
+        self::assertSame([$author, $otherAuthor], array_column($events, 'pubkey'));
+    }
+
     private function bookshelfIndex(Index $index): BookshelfIndex
     {
         $client = $this->createMock(Client::class);

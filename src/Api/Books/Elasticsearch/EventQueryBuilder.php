@@ -8,6 +8,11 @@ use App\Api\Books\Dto\Nip01Filter;
 
 final class EventQueryBuilder
 {
+    private const NEWEST_FIRST = [
+        ['created_at' => ['order' => 'desc']],
+        ['id' => ['order' => 'asc']],
+    ];
+
     /** @return array<string, mixed> */
     public function filter(Nip01Filter $filter): array
     {
@@ -39,10 +44,36 @@ final class EventQueryBuilder
             '_source' => BooksIndex::SOURCE_FIELDS,
             'size' => $filter->limit,
             'query' => ['bool' => ['filter' => $clauses]],
-            'sort' => [
-                ['created_at' => ['order' => 'desc']],
-                ['id' => ['order' => 'asc']],
-            ],
+            'sort' => self::NEWEST_FIRST,
+        ];
+    }
+
+    /**
+     * @param list<array{pubkey: string, identifier: string}> $coordinates
+     * @return array<string, mixed>
+     */
+    public function chapterRevisions(array $coordinates): array
+    {
+        $filters = array_map(static fn (array $coordinate): array => ['bool' => ['filter' => [
+            ['term' => ['pubkey' => $coordinate['pubkey']]],
+            ['term' => ['tags_flat.d' => $coordinate['identifier']]],
+        ]]], $coordinates);
+
+        return [
+            'size' => 0,
+            'query' => ['bool' => [
+                'filter' => [['term' => ['kind' => 30041]]],
+                'should' => $filters,
+                'minimum_should_match' => 1,
+            ]],
+            'aggs' => ['coordinates' => [
+                'filters' => ['filters' => $filters],
+                'aggs' => ['latest' => ['top_hits' => [
+                    'size' => 1,
+                    '_source' => BooksIndex::SOURCE_FIELDS,
+                    'sort' => self::NEWEST_FIRST,
+                ]]],
+            ]],
         ];
     }
 

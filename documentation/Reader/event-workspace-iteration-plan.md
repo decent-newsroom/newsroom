@@ -32,12 +32,12 @@ source-kind-aware roles. These bounded reference-indexing slices complete the
 current Step 4 scope; general target resolution and graph traversal remain
 future extensions.
 
-The continuous Bookshelf reader's GETs use the local Event database and its
-existing reader cache, with the read-only Books API as the only remote
-exception. They read but do not populate shared reader cache entries on misses.
-They do not acquire from Mercury or relays or dispatch ingestion;
-cold misses remain unavailable. Signed pins, occurrence ordering, access
-checks, and bound traversal revisions remain in force. See
+The continuous Bookshelf reader uses the local Event database, its reader
+cache, and the configured Books Elasticsearch index for publication indexes.
+It loads chapters from Elasticsearch and caches successful AsciiDoc conversions
+for chapters and index introductions. Cold event misses remain unavailable.
+The reader checks access and bound traversal revisions on every request and
+preserves signed pins and occurrence order. See
 [Bookshelf reader resolution](bookshelf-local-fallback.md).
 
 ### Explicit browser discovery and index enrichment
