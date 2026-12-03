@@ -83,7 +83,7 @@ final class ReadingListContentPreviewProvider implements ContentPreviewProviderI
         foreach ($titles as $key => $title) {
             $pubkeys[$parsed[$key]['pubkey']] = true;
         }
-        $metadata = $this->redisCacheService->getMultipleMetadata(array_keys($pubkeys));
+        $metadata = $this->redisCacheService->getMultipleMetadata(array_keys($pubkeys), refreshOnMiss: false);
         $authors = [];
         foreach ($pubkeys as $pubkey => $_) {
             $profile = $metadata[$pubkey] ?? null;

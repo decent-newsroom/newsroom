@@ -11,7 +11,8 @@
 {% block body %}
 <div class="media-manager"
      data-controller="media--media-library"
-     data-media--media-library-pubkey-value="{{ app.user ? app.user.userIdentifier : '' }}">
+     data-media--media-library-pubkey-value="{{ app.user ? app.user.userIdentifier : '' }}"
+     data-media--media-library-posts-unavailable-value="{{ 'media_manager.posts_unavailable'|trans }}">
 
     {# Page header #}
     <div class="media-manager__header">
@@ -359,4 +360,3 @@
     </div>
 </div>
 {% endblock %}
-

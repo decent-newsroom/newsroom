@@ -11,7 +11,6 @@ use App\Entity\Event;
 use App\Entity\User;
 use App\Enum\KindsEnum;
 use App\Helper\NavigationBuilderTrait;
-use App\Message\FetchEventFromRelaysMessage;
 use App\Repository\ArticleRepository;
 use App\Repository\EventRepository;
 use App\Repository\HiddenCoordinateRepository;
@@ -26,7 +25,6 @@ use App\Service\FollowPackService;
 use App\Service\Graph\GraphMagazineListService;
 use App\Service\Magazine\MagazineStructureService;
 use App\Service\Magazine\PublicationIndexClassifier;
-use App\Service\Nostr\EventLookupKey;
 use App\Service\Nostr\NostrEventParser;
 use App\Service\Nostr\NostrEventVerifier;
 use App\Service\Search\ArticleSearchFactory;
@@ -223,10 +221,6 @@ class DefaultController extends AbstractController
                     'totalCategories' => array_sum(array_column($magazines, 'categoryCount')),
                 ],
             ];
-
-            $cacheItem->set($manifest);
-            $cacheItem->expiresAfter(600);
-            $cache->save($cacheItem);
 
             return new JsonResponse($manifest, 200, [
                 'Content-Type' => 'application/json',
@@ -561,16 +555,11 @@ class DefaultController extends AbstractController
         // Resolve member profiles
         $nip19 = new NostrNip19Service();
         $members = [];
-        $metadataMap = $redisCacheService->getMultipleMetadata($memberPubkeys);
-        $missingProfilePubkeys = [];
+        $metadataMap = $redisCacheService->getMultipleMetadata($memberPubkeys, false);
 
         foreach ($memberPubkeys as $hex) {
             $meta = $metadataMap[$hex] ?? null;
             $std = $meta ? ($meta instanceof UserMetadata ? $meta->toStdClass() : $meta) : null;
-
-            if (!$std || (empty($std->name ?? '') && empty($std->display_name ?? ''))) {
-                $missingProfilePubkeys[] = $hex;
-            }
 
             $members[] = [
                 'pubkey' => $hex,
@@ -580,15 +569,6 @@ class DefaultController extends AbstractController
                 'picture' => $std->picture ?? '',
                 'nip05' => is_array($std->nip05 ?? '') ? ($std->nip05[0] ?? '') : ($std->nip05 ?? ''),
             ];
-        }
-
-        // Dispatch async batch profile fetch for members with missing metadata
-        if (!empty($missingProfilePubkeys)) {
-            try {
-                // $messageBus->dispatch(new BatchUpdateProfileProjectionMessage($missingProfilePubkeys));
-            } catch (\Throwable) {
-                // Non-critical — profiles will be fetched on next refresh cycle
-            }
         }
 
         // Fetch all deduplicated articles from pack members (revisions collapsed)
@@ -605,7 +585,7 @@ class DefaultController extends AbstractController
 
         // Author metadata for cards
         $articlePubkeys = array_unique(array_map(fn($a) => $a->getPubkey(), $articles));
-        $articleMetaMap = $redisCacheService->getMultipleMetadata($articlePubkeys);
+        $articleMetaMap = $redisCacheService->getMultipleMetadata($articlePubkeys, false);
         $authorsMetadataStd = [];
         foreach ($articleMetaMap as $pk => $meta) {
             $authorsMetadataStd[$pk] = $meta instanceof UserMetadata
@@ -613,7 +593,7 @@ class DefaultController extends AbstractController
         }
 
         // Resolve pack author profile
-        $authorMeta = $redisCacheService->getMultipleMetadata([$pubkey]);
+        $authorMeta = $redisCacheService->getMultipleMetadata([$pubkey], false);
         $authorProfile = null;
         if (isset($authorMeta[$pubkey])) {
             $authorProfile = $authorMeta[$pubkey] instanceof UserMetadata
@@ -730,7 +710,7 @@ class DefaultController extends AbstractController
         $parts = explode(':', $frontPageArticleCoordinate, 3);
         $articleSlug = $parts[2] ?? '';
         $articlePubkey = $parts[1] ?? '';
-        if ($articleSlug === '' || $articlePubkey === '') {
+        if (($parts[0] ?? '') !== (string) KindsEnum::LONGFORM->value || $articleSlug === '' || $articlePubkey === '') {
             return $this->render('magazine/_front_article_frame.html.twig', [
                 'article' => null,
             ]);
@@ -739,15 +719,13 @@ class DefaultController extends AbstractController
         $frontArticles = $contentSearch->findBySlugs([$articleSlug], 10);
         $frontArticle = null;
         foreach ($frontArticles as $candidate) {
-            if ($candidate->getPubkey() === $articlePubkey) {
+            if ($candidate->getPubkey() === $articlePubkey
+                && $candidate->getSlug() === $articleSlug
+                && $candidate->getKind() === KindsEnum::LONGFORM) {
                 $frontArticle = $candidate;
                 break;
             }
         }
-        if ($frontArticle === null && !empty($frontArticles)) {
-            $frontArticle = $frontArticles[0];
-        }
-
         if (!$frontArticle instanceof Article) {
             return $this->render('magazine/_front_article_frame.html.twig', [
                 'article' => null,
@@ -757,12 +735,12 @@ class DefaultController extends AbstractController
         $htmlContent = $frontArticle->getProcessedHtml();
         if (!$htmlContent) {
             try {
-                $htmlContent = $converter->convertToHTML(
+                $htmlContent = $converter->withLocalRendering(fn (): string => $converter->convertToHTML(
                     $frontArticle->getContent(),
                     null,
                     $frontArticle->getKind()?->value,
                     $frontArticle->getRaw()['tags'] ?? null,
-                );
+                ));
             } catch (\Throwable) {
                 $htmlContent = '';
             }
@@ -770,7 +748,7 @@ class DefaultController extends AbstractController
 
         $key = new NostrKeyService();
         $fpNpub = $key->convertPublicKeyToBech32($frontArticle->getPubkey());
-        $fpAuthorMetadata = $redisCacheService->getMetadata($frontArticle->getPubkey());
+        $fpAuthorMetadata = $redisCacheService->getMetadata($frontArticle->getPubkey(), false);
 
         return $this->render('magazine/_front_article_frame.html.twig', [
             'article' => $frontArticle,
@@ -806,17 +784,6 @@ class DefaultController extends AbstractController
             'chapters' => $chapters,
         ]);
 
-        $cacheItem->set($html);
-        $hasMissingChapters = false;
-        foreach ($chapters as $chapter) {
-            if (($chapter['fetched'] ?? false) === false) {
-                $hasMissingChapters = true;
-                break;
-            }
-        }
-        $cacheItem->expiresAfter($hasMissingChapters ? 60 : 600);
-        $cache->save($cacheItem);
-
         return new Response($html);
     }
 
@@ -841,9 +808,6 @@ class DefaultController extends AbstractController
             $previewPayload = $cacheItem->get();
         } else {
             $previewPayload = $magazineStructure->buildCategoryPreviewPayload($structure->categoryTags);
-            $cacheItem->set($previewPayload);
-            $cacheItem->expiresAfter(600);
-            $cache->save($cacheItem);
         }
 
         $parsedCoordinates = [];
@@ -931,9 +895,9 @@ class DefaultController extends AbstractController
                 $chapterHtml = $cacheItem->get();
             } else {
                 try {
-                    $chapterHtml = $converter->convertAsciiDocToHTML($chapter->getContent());
-                    $cacheItem->set($chapterHtml);
-                    $articlesCache->save($cacheItem);
+                    $chapterHtml = $converter->withLocalRendering(
+                        fn (): string => $converter->convertAsciiDocToHTML($chapter->getContent()),
+                    );
                 } catch (\Exception $e) {
                     $logger->error('Failed to convert chapter content', [
                         'chapter_id' => $chapter->getId(),
@@ -975,7 +939,7 @@ class DefaultController extends AbstractController
         LoggerInterface $logger
     ): Response
     {
-        $magazine = $redisCacheService->getMagazineIndex($mag);
+        $magazine = $redisCacheService->getMagazineIndexLocally($mag);
 
         // Decode slug if it's URL encoded
         $slug = urldecode($slug);
@@ -1011,14 +975,14 @@ class DefaultController extends AbstractController
                 $chapterReference['identifier'],
             );
             if (!$chapter instanceof Event) {
-                $chapter = $booksChapterLookup->find(
+                $chapter = $booksChapterLookup->findCached(
                     $chapterReference['pubkey'],
                     $chapterReference['identifier'],
                 );
             }
         }
 
-        if (!$chapter instanceof Event) {
+        if (!$chapter instanceof Event && $chapterReference === null) {
             // Backward-compatible fallback for older links where the magazine
             // index is missing from Redis/DB but the chapter itself is local.
             $sql = "SELECT e.* FROM event e
@@ -1038,41 +1002,16 @@ class DefaultController extends AbstractController
         }
 
         if (!$chapter instanceof Event) {
-            if ($chapterReference !== null) {
-                $lookupKey = EventLookupKey::forNaddr(
-                    $chapterReference['kind'],
-                    $chapterReference['pubkey'],
-                    $chapterReference['identifier'],
-                );
-
-                $messageBus->dispatch(new FetchEventFromRelaysMessage(
-                    lookupKey: $lookupKey,
-                    type: 'naddr',
-                    kind: $chapterReference['kind'],
-                    pubkey: $chapterReference['pubkey'],
-                    identifier: $chapterReference['identifier'],
-                    relays: $chapterReference['relayHints'],
-                    mag: $mag,
-                ));
-
-                return $this->render('magazine/chapter_loading.html.twig', [
-                    'magazine' => $magazine,
-                    'mag' => $mag,
-                    'slug' => $slug,
-                    'coordinate' => $chapterReference['coordinate'],
-                    'relayHints' => $chapterReference['relayHints'],
-                    'lookupKey' => $lookupKey,
-                    'lookupTopic' => EventLookupKey::topic($lookupKey),
-                ]);
-            }
-
-            return $this->render('pages/article_not_found.html.twig', [
-                'message' => 'The chapter could not be found.',
-                'searchQuery' => $slug
+            return $this->render('magazine/chapter_loading.html.twig', [
+                'magazine' => $magazine,
+                'mag' => $mag,
+                'slug' => $slug,
+                'coordinate' => $chapterReference['coordinate'] ?? null,
+                'relayHints' => $chapterReference['relayHints'] ?? [],
             ]);
         }
 
-        // Process AsciiDoc content to HTML with caching
+        // Reuse cached HTML, but do not cache locally rendered, viewer-dependent embeds.
         // Kind 30041 (PUBLICATION_CONTENT) uses AsciiDoc by spec
         $cacheKey = 'chapter_' . $chapter->getId();
         $cacheItem = $articlesCache->getItem($cacheKey);
@@ -1082,15 +1021,15 @@ class DefaultController extends AbstractController
         } else {
             try {
                 // Force AsciiDoc parsing for kind 30041
-                $chapterHtml = $converter->convertAsciiDocToHTML($chapter->getContent());
-                $cacheItem->set($chapterHtml);
-                $articlesCache->save($cacheItem);
+                $chapterHtml = $converter->withLocalRendering(
+                    fn (): string => $converter->convertAsciiDocToHTML($chapter->getContent()),
+                );
             } catch (\Exception $e) {
                 $logger->error('Failed to convert chapter content', [
                     'chapter_id' => $chapter->getId(),
                     'error' => $e->getMessage()
                 ]);
-                // Fallback to raw content wrapped in <pre> — not cached so it retries next time
+                // Fallback to raw content wrapped in <pre>.
                 $chapterHtml = '<pre>' . htmlspecialchars($chapter->getContent()) . '</pre>';
             }
         }
@@ -1098,7 +1037,7 @@ class DefaultController extends AbstractController
         // Get author metadata
         $key = new NostrKeyService();
         $npub = $key->convertPublicKeyToBech32($chapter->getPubkey());
-        $authorMetadata = $redisCacheService->getMetadata($chapter->getPubkey());
+        $authorMetadata = $redisCacheService->getMetadata($chapter->getPubkey(), false);
         $author = $authorMetadata?->toStdClass();
 
         return $this->render('magazine/chapter.html.twig', [
@@ -1310,10 +1249,6 @@ class DefaultController extends AbstractController
                 'totalChapters' => count($manifest['chapters']),
             ];
 
-            $cacheItem->set($manifest);
-            $cacheItem->expiresAfter(300);
-            $cache->save($cacheItem);
-
             return new JsonResponse($manifest, 200, [
                 'Content-Type' => 'application/json',
                 'Cache-Control' => 'public, max-age=300', // Cache for 5 minutes
@@ -1343,7 +1278,7 @@ class DefaultController extends AbstractController
                                 ContentSearchService $contentSearch,
                                 MessageBusInterface $messageBus): Response
     {
-        $magazine = $redisCacheService->getMagazineIndex($mag);
+        $magazine = $redisCacheService->getMagazineIndexLocally($mag);
 
         $conn = $entityManager->getConnection();
         // Fast path: indexed replaceable lookup (kind + d_tag), newest wins.
@@ -1379,7 +1314,7 @@ class DefaultController extends AbstractController
 
 
         if ($eventData === false) {
-            throw new Exception('Category not found');
+            throw $this->createNotFoundException('Category not found');
         }
 
         $tags = json_decode($eventData['tags'], true);
@@ -1566,7 +1501,6 @@ class DefaultController extends AbstractController
 
             // Build ordered list in original coordinate order.
             $missingCoordinates = [];
-            $queuedMissingWikiCoordinates = [];
             foreach ($coordinates as $coordinate) {
                 if (!isset($parsed[$coordinate])) {
                     continue;
@@ -1580,16 +1514,10 @@ class DefaultController extends AbstractController
                     } else {
                         $missingCoordinates[] = $coordinate;
 
-                        // Queue only wiki coordinates that this category actually references.
-                        $lookupKey = EventLookupKey::forNaddr($info['kind'], $info['pubkey'], $info['slug']);
-                        $messageBus->dispatch(new FetchEventFromRelaysMessage(
-                            lookupKey: $lookupKey,
-                            type: 'naddr',
-                            kind: $info['kind'],
-                            pubkey: $info['pubkey'],
-                            identifier: $info['slug'],
-                        ));
-                        $queuedMissingWikiCoordinates[] = $coordinate;
+                        $list[] = (object) [
+                            'isMissingWiki' => true,
+                            'coordinate' => $coordinate,
+                        ];
                     }
                     continue;
                 }
@@ -1606,12 +1534,6 @@ class DefaultController extends AbstractController
             if (!empty($missingCoordinates)) {
                 $logger->info('There were missing articles', [
                     'missing' => $missingCoordinates
-                ]);
-            }
-
-            if (!empty($queuedMissingWikiCoordinates)) {
-                $logger->info('Queued missing magazine wiki coordinates for async hydration', [
-                    'coordinates' => $queuedMissingWikiCoordinates,
                 ]);
             }
         }
@@ -1635,7 +1557,7 @@ class DefaultController extends AbstractController
         Converter $converter,
         LoggerInterface $logger,
     ): Response {
-        $magazine = $redisCacheService->getMagazineIndex($mag);
+        $magazine = $redisCacheService->getMagazineIndexLocally($mag);
         $slug = urldecode($slug);
 
         $conn = $entityManager->getConnection();
@@ -1711,12 +1633,12 @@ class DefaultController extends AbstractController
         }
 
         try {
-            $content = $converter->convertToHTML(
+            $content = $converter->withLocalRendering(fn (): string => $converter->convertToHTML(
                 $wiki->getContent(),
                 null,
                 $wiki->getKind(),
                 $wiki->getTags(),
-            );
+            ));
         } catch (\Throwable $e) {
             $logger->error('Failed to convert wiki content to HTML', [
                 'coordinate' => sprintf('%d:%s:%s', KindsEnum::WIKI->value, $wikiPubkey, $slug),
@@ -1731,7 +1653,7 @@ class DefaultController extends AbstractController
         } catch (\Throwable) {
             $npub = $wiki->getPubkey();
         }
-        $author = $redisCacheService->getMetadata($wiki->getPubkey())->toStdClass();
+        $author = $redisCacheService->getMetadata($wiki->getPubkey(), false)->toStdClass();
 
         return $this->render('magazine/wiki.html.twig', [
             'mag' => $mag,
@@ -1829,7 +1751,7 @@ class DefaultController extends AbstractController
                                LoggerInterface $logger,
                                NostrEventParser $eventParser): Response
     {
-        $magazine = $redisCacheService->getMagazineIndex($mag);
+        $magazine = $redisCacheService->getMagazineIndexLocally($mag);
 
         /** @var ArticleRepository $repository */
         $repository = $entityManager->getRepository(Article::class);
@@ -1867,14 +1789,12 @@ class DefaultController extends AbstractController
                 $htmlContent = $cacheItem->get();
             } else {
                 try {
-                    $htmlContent = $converter->convertToHTML(
+                    $htmlContent = $converter->withLocalRendering(fn (): string => $converter->convertToHTML(
                         $article->getContent(),
                         null,
                         $article->getKind()?->value,
                         $article->getRaw()['tags'] ?? null,
-                    );
-                    $cacheItem->set($htmlContent);
-                    $articlesCache->save($cacheItem);
+                    ));
                 } catch (\Throwable $e) {
                     $logger->error('Failed to convert article content to HTML', [
                         'article_id' => $article->getId(),
@@ -1888,7 +1808,7 @@ class DefaultController extends AbstractController
 
         $key = new NostrKeyService();
         $npub = $key->convertPublicKeyToBech32($article->getPubkey());
-        $authorMetadata = $redisCacheService->getMetadata($article->getPubkey());
+        $authorMetadata = $redisCacheService->getMetadata($article->getPubkey(), false);
         $author = $authorMetadata->toStdClass(); // Convert to stdClass for template compatibility
 
         // Parse advanced metadata from raw event for zap splits etc.

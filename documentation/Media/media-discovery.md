@@ -16,6 +16,14 @@ Database-backed media discovery system for NIP-68 (images, kind 20) and NIP-71 (
 
 Route: `/media-manager` — allows users to browse and manage their uploaded media. Integrates with Blossom and NIP-96 media providers.
 
+Published-post browsing is temporarily unavailable: the manager displays an
+unavailable state without starting a request, and `GET /api/media/posts` returns
+HTTP 503 with code `local_unavailable` and `Cache-Control: no-store`. The shared
+event table does not record enough relay provenance or access context to safely
+distinguish public events from restricted events. A local listing must not be
+restored until that visibility can be established. Provider asset listing,
+uploads and explicit publishing remain unchanged.
+
 ## Picture galleries in streams and event views
 
 Kind-20 posts in home and author streams share the single-event polaroid gallery,
@@ -83,8 +91,8 @@ The media discovery page (`/multimedia`) mirrors the home feed tabbed pattern:
 | Tab | Auth Required | Data Source | Fallback |
 |-----|--------------|-------------|----------|
 | Latest | No | Cache → DB (`findNonNSFWMediaEvents`) | Empty state |
-| Follows | Yes | kind 10020 → kind 3 → `findNonNSFWMediaEventsByPubkeys` | Regular follows |
-| Interests | Yes | kind 10015 → `findMediaEventsByHashtags` | Empty state |
+| Follows | Yes | Local kind 10020 → local kind 3 → `findNonNSFWMediaEventsByPubkeys` | Regular local follows |
+| Interests | Yes | Local kind 10015 → `findMediaEventsByHashtags` | Local-unavailable state |
 | Collections | No | DB (`findLatestCurationCollections`) for kinds 30005/30006 | Empty state |
 
 ### Files
@@ -134,7 +142,9 @@ Kind 10020 is a replaceable event (one per user, latest wins) containing `"p"` t
 - **Sync**: Added to `SyncUserEventsHandler::SYNC_KINDS` so it's fetched on login
 - **Service**: `UserProfileService::getMediaFollows()` — DB-first with relay fallback, same pattern as `getFollows()`
 - **Facade**: `NostrClient::getUserMediaFollows()` — pass-through
-- **Fallback**: If no kind 10020 event exists, the Follows tab falls back to the regular kind 3 follow list with a banner explaining the fallback
+- **Follows tab**: Reads locally persisted kind 10020. If that list is absent or empty, it uses the local kind 3 follow list and shows the fallback banner. If neither is locally available, it reports a local miss rather than contacting relays.
+- **Interests tab**: Reads the local kind 10015 list; a missing list is distinguished from an empty one.
+- Other callers of `UserProfileService::getMediaFollows()` may still use its relay fallback.
 
 ### Files
 

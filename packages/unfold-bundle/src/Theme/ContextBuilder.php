@@ -28,7 +28,6 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 class ContextBuilder
 {
-    private const CACHE_TTL = 86400; // 24 hours - content is fixed per event
     private readonly HtmlSanitizer $sanitizer;
 
     public function __construct(
@@ -487,7 +486,7 @@ class ContextBuilder
 
     /**
      * Convert markdown to HTML using the CommonMark converter with Nostr link support.
-     * Results are cached by event coordinate since content is immutable.
+     * Cached conversions are read if present; misses are computed in memory.
      */
     private function contentTypeContext(PostData $post): array
     {
@@ -531,14 +530,10 @@ class ContextBuilder
             if ($item->isHit()) {
                 $html = $item->get();
             } else {
-                // Cache the sanitized, viewer-independent conversion.
                 $html = $post->kind === 30818
                     ? WikiLinkResolver::convert($post, $publicationPosts, $this->converter, $this->platformBaseUrl)
                     : $this->converter->convertToHTML($post->content, $format, $post->kind, $post->tags);
                 $html = $this->sanitizer->sanitize($html);
-                $item->set($html);
-                $item->expiresAfter(self::CACHE_TTL);
-                $this->cache->save($item);
             }
 
             if ($this->converter instanceof ContentHtmlResolverInterface) {

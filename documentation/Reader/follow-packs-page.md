@@ -66,6 +66,10 @@ ORDER BY created_at DESC
 ```
 
 Results are paginated at 20 per page using Pagerfanta with the `Atoms:Pagination` component.
+On the individual pack page, member, article-author and curator profiles are
+read from local cache or user projections without scheduling refreshes on a
+miss. Missing profiles use the existing abbreviated-npub defaults; member
+identity remains derived from the signed pack's `p` tags.
 
 ### Card Display
 

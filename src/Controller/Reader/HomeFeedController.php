@@ -14,7 +14,6 @@ use App\Service\Cache\RedisCacheService;
 use App\Service\Cache\RedisViewStore;
 use App\Service\LatestArticles\LatestArticlesExclusionPolicy;
 use App\Service\FollowPackService;
-use App\Service\Nostr\NostrClient;
 use App\Service\Nostr\UserProfileService;
 use App\Repository\UpdateRepository;
 use App\Repository\UpdateSubscriptionRepository;
@@ -55,7 +54,6 @@ class HomeFeedController extends AbstractController
         ArticleSearchFactory $articleSearchFactory,
         ArticleRepository $articleRepository,
         EventRepository $eventRepository,
-        NostrClient $nostrClient,
         UserProfileService $userProfileService,
         UserMuteListService $userMuteListService,
         FollowPackService $followPackService,
@@ -74,9 +72,9 @@ class HomeFeedController extends AbstractController
         $latest = $this->latestArticlesData($viewStore, $exclusionPolicy, $contentSearch, $userMuteListService, $eventRepository);
         $featured = $featuredWriters->load();
         $highlights = $highlightSources->filter($highlightFeed->loadLatestHighlights(200)['highlights']);
-        $articles = $this->personalArticlesData($articleRepository, $eventRepository, $userProfileService, $redisCacheService, $exclusionPolicy, $articleSearchFactory, $nostrClient, $userMuteListService, $logger);
+        $articles = $this->personalArticlesData($articleRepository, $eventRepository, $userProfileService, $redisCacheService, $exclusionPolicy, $articleSearchFactory, $userMuteListService, $logger);
         $pack = $this->selectedPackData($followPackService, $logger);
-        $activity = $this->followedActivityData($eventRepository, $userProfileService, $logger);
+        $activity = $this->followedActivityData($eventRepository, $logger);
         $updates = $this->subscriptionUpdatesData($updateRepository, $subscriptionRepository);
         $rows = $streamBuilder->build([
             ['type' => 'article', 'items' => $latest['articles']],
@@ -239,7 +237,6 @@ class HomeFeedController extends AbstractController
     private function followsTab(
         ArticleRepository $articleRepository,
         EventRepository $eventRepository,
-        UserProfileService $userProfileService,
         RedisCacheService $redisCacheService,
         LoggerInterface $logger,
     ): Response {
@@ -266,24 +263,9 @@ class HomeFeedController extends AbstractController
         }
 
         // ── 1. Resolve followed pubkeys from local DB ──
-        // The kind 3 event is synced on login via SyncUserEventsHandler.
-        // If it's not in the DB yet, try a one-time backfill from the relay
-        // (fast — local strfry is checked first).
         $followedPubkeys = [];
         try {
-            $followsEvent = $eventRepository->findLatestByPubkeyAndKind($pubkeyHex, KindsEnum::FOLLOWS->value);
-
-            // DB miss: backfill from relay (local strfry first, then user's NIP-65 relays)
-            if ($followsEvent === null) {
-                $logger->info('Kind 3 not in DB, attempting relay backfill', ['pubkey' => substr($pubkeyHex, 0, 8) . '...']);
-                $followedPubkeys = $userProfileService->getFollows($pubkeyHex);
-            } else {
-                foreach ($followsEvent->getTags() as $tag) {
-                    if (is_array($tag) && ($tag[0] ?? '') === 'p' && isset($tag[1])) {
-                        $followedPubkeys[] = $tag[1];
-                    }
-                }
-            }
+            $followedPubkeys = $this->localFollowedPubkeys($eventRepository, $pubkeyHex);
         } catch (\Throwable $e) {
             $logger->error('Failed to load follows', ['error' => $e->getMessage()]);
         }
@@ -304,7 +286,7 @@ class HomeFeedController extends AbstractController
         $authorsMetadata = [];
         $authorPubkeys = array_unique(array_map(fn(Article $a) => $a->getPubkey(), $articles));
         if (!empty($authorPubkeys)) {
-            $metadataMap = $redisCacheService->getMultipleMetadata($authorPubkeys);
+            $metadataMap = $redisCacheService->getMultipleMetadata($authorPubkeys, refreshOnMiss: false);
             foreach ($metadataMap as $pk => $metadata) {
                 $authorsMetadata[$pk] = $metadata instanceof UserMetadata ? $metadata->toStdClass() : $metadata;
             }
@@ -320,7 +302,7 @@ class HomeFeedController extends AbstractController
 
     private function interestsTab(
         ContentSearchService $contentSearch,
-        NostrClient $nostrClient,
+        UserProfileService $userProfileService,
         LoggerInterface $logger,
     ): Response {
         /** @var User|null $user */
@@ -335,7 +317,7 @@ class HomeFeedController extends AbstractController
         $interestTags = [];
         try {
             $pubkey = (static function (string $npub): string { $npub = strtolower(trim($npub)); if (str_starts_with($npub, 'nostr:')) { $npub = substr($npub, 6); } return PublicKey::fromBech32($npub)?->toHex() ?? throw new \InvalidArgumentException('Not a valid npub'); })((string) ($user->getUserIdentifier()));
-            $interestTags = $nostrClient->getUserInterests($pubkey);
+            $interestTags = $userProfileService->getInterests($pubkey);
         } catch (\Throwable $e) {
             $logger->error('Failed to fetch interests for home tab', ['error' => $e->getMessage()]);
         }
@@ -390,7 +372,7 @@ class HomeFeedController extends AbstractController
             }
         }
         $authorPubkeys = array_unique($authorPubkeys);
-        $metaRaw = $redisCacheService->getMultipleMetadata($authorPubkeys);
+        $metaRaw = $redisCacheService->getMultipleMetadata($authorPubkeys, refreshOnMiss: false);
         $authorsMetadata = [];
         foreach ($metaRaw as $pk => $m) {
             $authorsMetadata[$pk] = $m instanceof UserMetadata ? $m->toStdClass() : $m;
@@ -414,7 +396,6 @@ class HomeFeedController extends AbstractController
         RedisCacheService $redisCacheService,
         LatestArticlesExclusionPolicy $exclusionPolicy,
         ArticleSearchFactory $articleSearchFactory,
-        NostrClient $nostrClient,
         UserMuteListService $userMuteListService,
         LoggerInterface $logger,
     ): array {
@@ -476,17 +457,7 @@ class HomeFeedController extends AbstractController
         // ── 2. Follows articles ──
         if ($pubkeyHex) {
             try {
-                $followedPubkeys = [];
-                $followsEvent = $eventRepository->findLatestByPubkeyAndKind($pubkeyHex, KindsEnum::FOLLOWS->value);
-                if ($followsEvent === null) {
-                    $followedPubkeys = $userProfileService->getFollows($pubkeyHex);
-                } else {
-                    foreach ($followsEvent->getTags() as $tag) {
-                        if (is_array($tag) && ($tag[0] ?? '') === 'p' && isset($tag[1])) {
-                            $followedPubkeys[] = $tag[1];
-                        }
-                    }
-                }
+                $followedPubkeys = $this->localFollowedPubkeys($eventRepository, $pubkeyHex);
 
                 if (!empty($followedPubkeys)) {
                     $followArticles = $articleRepository->findLatestByPubkeys($followedPubkeys, 50);
@@ -512,7 +483,7 @@ class HomeFeedController extends AbstractController
         // ── 3. Interests articles ──
         if ($pubkeyHex) {
             try {
-                $interestTags = $nostrClient->getUserInterests($pubkeyHex);
+                $interestTags = $userProfileService->getInterests($pubkeyHex);
                 if (!empty($interestTags)) {
                     $articleSearch = $articleSearchFactory->create();
                     if ($articleSearch->isAvailable()) {
@@ -560,7 +531,7 @@ class HomeFeedController extends AbstractController
         }
         $authorPubkeys = array_unique($authorPubkeys);
         if (!empty($authorPubkeys)) {
-            $metaRaw = $redisCacheService->getMultipleMetadata($authorPubkeys);
+            $metaRaw = $redisCacheService->getMultipleMetadata($authorPubkeys, refreshOnMiss: false);
             foreach ($metaRaw as $pk => $m) {
                 $authorsMetadata[$pk] = $m instanceof UserMetadata ? $m->toStdClass() : $m;
             }
@@ -581,7 +552,6 @@ class HomeFeedController extends AbstractController
      */
     private function mediaTab(
         EventRepository $eventRepository,
-        NostrClient $nostrClient,
         UserProfileService $userProfileService,
         MutedPubkeysService $mutedPubkeysService,
         UserMuteListService $userMuteListService,
@@ -611,17 +581,7 @@ class HomeFeedController extends AbstractController
         // ── 1. Follows media ──
         if ($pubkeyHex) {
             try {
-                $followedPubkeys = [];
-                $followsEvent = $eventRepository->findLatestByPubkeyAndKind($pubkeyHex, KindsEnum::FOLLOWS->value);
-                if ($followsEvent === null) {
-                    $followedPubkeys = $userProfileService->getFollows($pubkeyHex);
-                } else {
-                    foreach ($followsEvent->getTags() as $tag) {
-                        if (is_array($tag) && ($tag[0] ?? '') === 'p' && isset($tag[1])) {
-                            $followedPubkeys[] = $tag[1];
-                        }
-                    }
-                }
+                $followedPubkeys = $this->localFollowedPubkeys($eventRepository, $pubkeyHex);
 
                 if (!empty($followedPubkeys)) {
                     $filteredPubkeys = array_values(array_diff($followedPubkeys, $excludedPubkeys));
@@ -638,7 +598,7 @@ class HomeFeedController extends AbstractController
         // ── 2. Interests media ──
         if ($pubkeyHex) {
             try {
-                $interestTags = $nostrClient->getUserInterests($pubkeyHex);
+                $interestTags = $userProfileService->getInterests($pubkeyHex);
                 if (!empty($interestTags)) {
                     $interestEvents = $eventRepository->findMediaEventsByHashtags($interestTags, $mediaKinds, $excludedPubkeys, $maxItems * 2);
                     // Filter NSFW
@@ -736,12 +696,27 @@ class HomeFeedController extends AbstractController
     }
 
     /**
+     * Preserve the persisted p-tag order and values; a missing list stays empty.
+     */
+    private function localFollowedPubkeys(EventRepository $eventRepository, string $pubkeyHex): array
+    {
+        $event = $eventRepository->findLatestByPubkeyAndKind($pubkeyHex, KindsEnum::FOLLOWS->value);
+        $pubkeys = [];
+        foreach ($event?->getTags() ?? [] as $tag) {
+            if (is_array($tag) && ($tag[0] ?? '') === 'p' && isset($tag[1])) {
+                $pubkeys[] = $tag[1];
+            }
+        }
+
+        return $pubkeys;
+    }
+
+    /**
      * Activity feed tab: highlights (kind 9802) and long-form article comments (kind 1111)
      * from the pubkeys the current user follows, sorted newest first.
      */
     private function followedActivityData(
         EventRepository $eventRepository,
-        UserProfileService $userProfileService,
         LoggerInterface $logger,
     ): array {
         /** @var User|null $user */
@@ -768,16 +743,7 @@ class HomeFeedController extends AbstractController
         // ── 1. Resolve followed pubkeys ──
         $followedPubkeys = [];
         try {
-            $followsEvent = $eventRepository->findLatestByPubkeyAndKind($pubkeyHex, KindsEnum::FOLLOWS->value);
-            if ($followsEvent === null) {
-                $followedPubkeys = $userProfileService->getFollows($pubkeyHex);
-            } else {
-                foreach ($followsEvent->getTags() as $tag) {
-                    if (is_array($tag) && ($tag[0] ?? '') === 'p' && isset($tag[1])) {
-                        $followedPubkeys[] = $tag[1];
-                    }
-                }
-            }
+            $followedPubkeys = $this->localFollowedPubkeys($eventRepository, $pubkeyHex);
         } catch (\Throwable $e) {
             $logger->error('Activity feed tab: failed to load follows', ['error' => $e->getMessage()]);
         }

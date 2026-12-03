@@ -4,7 +4,6 @@ namespace App\Twig\Components;
 
 use App\Dto\CategoryDraft;
 use App\Enum\KindsEnum;
-use App\Service\Nostr\NostrClient;
 use nostriphant\NIP19\Bech32;
 use nostriphant\NIP19\Data\NAddr;
 use Psr\Log\LoggerInterface;
@@ -12,12 +11,14 @@ use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
 use Symfony\UX\LiveComponent\Attribute\LiveAction;
 use Symfony\UX\LiveComponent\Attribute\LiveProp;
+use Symfony\UX\LiveComponent\ComponentToolsTrait;
 use Symfony\UX\LiveComponent\DefaultActionTrait;
 
 #[AsLiveComponent]
 final class ReadingListQuickInputComponent
 {
     use DefaultActionTrait;
+    use ComponentToolsTrait;
 
     #[LiveProp(writable: true)]
     public string $input = '';
@@ -30,7 +31,6 @@ final class ReadingListQuickInputComponent
 
     public function __construct(
         private readonly RequestStack $requestStack,
-        private readonly NostrClient $nostrClient,
         private readonly LoggerInterface $logger,
     ) {}
 
@@ -116,7 +116,6 @@ final class ReadingListQuickInputComponent
             $slug = $data->identifier;
             $pubkey = $data->pubkey;
             $kind = $data->kind;
-            $relays = $data->relays;
 
             if ($kind !== KindsEnum::LONGFORM->value) {
                 return ['success' => false, 'skipped' => false, 'error' => "Not a long-form article (kind $kind)"];
@@ -127,16 +126,6 @@ final class ReadingListQuickInputComponent
             }
 
             $coordinate = $kind . ':' . $pubkey . ':' . $slug;
-
-            // Attempt to fetch article so it exists locally (best-effort)
-            try {
-                $this->nostrClient->getLongFormFromNaddr($slug, $relays, $pubkey, $kind);
-            } catch (\Throwable $e) {
-                $this->logger->warning('Failed fetching article from naddr', [
-                    'error' => $e->getMessage(),
-                    'naddr' => $naddr
-                ]);
-            }
 
             return $this->addCoordinate($coordinate);
         } catch (\Throwable $e) {

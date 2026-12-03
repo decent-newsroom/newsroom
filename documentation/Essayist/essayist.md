@@ -18,8 +18,8 @@ The calendar rule sets access through the end of the month after payment. Contri
 | `POST /essayist/request-access` | Authenticated, CSRF-protected candidate registration. |
 | `POST /essayist/early-bird` | Authenticated, CSRF-protected early-bird role grant. |
 | `/essayist/members` | Member directory and contribution/claim controls for candidates, members, and admins. |
-| `/essayist/feed` | Latest relay articles for members and admins. |
-| `/essayist/home` | Personalized feed and member activity for members and admins. |
+| `/essayist/feed` | Article feed unavailable pending verified local source data; member/admin access remains. |
+| `/essayist/home` | Local member activity; article tabs unavailable pending verified local source data. |
 | `/admin/essayist` | Operator membership administration. |
 
 Contributions may be processed by the receipt worker or through [zap claims and confirmation](essayist-zap-claims.md). The editor and article actions also support publishing/broadcasting to Essayist. [Exclusive articles](exclusive-articles.md) documents the local serving flag and its limits.
@@ -28,7 +28,11 @@ Contributions may be processed by the receipt worker or through [zap claims and 
 
 The public WebSocket path is Caddy → `essayist-gateway` → `strfry-essayist`. The Go gateway authenticates public clients and checks membership before proxying their WebSocket traffic. Its implementation is present; relay-level authentication is no longer a pending design item.
 
-Trusted application reads use the internal relay URL through `EssayistFeedService`, backed by NostrClientBundle/Innis. Internal relay access depends on the Docker network boundary and application authorization. Local article visibility controls are distinct from public relay authentication.
+Application article feeds no longer query the internal relay on page loads.
+`EssayistFeedService` is a fail-closed compatibility facade until a verified
+local source is available. Internal relay access for ingestion and publishing
+depends on the Docker network boundary and application authorization. Local
+article visibility controls are distinct from public relay authentication.
 
 The development services use the `essayist` Compose profile; production overrides activate them. See [gateway configuration and troubleshooting](gateway.md).
 

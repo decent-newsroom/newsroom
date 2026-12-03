@@ -45,6 +45,8 @@ final class ChapterControllerTest extends TestCase
         $repository->expects(self::never())->method('findReferencingEvents');
 
         $converter = $this->createMock(Converter::class);
+        $converter->expects(self::once())->method('withLocalRendering')
+            ->willReturnCallback(static fn (callable $render): mixed => $render());
         $converter->expects(self::once())
             ->method('convertAsciiDocToHTML')
             ->with('= Intro')
@@ -84,7 +86,7 @@ final class ChapterControllerTest extends TestCase
         $converter->expects(self::never())->method('convertAsciiDocToHTML');
         $booksLookup = $this->createMock(BooksChapterLookup::class);
         $booksLookup->expects(self::once())->method('find')
-            ->with($pubkey, 'missing')->willReturn(null);
+            ->with($pubkey, 'missing', false)->willReturn(null);
 
         $controller = $this->makeController();
         $response = $controller->show(
@@ -111,8 +113,10 @@ final class ChapterControllerTest extends TestCase
         $repository->expects(self::once())->method('findByNaddr')->willReturn(null);
         $booksLookup = $this->createMock(BooksChapterLookup::class);
         $booksLookup->expects(self::once())->method('find')
-            ->with($pubkey, 'intro')->willReturn($chapter);
+            ->with($pubkey, 'intro', false)->willReturn($chapter);
         $converter = $this->createMock(Converter::class);
+        $converter->expects(self::once())->method('withLocalRendering')
+            ->willReturnCallback(static fn (callable $render): mixed => $render());
         $converter->expects(self::once())->method('convertAsciiDocToHTML')
             ->with('= Books chapter')->willReturn('<h1>Books chapter</h1>');
 
@@ -138,6 +142,8 @@ final class ChapterControllerTest extends TestCase
         $repository = $this->createMock(EventRepository::class);
         $repository->method('findByNaddr')->willReturn($chapter);
         $converter = $this->createMock(Converter::class);
+        $converter->expects(self::once())->method('withLocalRendering')
+            ->willReturnCallback(static fn (callable $render): mixed => $render());
         $converter->expects(self::once())->method('convertAsciiDocToHTML')
             ->with('See nostr:' . $referenced)
             ->willReturn('<div class="nostr-deferred-embed" data-nostr-bech="' . $referenced . '" data-nostr-type="naddr"></div><span class="math">x</span>');
@@ -160,6 +166,8 @@ final class ChapterControllerTest extends TestCase
         $repository = $this->createMock(EventRepository::class);
         $repository->expects(self::once())->method('findByNaddr')->with(30041, $pubkey, '')->willReturn($chapter);
         $converter = $this->createMock(Converter::class);
+        $converter->expects(self::once())->method('withLocalRendering')
+            ->willReturnCallback(static fn (callable $render): mixed => $render());
         $converter->expects(self::once())->method('convertAsciiDocToHTML')->willReturn('<p>Content</p>');
         $controller = $this->makeController();
         $response = $controller->show($this->encodeNaddr(30041, $pubkey, ''), $repository, $this->createMock(BooksChapterLookup::class), $converter, new NullLogger());

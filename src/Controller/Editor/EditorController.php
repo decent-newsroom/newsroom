@@ -23,10 +23,7 @@ use App\Service\UserRolePromoter;
 use App\Util\CommonMark\Converter;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 
-use App\Enum\AuthorContentType;
-use App\Message\FetchAuthorContentMessage;
 use App\Message\RevalidateProfileCacheMessage;
-use App\Service\ProfileUpdateDispatcher;
 use App\Service\Publishing\EditorArticleAuthorizer;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -53,8 +50,6 @@ class EditorController extends AbstractController
         EntityManagerInterface $entityManager,
         NostrEventParser $eventParser,
         UserRelayListService $userRelayListService,
-        MessageBusInterface $messageBus,
-        ProfileUpdateDispatcher $profileUpdateDispatcher,
         $slug = null
     ): Response
     {
@@ -75,7 +70,15 @@ class EditorController extends AbstractController
             $repository = $entityManager->getRepository(Article::class);
             $slug = urldecode($slug);
             // Filter by kind to ensure we're loading the right type (draft vs published)
-            $articles = $repository->findBy(['slug' => $slug, 'kind' => $kind]);
+            $criteria = ['slug' => $slug, 'kind' => $kind];
+            if ($isDraft) {
+                $user = $this->getUser();
+                if (!$user) {
+                    throw $this->createAccessDeniedException('You must be logged in to edit drafts.');
+                }
+                $criteria['pubkey'] = (new NostrKeyService())->convertToHex($user->getUserIdentifier());
+            }
+            $articles = $repository->findBy($criteria);
             if (count($articles) === 0) {
                 throw $this->createNotFoundException('The article could not be found');
             }
@@ -93,37 +96,14 @@ class EditorController extends AbstractController
 
         $recentArticles = [];
         $drafts = [];
+        $displayRelays = [];
 
         $user = $this->getUser();
         if (!!$user) {
             $key = new NostrKeyService();
             $currentPubkey = $key->convertToHex($user->getUserIdentifier());
 
-            // Ensure user has relays - fetch if missing or empty.
-            // Also self-heal legacy stored values so internal local relay URLs
-            // never leak to the editor UI.
-            $storedRelays = $user->getRelays() ?? [];
-            $normalizedStoredRelays = $userRelayListService->normalizeRelayListForDisplay($storedRelays);
-            if ($normalizedStoredRelays !== $storedRelays) {
-                $user->setRelays($normalizedStoredRelays);
-                $entityManager->flush();
-                $storedRelays = $normalizedStoredRelays;
-            }
-            $hasValidRelays = !empty($storedRelays['write']) || !empty($storedRelays['all']);
-
-            if (!$hasValidRelays) {
-                // Use UserRelayListService — stale-while-revalidate, fast on cache hit.
-                // Use getRelayListForDisplay() so public relay URLs (wss://relay.decentnewsroom.com)
-                // are preserved in the user entity; the internal Docker address must never reach
-                // the browser or be stored as a user-facing relay URL.
-                $relays = $userRelayListService->getRelayListForDisplay($currentPubkey);
-                if (!empty($relays['all'])) {
-                    $user->setRelays($relays);
-                    $entityManager->flush();
-                }
-                // Dispatch async message to fetch real relays in the background (throttled)
-                $profileUpdateDispatcher->dispatch($currentPubkey);
-            }
+            $displayRelays = $this->editorDisplayRelays($user->getRelays() ?? [], $userRelayListService);
 
             $recentArticles = $entityManager->getRepository(Article::class)
                 ->findBy(['pubkey' => $currentPubkey, 'kind' => KindsEnum::LONGFORM], ['createdAt' => 'DESC']);
@@ -135,19 +115,6 @@ class EditorController extends AbstractController
                 return $carry;
             });
             $recentArticles = array_values($recentArticles ?? []);
-            // get drafts
-            // Trigger async background fetch of drafts from relays (non-blocking).
-            // The DB query below returns whatever is already cached locally; fresh
-            // drafts from relays will appear on the next page load or after the
-            // async job completes.
-            $since = new \DateTime();
-            $aWeekAgo = $since->sub(new \DateInterval('P1D'))->getTimestamp();
-            $messageBus->dispatch(new FetchAuthorContentMessage(
-                $currentPubkey,
-                [AuthorContentType::DRAFTS],
-                $aWeekAgo,
-                true,
-            ));
             $drafts = $entityManager->getRepository(Article::class)
                 ->findBy(['pubkey' => $currentPubkey, 'kind' => KindsEnum::LONGFORM_DRAFT], ['createdAt' => 'DESC'], 5);
             // Collapse by slug, keep only latest revision
@@ -159,7 +126,7 @@ class EditorController extends AbstractController
             });
             $drafts = array_values($drafts ?? []);
 
-            if ($article->getPubkey() === null) {
+            if (!$slug && $article->getPubkey() === null) {
                 $article->setPubkey($currentPubkey);
             }
         }
@@ -178,6 +145,7 @@ class EditorController extends AbstractController
             'form' => $form->createView(),
             'recentArticles' => $recentArticles,
             'drafts' => $drafts,
+            'displayRelays' => $displayRelays,
         ]);
     }
 
@@ -188,9 +156,7 @@ class EditorController extends AbstractController
         EntityManagerInterface $entityManager,
         NostrEventParser $eventParser,
         Request $request,
-        UserRelayListService $userRelayListService,
-        MessageBusInterface $messageBus,
-        ProfileUpdateDispatcher $profileUpdateDispatcher
+        UserRelayListService $userRelayListService
     ): Response {
         // This route previews another user's article, but sidebar shows current user's lists for navigation.
         $advancedMetadata = null;
@@ -219,32 +185,12 @@ class EditorController extends AbstractController
         // Load current user's recent articles, drafts for sidebar
         $recentArticles = [];
         $drafts = [];
+        $displayRelays = [];
         $user = $this->getUser();
         if ($user) {
             $currentPubkey = $key->convertToHex($user->getUserIdentifier());
 
-            // Ensure user has relays - fetch if missing or empty.
-            // Also self-heal legacy stored values so internal local relay URLs
-            // never leak to the editor UI.
-            $storedRelays = $user->getRelays() ?? [];
-            $normalizedStoredRelays = $userRelayListService->normalizeRelayListForDisplay($storedRelays);
-            if ($normalizedStoredRelays !== $storedRelays) {
-                $user->setRelays($normalizedStoredRelays);
-                $entityManager->flush();
-                $storedRelays = $normalizedStoredRelays;
-            }
-            $hasValidRelays = !empty($storedRelays['write']) || !empty($storedRelays['all']);
-
-            if (!$hasValidRelays) {
-                // Use UserRelayListService — stale-while-revalidate, fast on cache hit.
-                // Use getRelayListForDisplay() so public relay URLs are preserved in the user entity.
-                $relays = $userRelayListService->getRelayListForDisplay($currentPubkey);
-                if (!empty($relays['all'])) {
-                    $user->setRelays($relays);
-                    $entityManager->flush();
-                }
-                $profileUpdateDispatcher->dispatch($currentPubkey);
-            }
+            $displayRelays = $this->editorDisplayRelays($user->getRelays() ?? [], $userRelayListService);
 
             $recentArticles = $entityManager->getRepository(Article::class)
                 ->findBy(['pubkey' => $currentPubkey, 'kind' => KindsEnum::LONGFORM], ['createdAt' => 'DESC'], 5);
@@ -256,15 +202,6 @@ class EditorController extends AbstractController
                 return $carry;
             });
             $recentArticles = array_values($recentArticles ?? []);
-            // get drafts
-            $since = new \DateTime();
-            $aWeekAgo = $since->sub(new \DateInterval('P1D'))->getTimestamp();
-            $messageBus->dispatch(new FetchAuthorContentMessage(
-                $currentPubkey,
-                [AuthorContentType::DRAFTS],
-                $aWeekAgo,
-                true,
-            ));
             $drafts = $entityManager->getRepository(Article::class)
                 ->findBy(['pubkey' => $currentPubkey, 'kind' => KindsEnum::LONGFORM_DRAFT], ['createdAt' => 'DESC'], 5);
             // Collapse by slug, keep only latest revision
@@ -282,7 +219,17 @@ class EditorController extends AbstractController
             'form' => $form->createView(),
             'recentArticles' => $recentArticles,
             'drafts' => $drafts,
+            'displayRelays' => $displayRelays,
         ]);
+    }
+
+    private function editorDisplayRelays(array $storedRelays, UserRelayListService $relayLists): array
+    {
+        if ($storedRelays !== [] && array_is_list($storedRelays)) {
+            $storedRelays = ['write' => $storedRelays, 'all' => $storedRelays];
+        }
+
+        return $relayLists->normalizeRelayListForDisplay($storedRelays);
     }
 
     /**

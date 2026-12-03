@@ -16,13 +16,13 @@ final readonly class ProfileMetadataAdapter implements ProfileMetadataProviderIn
 
     public function getMetadata(string $pubkey): ProfileMetadata
     {
-        return $this->map($this->cache->getMetadata($pubkey));
+        return $this->map($this->cache->getMetadata($pubkey, refreshOnMiss: false));
     }
 
     public function getMultipleMetadata(array $pubkeys): array
     {
         $result = [];
-        foreach ($this->cache->getMultipleMetadata($pubkeys) as $pubkey => $metadata) {
+        foreach ($this->cache->getMultipleMetadata($pubkeys, refreshOnMiss: false) as $pubkey => $metadata) {
             $result[(string) $pubkey] = $this->map($metadata);
         }
         return $result;

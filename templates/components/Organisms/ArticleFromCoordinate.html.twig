@@ -6,7 +6,7 @@
             :mag="mag"
         />
     {% elseif error and parsedPubkey and parsedSlug %}
-        {# Article not found – show fetch placeholder #}
+        {# Article not found locally – retain its reference in a placeholder #}
         <twig:Molecules:CardPlaceholder :item="{
             kind: parsedKind,
             pubkey: parsedPubkey,

@@ -8,9 +8,10 @@
      data-nostr--nostr-single-sign-publish-url-value="{{ path('api-article-publish') }}"
      data-nostr--nostr-single-sign-redirect-url-value="{{ path('translation_helper') }}"
      data-editor--translation-helper-fetch-url-value="{{ path('api_translation_fetch_article') }}"
+     data-editor--translation-helper-looking-locally-value="{{ 'translation_helper.looking_locally'|trans }}"
 >
     <h1>Translation Helper</h1>
-    <p class="text-muted">Import a Nostr long-form article, write your translation side-by-side, and publish it as a new event linked to the original.</p>
+    <p class="text-muted">{{ 'translation_helper.description'|trans }}</p>
 
     {# ── Import bar ─────────────────────────────────────────────── #}
     <div class="translation-import-bar">
@@ -193,5 +194,3 @@
     </details>
 </div>
 {% endblock %}
-
-

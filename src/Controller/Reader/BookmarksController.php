@@ -7,7 +7,6 @@ namespace App\Controller\Reader;
 use App\Entity\Event;
 use App\Enum\KindsEnum;
 use App\Helper\NavigationBuilderTrait;
-use App\Message\SyncUserEventsMessage;
 use App\Repository\EventRepository;
 use App\Service\GenericEventProjector;
 use App\Service\Nostr\NostrClient;
@@ -22,7 +21,6 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 
 class BookmarksController extends AbstractController
@@ -38,7 +36,6 @@ class BookmarksController extends AbstractController
     ];
 
     public function __construct(
-        private readonly LoggerInterface $logger,
         private readonly NostrEventVerifier $eventVerifier,
     ) {}
 
@@ -46,8 +43,6 @@ class BookmarksController extends AbstractController
     public function index(
         EntityManagerInterface $em,
         EventRepository $eventRepository,
-        UserRelayListService $userRelayListService,
-        MessageBusInterface $bus,
     ): Response {
         $user = $this->getUser();
         if (!$user) {
@@ -55,7 +50,7 @@ class BookmarksController extends AbstractController
         }
 
         $pubkey = (static function (string $npub): string { $npub = strtolower(trim($npub)); if (str_starts_with($npub, 'nostr:')) { $npub = substr($npub, 6); } return PublicKey::fromBech32($npub)?->toHex() ?? throw new \InvalidArgumentException('Not a valid npub'); })((string) ($user->getUserIdentifier()));
-        [$bookmarks, $syncing] = $this->loadBookmarks($pubkey, $em, $userRelayListService, $bus);
+        $bookmarks = $this->loadBookmarks($pubkey, $em);
 
         // Batch-resolve all 'e'-type bookmark items from the DB in one query
         $allEventIds = [];
@@ -76,7 +71,6 @@ class BookmarksController extends AbstractController
             'readingNookNav' => $this->buildReadingNookNav(),
             'bookmarks' => $bookmarks,
             'resolvedEvents' => $resolvedEvents,
-            'syncing' => $syncing,
         ]);
     }
 
@@ -235,21 +229,14 @@ class BookmarksController extends AbstractController
     /**
      * Load the user's bookmark events from the local DB only.
      *
-     * If nothing is found, dispatch an async SyncUserEventsMessage so the
-     * Messenger worker fetches and persists bookmarks in the background.
-     * Returns a [bookmarks, syncing] tuple — callers pass 'syncing' to the
-     * template so the UI can show a "syncing…" banner and auto-refresh.
-     *
      * Deduplicates kind 10003 events: since kind 10003 is replaceable
      * (NIP-01, range 10000–19999), only the latest event per pubkey is kept.
      *
-     * @return array{0: object[], 1: bool}
+     * @return object[]
      */
     private function loadBookmarks(
         string $pubkey,
         EntityManagerInterface $em,
-        UserRelayListService $userRelayListService,
-        MessageBusInterface $bus,
     ): array {
         $repo = $em->getRepository(Event::class);
         $kindValues = array_map(fn(KindsEnum $k) => $k->value, self::BOOKMARK_KINDS);
@@ -267,7 +254,6 @@ class BookmarksController extends AbstractController
         // Deduplicate replaceable kinds (10003): keep only the newest per pubkey+kind.
         // Parameterized replaceable kinds (30003–30006) are deduped by pubkey+kind+dTag.
         $seen = [];
-        $staleIds = [];
         $deduped = [];
 
         foreach ($events as $event) {
@@ -277,7 +263,6 @@ class BookmarksController extends AbstractController
                 // Replaceable: one per pubkey+kind
                 $key = $kind . ':' . $event->getPubkey();
                 if (isset($seen[$key])) {
-                    $staleIds[] = $event->getId();
                     continue;
                 }
                 $seen[$key] = true;
@@ -285,7 +270,6 @@ class BookmarksController extends AbstractController
                 // Parameterized replaceable: one per pubkey+kind+dTag
                 $key = $kind . ':' . $event->getPubkey() . ':' . ($event->getDTag() ?? '');
                 if (isset($seen[$key])) {
-                    $staleIds[] = $event->getId();
                     continue;
                 }
                 $seen[$key] = true;
@@ -294,56 +278,7 @@ class BookmarksController extends AbstractController
             $deduped[] = $event;
         }
 
-        // Clean up stale duplicates from the DB in the background
-        if (!empty($staleIds)) {
-            try {
-                $em->createQueryBuilder()
-                    ->delete(Event::class, 'e')
-                    ->where('e.id IN (:ids)')
-                    ->setParameter('ids', $staleIds)
-                    ->getQuery()
-                    ->execute();
-
-                $this->logger->info('BookmarksController: cleaned up stale duplicate bookmark events', [
-                    'pubkey' => substr($pubkey, 0, 8) . '...',
-                    'deleted_count' => count($staleIds),
-                ]);
-            } catch (\Throwable $e) {
-                $this->logger->warning('BookmarksController: failed to clean up stale bookmarks', [
-                    'error' => $e->getMessage(),
-                ]);
-            }
-        }
-
-        $syncing = false;
-
-        if (empty($deduped)) {
-            // Nothing in DB yet — dispatch async sync and tell the template
-            // to show a "syncing" state with an auto-refresh.
-            $syncing = true;
-            try {
-                // getRelayList() resolves from cache/DB only (no network call on the hot path).
-                $relayList = $userRelayListService->getRelayList($pubkey);
-                $relayUrls = $relayList['read'] ?? $relayList['all'] ?? [];
-
-                $bus->dispatch(new SyncUserEventsMessage($pubkey, $relayUrls));
-
-                $this->logger->info('BookmarksController: dispatched async sync (no bookmarks in DB yet)', [
-                    'pubkey' => substr($pubkey, 0, 8) . '...',
-                    'relay_count' => count($relayUrls),
-                ]);
-            } catch (\Throwable $e) {
-                $this->logger->warning('BookmarksController: failed to dispatch sync', [
-                    'pubkey' => substr($pubkey, 0, 8) . '...',
-                    'error' => $e->getMessage(),
-                ]);
-            }
-        }
-
-        return [
-            array_map(fn(Event $e) => $this->parseBookmarkEvent($e), $deduped),
-            $syncing,
-        ];
+        return array_map(fn(Event $e) => $this->parseBookmarkEvent($e), $deduped);
     }
 
     /**

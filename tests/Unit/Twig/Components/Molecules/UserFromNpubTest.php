@@ -6,7 +6,6 @@ namespace App\Tests\Unit\Twig\Components\Molecules;
 
 use App\Dto\UserMetadata;
 use App\Service\Cache\RedisCacheService;
-use App\Service\ProfileUpdateDispatcher;
 use App\Twig\Components\Molecules\UserFromNpub;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 use PHPUnit\Framework\TestCase;
@@ -21,53 +20,37 @@ class UserFromNpubTest extends TestCase
             ?? throw new \LogicException('The fixture pubkey must be valid.');
     }
 
-    public function testUsesValidRelayHintForProfileRefresh(): void
+    /** @dataProvider legacyRefreshOptions */
+    public function testRenderUsesOnlyLocalMetadata(?string $relayHint, bool $refreshOnMiss): void
     {
         $cache = $this->createMock(RedisCacheService::class);
         $cache->expects($this->once())
             ->method('getMetadata')
-            ->with(self::PUBKEY)
+            ->with(self::PUBKEY, false)
             ->willReturn(UserMetadata::createDefault(self::PUBKEY));
 
-        $dispatcher = $this->createMock(ProfileUpdateDispatcher::class);
-        $dispatcher->expects($this->once())
-            ->method('dispatch')
-            ->with(self::PUBKEY, ['wss://relay.example'])
-            ->willReturn(true);
-
-        $component = new UserFromNpub($cache, $dispatcher);
-        $component->mount($this->npub(), relayHint: 'wss://relay.example');
-
+        $component = new UserFromNpub($cache);
+        $component->mount($this->npub(), relayHint: $relayHint, refreshOnMiss: $refreshOnMiss);
         self::assertSame($this->npub(), $component->npub);
+        self::assertNotNull($component->user);
     }
 
-    public function testIgnoresNonRelayHint(): void
+    public static function legacyRefreshOptions(): iterable
     {
-        $cache = $this->createMock(RedisCacheService::class);
-        $cache->expects($this->once())
-            ->method('getMetadata')
-            ->with(self::PUBKEY)
-            ->willReturn(UserMetadata::createDefault(self::PUBKEY));
-
-        $dispatcher = $this->createMock(ProfileUpdateDispatcher::class);
-        $dispatcher->expects($this->never())->method('dispatch');
-
-        $component = new UserFromNpub($cache, $dispatcher);
-        $component->mount($this->npub(), relayHint: 'https://relay.example');
-
-        self::assertSame($this->npub(), $component->npub);
+        yield 'default behavior' => [null, true];
+        yield 'valid hint and refresh' => ['wss://relay.example', true];
+        yield 'invalid hint and refresh' => ['https://relay.example', true];
+        yield 'valid hint without refresh' => ['wss://relay.example', false];
     }
 
     public function testProvidedMetadataDoesNotFetchOrDispatch(): void
     {
         $cache = $this->createMock(RedisCacheService::class);
         $cache->expects(self::never())->method('getMetadata');
-        $dispatcher = $this->createMock(ProfileUpdateDispatcher::class);
-        $dispatcher->expects(self::never())->method('dispatch');
         $metadata = (object) ['display_name' => 'Jane'];
 
-        $component = new UserFromNpub($cache, $dispatcher);
-        $component->mount($this->npub(), $metadata);
+        $component = new UserFromNpub($cache);
+        $component->mount($this->npub(), $metadata, 'wss://relay.example', true);
 
         self::assertSame($metadata, $component->user);
         self::assertSame($this->npub(), $component->npub);
@@ -77,7 +60,6 @@ class UserFromNpubTest extends TestCase
     {
         $component = new UserFromNpub(
             $this->createMock(RedisCacheService::class),
-            $this->createMock(ProfileUpdateDispatcher::class),
         );
 
         $this->expectException(\InvalidArgumentException::class);
@@ -97,9 +79,7 @@ class UserFromNpubTest extends TestCase
                 ->with(self::PUBKEY, false)
                 ->willReturn(UserMetadata::createDefault(self::PUBKEY));
         }
-        $dispatcher = $this->createMock(ProfileUpdateDispatcher::class);
-        $dispatcher->expects(self::never())->method('dispatch');
-        $component = new UserFromNpub($cache, $dispatcher);
+        $component = new UserFromNpub($cache);
         $component->mount($this->npub(), $supplied ? (object) ['name' => 'Jane'] : null,
             'wss://relay.example', false);
 

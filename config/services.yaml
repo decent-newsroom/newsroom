@@ -205,11 +205,11 @@ services:
         arguments:
             $userPersister: '@fos_elastica.object_persister.users'
             $elasticsearchEnabled: '%elasticsearch_enabled%'
-                
+
     App\Command\NostrEventFromYamlDefinitionCommand:
         arguments:
             $itemPersister: '@fos_elastica.object_persister.articles'
-    
+
     # Relay Registry — centralized relay configuration
     App\Service\Nostr\RelayRegistry:
         arguments:
@@ -228,11 +228,6 @@ services:
     App\Service\Essayist\EssayistMembershipCacheService:
         arguments:
             $redis: '@Redis'
-
-    # Essayist feed — fetches kind:30023 articles from strfry-essayist (internal URL).
-    App\Service\Essayist\EssayistFeedService:
-        arguments:
-            $internalRelayUrl: '%essayist.relay_internal_url%'
 
     # Per-relay filter shape stats — counts and resolution latency per filter signature
     App\Service\Nostr\RelayFilterStatsStore:
@@ -512,8 +507,6 @@ services:
     App\Bookshelf\BookshelfReaderContents:
         arguments:
             $booksApi: '@bookshelf.publication_lookup.books_client'
-            $api: '@bookshelf.publication_lookup.mercury_client'
-            $mercuryCoordinates: '@App\Bookshelf\BookshelfMercuryCoordinates'
 
     bookshelf.publication_lookup.http_options:
         class: DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryHttpOptions

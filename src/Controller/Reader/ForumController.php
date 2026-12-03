@@ -98,7 +98,7 @@ class ForumController extends AbstractController
     #[Route('/my-interests', name: 'my_interests')]
     public function myInterests(
         ContentSearchService $contentSearch,
-        NostrClient $nostrClient,
+        UserProfileService $userProfileService,
         Request $request,
     ): Response {
         /** @var User|null $user */
@@ -110,11 +110,11 @@ class ForumController extends AbstractController
         $currentInterestTags = [];
         try {
             $pubkey = (static function (string $npub): string { $npub = strtolower(trim($npub)); if (str_starts_with($npub, 'nostr:')) { $npub = substr($npub, 6); } return PublicKey::fromBech32($npub)?->toHex() ?? throw new \InvalidArgumentException('Not a valid npub'); })((string) ($user->getUserIdentifier()));
-            $currentInterestTags = $nostrClient->getUserInterests($pubkey);
+            $currentInterestTags = $userProfileService->getInterests($pubkey);
         } catch (\Throwable) {
         }
 
-        $userInterests = $this->buildUserInterests($user, $nostrClient, $contentSearch, $currentInterestTags);
+        $userInterests = $this->buildUserInterests($user, $userProfileService, $contentSearch, $currentInterestTags);
         $popularTags = ForumTopics::allUniqueTags();
         $groupedTags = ForumTopics::groupedTags();
 
@@ -186,7 +186,7 @@ class ForumController extends AbstractController
     public function interestSetView(
         string $dTag,
         ContentSearchService $contentSearch,
-        NostrClient $nostrClient,
+        UserProfileService $userProfileService,
         Request $request,
     ): Response {
         /** @var User|null $user */
@@ -196,7 +196,7 @@ class ForumController extends AbstractController
         }
 
         $pubkeyHex = (static function (string $npub): string { $npub = strtolower(trim($npub)); if (str_starts_with($npub, 'nostr:')) { $npub = substr($npub, 6); } return PublicKey::fromBech32($npub)?->toHex() ?? throw new \InvalidArgumentException('Not a valid npub'); })((string) ($user->getUserIdentifier()));
-        $sets = $nostrClient->getUserInterestSets($pubkeyHex);
+        $sets = $userProfileService->getInterestSets($pubkeyHex);
         $author = $request->query->getString('author');
         $set = null;
         foreach ($sets as $s) {
@@ -434,11 +434,11 @@ class ForumController extends AbstractController
         return array_keys($values);
     }
 
-    private function buildUserInterests(User $user, NostrClient $nostrClient, ContentSearchService $contentSearch, ?array $prefetchedInterests = null): ?array
+    private function buildUserInterests(User $user, UserProfileService $userProfileService, ContentSearchService $contentSearch, ?array $prefetchedInterests = null): ?array
     {
         try {
             $pubkey = (static function (string $npub): string { $npub = strtolower(trim($npub)); if (str_starts_with($npub, 'nostr:')) { $npub = substr($npub, 6); } return PublicKey::fromBech32($npub)?->toHex() ?? throw new \InvalidArgumentException('Not a valid npub'); })((string) ($user->getUserIdentifier()));
-            $interests = $prefetchedInterests ?? $nostrClient->getUserInterests($pubkey);
+            $interests = $prefetchedInterests ?? $userProfileService->getInterests($pubkey);
 
             $counts = [];
             if (!empty($interests)) {
@@ -448,7 +448,7 @@ class ForumController extends AbstractController
             $userInterests = [];
 
             try {
-                $interestSets = $nostrClient->getUserInterestSets($pubkey);
+                $interestSets = $userProfileService->getInterestSets($pubkey);
             } catch (\Throwable) {
                 $interestSets = [];
             }

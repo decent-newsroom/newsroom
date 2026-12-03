@@ -102,7 +102,10 @@ final class NostrEmbedTest extends TestCase
         }
         $security = $anonymous ? $this->createMock(Security::class) : $this->viewerSecurity();
         $metadata = $this->createMock(RedisCacheService::class);
-        $metadata->expects($visible ? self::once() : self::never())->method('getMetadata');
+        $lookup = $metadata->expects($visible ? self::once() : self::never())->method('getMetadata');
+        if ($visible) {
+            $lookup->with(self::AUTHOR, false);
+        }
         $component = $this->component($events, security: $security, metadata: $metadata);
         $reference = (string) Bech32::nevent(id: self::ID, kind: KindsEnum::HIGHLIGHTS->value);
         $component->mount($reference, 'nevent', renderHighlightCard: true);

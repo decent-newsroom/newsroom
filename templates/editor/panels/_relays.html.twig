@@ -3,7 +3,7 @@
         <p>Your article will be published to the following relays.</p>
         <small>You'll be able to select a subset in the future.</small>
         <br>
-        {% set relays = app.user.relays %}
+        {% set relays = displayRelays %}
         {% if relays %}
             {# Handle both flat array and nested {write: [], read: [], all: []} structure #}
             {% set writeRelays = relays.write is defined ? relays.write : (relays.all is defined ? relays.all : relays) %}
@@ -14,11 +14,10 @@
                     {% endfor %}
                 </ul>
             {% else %}
-                <p>No relays found. Relays will be loaded automatically.</p>
+                <p>{{ 'editor.relays.not_available'|trans }}</p>
             {% endif %}
         {% else %}
-            <p>Loading relays...</p>
-            <small>Refresh the page if relays don't appear shortly.</small>
+            <p>{{ 'editor.relays.not_available'|trans }}</p>
         {% endif %}
 
         <span>Default relay:</span>

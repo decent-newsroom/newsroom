@@ -28,6 +28,33 @@ class StaleWhileRevalidateCache
     ) {}
 
     /**
+     * Read a cache entry without changing it or scheduling work. Placeholders
+     * and misses are recomputed from the supplied local-only reader.
+     */
+    public function read(string $key, callable $localReader, mixed $default = null): mixed
+    {
+        $item = $this->cache->getItem($key);
+        $meta = $this->cache->getItem($key . self::META_SUFFIX);
+        $metadata = $meta->isHit() ? $meta->get() : null;
+        if ($item->isHit() && !($metadata['is_placeholder'] ?? false)) {
+            return $item->get();
+        }
+
+        try {
+            return $localReader();
+        } catch (\Throwable $e) {
+            $this->logger->warning('Unfold local cache fallback failed', ['key' => $key, 'error' => $e->getMessage()]);
+            return $item->isHit() ? $item->get() : $default;
+        }
+    }
+
+    /** Explicit synchronous refresh for background and post-mutation work. */
+    public function refresh(string $key, callable $fetcher, int $freshTtl = 120, int $staleTtl = 3600): mixed
+    {
+        return $this->fetchAndCache($key, $fetcher, $freshTtl, $staleTtl);
+    }
+
+    /**
      * Get a cached value with stale-while-revalidate semantics
      *
      * @param string $key Cache key
@@ -220,5 +247,4 @@ class StaleWhileRevalidateCache
         }
     }
 }
-
 

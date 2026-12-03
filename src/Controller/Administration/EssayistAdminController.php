@@ -176,7 +176,7 @@ class EssayistAdminController extends AbstractController
             }
         }
 
-        $metadataMap = !empty($hexPubkeys) ? $redisCacheService->getMultipleMetadata($hexPubkeys) : [];
+        $metadataMap = !empty($hexPubkeys) ? $redisCacheService->getMultipleMetadata($hexPubkeys, refreshOnMiss: false) : [];
 
         // Count articles for each candidate in a single query
         $articleCounts = !empty($hexPubkeys) ? $articleRepository->countArticlesByPubkeys($hexPubkeys) : [];
@@ -221,7 +221,7 @@ class EssayistAdminController extends AbstractController
             }
         }
 
-        $metadataMap = !empty($hexPubkeys) ? $redisCacheService->getMultipleMetadata($hexPubkeys) : [];
+        $metadataMap = !empty($hexPubkeys) ? $redisCacheService->getMultipleMetadata($hexPubkeys, refreshOnMiss: false) : [];
 
         $result = [];
         foreach ($users as $user) {
@@ -238,4 +238,3 @@ class EssayistAdminController extends AbstractController
         return $result;
     }
 }
-

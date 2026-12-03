@@ -27,7 +27,7 @@ final class MultiKindRenderingTest extends TestCase
     public function testEveryKindPassesExactFormatKindAndTagsAndSharesListDetailUrls(): void
     {
         $converter = $this->createMock(MarkdownConverterInterface::class);
-        $converter->expects(self::exactly(4))->method('convertToHTML')
+        $converter->expects(self::exactly(8))->method('convertToHTML')
             ->willReturnCallback(static function (string $source, ?string $format, ?int $kind, ?array $tags): string {
                 self::assertSame(ContentKindPolicy::format($kind), $format);
                 self::assertSame([['k', '7']], $tags);
@@ -44,7 +44,7 @@ final class MultiKindRenderingTest extends TestCase
             self::assertSame($context['post']['url'], $list['posts'][0]['url']);
             self::assertSame($kind, $context['post']['kind']);
             self::assertSame(['7'], $context['post']['referenced_kinds']);
-            // Second rendering is cached with full kind/tags/event identity.
+            // Repeated rendering computes the same output without a cache write.
             self::assertSame($context['post']['html'], $builder->buildPostContext($this->site(), [], $post)['post']['html']);
         }
     }
@@ -212,7 +212,7 @@ final class MultiKindRenderingTest extends TestCase
         $converter->show = false;
         $second = $builder->buildPostContext($this->site(), [], $post)['post']['html'];
 
-        self::assertSame(1, $converter->conversions);
+        self::assertSame(2, $converter->conversions);
         self::assertCount(2, $converter->inputs);
         self::assertSame($converter->inputs[0], $converter->inputs[1]);
         self::assertStringContainsString('data-nostr-bech="nevent1test"', $converter->inputs[0]);

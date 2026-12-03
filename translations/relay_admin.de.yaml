@@ -1,0 +1,6 @@
+relay_admin:
+    observation_notice: 'Der aktuelle Container- und Portstatus wird nicht geprüft. Relay-Zustandsdaten sind historische Beobachtungen.'
+    last_success: 'Letzter Relay-Erfolg'
+    last_failure: 'Letzter Relay-Fehler'
+    local_events: 'Zuletzt lokal gespeicherte Artikel und Highlights'
+    no_local_events: 'Keine lokal gespeicherten Artikel oder Highlights.'

@@ -22,6 +22,11 @@ focused reading/editing routes remain available. Subscription notifications are
 labeled as local updates; visiting home never marks them seen or read.
 Recent public articles retain the persisted kind-0 author eligibility check;
 the recent source does not queue missing profile metadata to fill its list.
+Home follow-based selections now use the latest locally stored kind-3 list.
+If it is missing, those selections are empty until independent ingestion
+supplies it; a home read does not fetch the list from relays. The follows,
+discussed and personal article tabs and nested profile bylines use local
+metadata without scheduling profile refreshes.
 
 Both streams also read up to 200 recent locally stored kind `30040` events
 (globally on home, per author on profiles), including books, magazines, and
@@ -52,7 +57,7 @@ anyone or alter a kind-3 list. Missing or empty packs produce no break.
 Suppressed, muted, excluded and current-reader profiles are omitted. Pack order
 is preserved, up to 24 profiles are displayed per page, and larger packs rotate
 their starting point on subsequent pages. Metadata is resolved in a bounded
-batch through the existing cache with asynchronous refresh on misses.
+batch from local cache and database, without scheduling refreshes on misses.
 The source is the `follow_pack_source` row with purpose `essayist_writers`;
 its `39089:<author hex>:<d-tag>` coordinate must refer to a follow-pack event
 already stored locally. There is currently no source-configuration UI. Without

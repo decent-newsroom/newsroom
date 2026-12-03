@@ -4,12 +4,10 @@ declare(strict_types=1);
 
 namespace App\Bookshelf;
 
+use App\Repository\EventRepository;
+use App\Repository\HiddenCoordinateRepository;
 use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
-use App\Service\Nostr\RelayEndpoint;
-use App\Service\Nostr\RelayPoolInterface;
-use App\Service\Nostr\RelayQueryRequest;
-use App\Service\Nostr\RelayRegistry;
-use App\Service\Nostr\RelaySet;
+use App\Service\Reader\ContentAuthorAccessPolicy;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryApiException;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryApiClientInterface;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryEvent;
@@ -24,17 +22,15 @@ final readonly class BookshelfDirectoryBooks
     // The API's combined author/d filter can match one coordinate per pair.
     public const PAGE_SIZE = 10;
     private const KIND = 30040;
-    private const LOCAL_RELAY_TIMEOUT = 2;
 
     public function __construct(
         #[Autowire(service: 'bookshelf.publication_lookup.books_client')]
         private MercuryApiClientInterface $booksApi,
-        #[Autowire(service: 'bookshelf.publication_lookup.mercury_client')]
-        private MercuryApiClientInterface $mercury,
-        private RelayRegistry $relayRegistry,
-        private RelayPoolInterface $relayPool,
+        private EventRepository $events,
         private BookshelfRelayBookLoader $bookLoader,
         private LoggerInterface $logger,
+        private ContentAuthorAccessPolicy $authors,
+        private HiddenCoordinateRepository $hidden,
     ) {}
 
     /**
@@ -49,14 +45,9 @@ final readonly class BookshelfDirectoryBooks
 
         $resolved = [];
         $failed = false;
-        foreach (['Books API' => $this->booksApi, 'Mercury' => $this->mercury] as $source => $api) {
-            $remaining = array_diff_key($references, $resolved);
-            if ($remaining === []) {
-                break;
-            }
-
-            $exact = array_filter($remaining, static fn (array $reference): bool => $reference['eventId'] !== null);
-            $current = array_diff_key($remaining, $exact);
+        if ($references !== []) {
+            $exact = array_filter($references, static fn (array $reference): bool => $reference['eventId'] !== null);
+            $current = array_diff_key($references, $exact);
             $identifiersByAuthor = $this->identifiersByAuthor($current);
             $identifiers = array_values(array_unique(array_filter(
                 array_merge(...array_values($identifiersByAuthor)),
@@ -66,34 +57,48 @@ final readonly class BookshelfDirectoryBooks
             try {
                 if ($exact !== []) {
                     $ids = array_values(array_unique(array_column($exact, 'eventId')));
-                    $resolved += $this->match($exact, $api->getPublicationEventsByIds($ids));
+                    $resolved += $this->match($exact, $this->booksApi->getPublicationEventsByIds($ids));
                 }
                 if ($identifiers !== []) {
                     $authors = array_keys($identifiersByAuthor);
-                    $resolved += $this->match($current, $api->getPublicationsByAuthors(
+                    $resolved += $this->match($current, $this->booksApi->getPublicationsByAuthors(
                         $authors, count($authors) * count($identifiers), $identifiers,
                     ));
                 }
             } catch (MercuryApiException $exception) {
                 $failed = true;
                 $this->logger->warning('My Books publication lookup failed.', [
-                    'source' => $source, 'error' => $exception->getMessage(),
+                    'source' => 'Books API', 'error' => $exception->getMessage(),
                 ]);
             }
         }
 
         $remaining = array_diff_key($references, $resolved);
-        if ($remaining !== [] && ($localRelay = $this->relayRegistry->getLocalRelay()) !== null) {
-            $local = $this->queryLocalRelay($localRelay, $remaining);
+        if ($remaining !== []) {
+            $local = $this->queryDatabase($remaining);
             $resolved += $this->match($remaining, $local['events']);
             $failed = $failed || $local['failed'];
         }
 
         $books = [];
         $matched = 0;
+        $suppressed = array_fill_keys($this->authors->suppressedPubkeys(array_values(array_unique(array_map(
+            static fn (MercuryEvent $event): string => $event->pubkey,
+            $resolved,
+        )))), true);
+        $coordinates = [];
+        foreach ($resolved as $event) {
+            $coordinate = $this->coordinate($event);
+            if ($coordinate !== null) {
+                $coordinates[] = $coordinate;
+            }
+        }
+        $hidden = array_fill_keys($this->hidden->findHiddenCoordinates(array_values(array_unique($coordinates))), true);
         foreach ($references as $position => $reference) {
             $event = $resolved[$position] ?? null;
-            if ($event === null || EventWorkspaceScopePolicy::isScopedInventoryList($event->tags)) {
+            if ($event === null || EventWorkspaceScopePolicy::isScopedInventoryList($event->tags)
+                || isset($suppressed[$event->pubkey])
+                || isset($hidden[$this->coordinate($event) ?? ''])) {
                 continue;
             }
             $card = $this->bookLoader->cardFromEvent((object) $event->toArray(), $reference['relay']);
@@ -128,43 +133,38 @@ final readonly class BookshelfDirectoryBooks
      * @param array<int, BookReference> $references
      * @return array{events: list<MercuryEvent>, failed: bool}
      */
-    private function queryLocalRelay(string $url, array $references): array
+    private function queryDatabase(array $references): array
     {
-        $filters = [];
         $ids = array_values(array_unique(array_filter(array_column($references, 'eventId'), 'is_string')));
-        if ($ids !== []) {
-            $filters[] = ['kinds' => [self::KIND], 'ids' => $ids, 'limit' => count($ids)];
-        }
-        foreach ($this->identifiersByAuthor($references) as $author => $identifiers) {
-            $filters[] = ['kinds' => [self::KIND], 'authors' => [$author], '#d' => $identifiers, 'limit' => count($identifiers)];
+        $coordinates = [];
+        foreach ($references as $reference) {
+            if ($reference['eventId'] === null && $reference['coordinate'] !== null) {
+                $coordinates[] = $reference['coordinate'];
+            }
         }
 
         try {
-            $request = new RelayQueryRequest(new RelaySet([new RelayEndpoint($url)]), $filters);
-            $results = $this->relayPool->executeRequest($request->setTimeout(self::LOCAL_RELAY_TIMEOUT));
+            $targets = $this->events->findPublicationIndexTargets(array_values(array_unique($coordinates)), $ids);
         } catch (\Throwable $exception) {
-            $this->logger->warning('My Books local relay lookup failed.', ['exception' => $exception]);
+            $this->logger->warning('My Books database lookup failed.', ['exception' => $exception]);
 
             return ['events' => [], 'failed' => true];
         }
 
         $events = [];
-        $failed = $results === [];
-        foreach ($results as $result) {
-            if (!$result->eose || $result->error !== null) {
-                $failed = true;
-                $this->logger->warning('My Books local relay lookup did not finish.', ['error' => $result->error]);
-            }
-            foreach ($result->events as $event) {
-                try {
-                    $events[] = MercuryEvent::fromArray($event->toArray());
-                } catch (\InvalidArgumentException $exception) {
-                    $this->logger->warning('My Books received a malformed local event.', ['error' => $exception->getMessage()]);
-                }
+        foreach ([...array_values($targets['eventIds']), ...array_values($targets['coordinates'])] as $event) {
+            try {
+                $events[] = MercuryEvent::fromArray([
+                    'id' => $event->getId(), 'pubkey' => $event->getPubkey(), 'kind' => $event->getKind(),
+                    'created_at' => $event->getCreatedAt(), 'content' => $event->getContent(),
+                    'sig' => $event->getSig(), 'tags' => $event->getTags(),
+                ]);
+            } catch (\InvalidArgumentException $exception) {
+                $this->logger->warning('My Books received a malformed local event.', ['error' => $exception->getMessage()]);
             }
         }
 
-        return ['events' => $events, 'failed' => $failed];
+        return ['events' => $events, 'failed' => false];
     }
 
     /**
@@ -179,21 +179,16 @@ final readonly class BookshelfDirectoryBooks
             if ($event->kind !== self::KIND) {
                 continue;
             }
-            foreach ($event->tags as $tag) {
-                if (($tag[0] ?? null) !== 'd') {
-                    continue;
-                }
-                if (isset($tag[1]) && $tag[1] !== '') {
-                    $coordinate = self::KIND . ':' . $event->pubkey . ':' . $tag[1];
-                    $exact[$event->id] = $event;
-                    $coordinates[$event->id] = $coordinate;
-                    $current = $latest[$coordinate] ?? null;
-                    if ($current === null || $event->createdAt > $current->createdAt
-                        || ($event->createdAt === $current->createdAt && strcmp($event->id, $current->id) < 0)) {
-                        $latest[$coordinate] = $event;
-                    }
-                }
-                break;
+            $coordinate = $this->coordinate($event);
+            if ($coordinate === null) {
+                continue;
+            }
+            $exact[$event->id] = $event;
+            $coordinates[$event->id] = $coordinate;
+            $current = $latest[$coordinate] ?? null;
+            if ($current === null || $event->createdAt > $current->createdAt
+                || ($event->createdAt === $current->createdAt && strcmp($event->id, $current->id) < 0)) {
+                $latest[$coordinate] = $event;
             }
         }
 
@@ -211,5 +206,16 @@ final readonly class BookshelfDirectoryBooks
         }
 
         return $matched;
+    }
+
+    private function coordinate(MercuryEvent $event): ?string
+    {
+        foreach ($event->tags as $tag) {
+            if (($tag[0] ?? null) === 'd') {
+                return isset($tag[1]) && $tag[1] !== '' ? self::KIND . ':' . $event->pubkey . ':' . $tag[1] : null;
+            }
+        }
+
+        return null;
     }
 }

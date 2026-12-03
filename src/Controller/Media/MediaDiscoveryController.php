@@ -8,8 +8,8 @@ use App\Entity\Event;
 use App\Entity\User;
 use App\Enum\KindsEnum;
 use App\Repository\EventRepository;
+use App\Service\Cache\RedisCacheService;
 use App\Service\MutedPubkeysService;
-use App\Service\Nostr\NostrClient;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 
 use Psr\Log\LoggerInterface;
@@ -26,13 +26,13 @@ class MediaDiscoveryController extends AbstractController
     private const MAX_DISPLAY_EVENTS = 42;
 
     #[Route('/multimedia', name: 'media-discovery')]
-    public function discover(): Response
+    public function discover(RedisCacheService $metadata): Response
     {
         $isLoggedIn = $this->getUser() !== null;
 
-        return $this->render('pages/media-discovery.html.twig', [
+        return $metadata->withLocalMetadataOnly(fn (): Response => $this->render('pages/media-discovery.html.twig', [
             'isLoggedIn' => $isLoggedIn,
-        ]);
+        ]));
     }
 
     #[Route('/multimedia/tab/{tab}', name: 'media_discovery_tab', requirements: ['tab' => 'latest|follows|interests|collections'])]
@@ -42,13 +42,12 @@ class MediaDiscoveryController extends AbstractController
         ParameterBagInterface $params,
         EventRepository $eventRepository,
         MutedPubkeysService $mutedPubkeysService,
-        NostrClient $nostrClient,
         LoggerInterface $logger,
     ): Response {
         return match ($tab) {
             'latest' => $this->latestTab($cache, $params, $eventRepository, $mutedPubkeysService, $logger),
-            'follows' => $this->followsTab($eventRepository, $nostrClient, $mutedPubkeysService, $logger),
-            'interests' => $this->interestsTab($eventRepository, $nostrClient, $mutedPubkeysService, $logger),
+            'follows' => $this->followsTab($eventRepository, $mutedPubkeysService, $logger),
+            'interests' => $this->interestsTab($eventRepository, $mutedPubkeysService, $logger),
             'collections' => $this->collectionsTab($eventRepository, $mutedPubkeysService, $logger),
         };
     }
@@ -122,7 +121,6 @@ class MediaDiscoveryController extends AbstractController
 
     private function followsTab(
         EventRepository $eventRepository,
-        NostrClient $nostrClient,
         MutedPubkeysService $mutedPubkeysService,
         LoggerInterface $logger,
     ): Response {
@@ -142,69 +140,52 @@ class MediaDiscoveryController extends AbstractController
             return $this->render('media/tabs/_follows.html.twig', [
                 'mediaEvents' => [],
                 'isLoggedIn' => true,
-                'error' => 'Unable to process credentials.',
+                'errorKey' => 'media.local.credentials_unavailable',
             ]);
         }
 
-        // Try media follows (kind 10020) first, fall back to regular follows (kind 3)
-        $followedPubkeys = [];
-        $isMediaFollows = false;
         try {
-            $followedPubkeys = $nostrClient->getUserMediaFollows($pubkeyHex, $user->getRelays()['all'] ?? null);
+            $mediaFollows = $eventRepository->findLatestByPubkeyAndKind($pubkeyHex, KindsEnum::MEDIA_FOLLOWS->value);
+            $followedPubkeys = $this->extractTagValues($mediaFollows?->getTags() ?? [], 'p');
+            $isMediaFollows = !empty($followedPubkeys);
+            if (!$isMediaFollows) {
+                $follows = $eventRepository->findLatestByPubkeyAndKind($pubkeyHex, KindsEnum::FOLLOWS->value);
+                if ($follows === null) {
+                    return $this->render('media/tabs/_follows.html.twig', [
+                        'mediaEvents' => [],
+                        'isLoggedIn' => true,
+                        'errorKey' => 'media.follows.local_unavailable',
+                    ]);
+                }
+                $followedPubkeys = $this->extractTagValues($follows->getTags(), 'p');
+            }
+
+            $mediaEvents = [];
             if (!empty($followedPubkeys)) {
-                $isMediaFollows = true;
+                $excludedPubkeys = $mutedPubkeysService->getMutedPubkeys();
+                $filteredPubkeys = array_values(array_diff($followedPubkeys, $excludedPubkeys));
+                $events = $eventRepository->findNonNSFWMediaEventsByPubkeys($filteredPubkeys, [20, 21, 22, 34235, 34236], self::MAX_DISPLAY_EVENTS);
+                $mediaEvents = $this->normalizeMediaEvents($events);
             }
+
+            return $this->render('media/tabs/_follows.html.twig', [
+                'mediaEvents' => $mediaEvents,
+                'isLoggedIn' => true,
+                'followCount' => count($followedPubkeys),
+                'isMediaFollows' => $isMediaFollows,
+            ]);
         } catch (\Throwable $e) {
-            $logger->warning('Failed to fetch media follows, falling back to regular follows', ['error' => $e->getMessage()]);
+            $logger->error('Failed to load local media follows', ['error' => $e->getMessage()]);
+            return $this->render('media/tabs/_follows.html.twig', [
+                'mediaEvents' => [],
+                'isLoggedIn' => true,
+                'errorKey' => 'media.follows.local_load_failed',
+            ]);
         }
-
-        // Fallback to regular follows if no media follows list
-        if (empty($followedPubkeys)) {
-            try {
-                $followedPubkeys = $nostrClient->getUserFollows($pubkeyHex, $user->getRelays()['all'] ?? null);
-            } catch (\Throwable $e) {
-                $logger->error('Failed to fetch follows for media follows tab', ['error' => $e->getMessage()]);
-                return $this->render('media/tabs/_follows.html.twig', [
-                    'mediaEvents' => [],
-                    'isLoggedIn' => true,
-                    'error' => 'Unable to fetch your follow list.',
-                ]);
-            }
-        }
-
-        $mediaEvents = [];
-        if (!empty($followedPubkeys)) {
-            $excludedPubkeys = $mutedPubkeysService->getMutedPubkeys();
-            $filteredPubkeys = array_values(array_diff($followedPubkeys, $excludedPubkeys));
-
-            $events = $eventRepository->findNonNSFWMediaEventsByPubkeys($filteredPubkeys, [20, 21, 22, 34235, 34236], self::MAX_DISPLAY_EVENTS);
-
-            $nip19 = new NostrNip19Service();
-            foreach ($events as $event) {
-                $obj = new \stdClass();
-                $obj->id = $event->getId();
-                $obj->pubkey = $event->getPubkey();
-                $obj->created_at = $event->getCreatedAt();
-                $obj->kind = $event->getKind();
-                $obj->tags = $event->getTags();
-                $obj->content = $event->getContent();
-                $obj->sig = $event->getSig();
-                $obj->noteId = $nip19->encodeNote($event->getId());
-                $mediaEvents[] = $obj;
-            }
-        }
-
-        return $this->render('media/tabs/_follows.html.twig', [
-            'mediaEvents' => $mediaEvents,
-            'isLoggedIn' => true,
-            'followCount' => count($followedPubkeys),
-            'isMediaFollows' => $isMediaFollows,
-        ]);
     }
 
     private function interestsTab(
         EventRepository $eventRepository,
-        NostrClient $nostrClient,
         MutedPubkeysService $mutedPubkeysService,
         LoggerInterface $logger,
     ): Response {
@@ -217,45 +198,81 @@ class MediaDiscoveryController extends AbstractController
             ]);
         }
 
-        $interestTags = [];
         try {
             $pubkey = (static function (string $npub): string { $npub = strtolower(trim($npub)); if (str_starts_with($npub, 'nostr:')) { $npub = substr($npub, 6); } return PublicKey::fromBech32($npub)?->toHex() ?? throw new \InvalidArgumentException('Not a valid npub'); })((string) ($user->getUserIdentifier()));
-            $interestTags = $nostrClient->getUserInterests($pubkey);
+            $interests = $eventRepository->findLatestByPubkeyAndKind($pubkey, KindsEnum::INTERESTS->value);
+            if ($interests === null) {
+                return $this->render('media/tabs/_interests.html.twig', [
+                    'mediaEvents' => [],
+                    'isLoggedIn' => true,
+                    'errorKey' => 'media.interests.local_unavailable',
+                ]);
+            }
+            $interestTags = [];
+            foreach ($this->extractTagValues($interests->getTags(), 't') as $tag) {
+                $tag = trim(ltrim(strtolower(trim($tag)), '#'));
+                if ($tag !== '') {
+                    $interestTags[] = $tag;
+                }
+            }
+
+            $mediaEvents = [];
+            if (!empty($interestTags)) {
+                $excludedPubkeys = $mutedPubkeysService->getMutedPubkeys();
+                $events = $eventRepository->findMediaEventsByHashtags($interestTags, [20, 21, 22, 34235, 34236], $excludedPubkeys, 500);
+                $events = array_filter($events, fn (Event $event) => !$event->isNSFW());
+                $mediaEvents = $this->normalizeMediaEvents(array_slice($events, 0, self::MAX_DISPLAY_EVENTS));
+            }
+
+            return $this->render('media/tabs/_interests.html.twig', [
+                'mediaEvents' => $mediaEvents,
+                'isLoggedIn' => true,
+                'interestTags' => $interestTags,
+            ]);
         } catch (\Throwable $e) {
-            $logger->error('Failed to fetch interests for media interests tab', ['error' => $e->getMessage()]);
+            $logger->error('Failed to load local media interests', ['error' => $e->getMessage()]);
+            return $this->render('media/tabs/_interests.html.twig', [
+                'mediaEvents' => [],
+                'isLoggedIn' => true,
+                'errorKey' => 'media.interests.local_load_failed',
+            ]);
         }
+    }
 
-        $mediaEvents = [];
-        if (!empty($interestTags)) {
-            $excludedPubkeys = $mutedPubkeysService->getMutedPubkeys();
-            $events = $eventRepository->findMediaEventsByHashtags($interestTags, [20, 21, 22, 34235, 34236], $excludedPubkeys, 500);
-
-            // Filter NSFW
-            $events = array_filter($events, fn($e) => !$e->isNSFW());
-
-            // Limit and convert
-            $events = array_slice($events, 0, self::MAX_DISPLAY_EVENTS);
-            $nip19 = new NostrNip19Service();
-
-            foreach ($events as $event) {
-                $obj = new \stdClass();
-                $obj->id = $event->getId();
-                $obj->pubkey = $event->getPubkey();
-                $obj->created_at = $event->getCreatedAt();
-                $obj->kind = $event->getKind();
-                $obj->tags = $event->getTags();
-                $obj->content = $event->getContent();
-                $obj->sig = $event->getSig();
-                $obj->noteId = $nip19->encodeNote($event->getId());
-                $mediaEvents[] = $obj;
+    private function extractTagValues(array $tags, string $name): array
+    {
+        $values = [];
+        foreach ($tags as $tag) {
+            if ($tag instanceof \stdClass) {
+                $tag = (array) $tag;
+            }
+            if (is_array($tag) && ($tag[0] ?? '') === $name && isset($tag[1]) && is_string($tag[1])
+                && ($name !== 'p' || preg_match('/\A[0-9a-fA-F]{64}\z/', $tag[1]) === 1)) {
+                $values[] = $tag[1];
             }
         }
 
-        return $this->render('media/tabs/_interests.html.twig', [
-            'mediaEvents' => $mediaEvents,
-            'isLoggedIn' => true,
-            'interestTags' => $interestTags,
-        ]);
+        return $values;
+    }
+
+    private function normalizeMediaEvents(array $events): array
+    {
+        $nip19 = new NostrNip19Service();
+        $mediaEvents = [];
+        foreach ($events as $event) {
+            $obj = new \stdClass();
+            $obj->id = $event->getId();
+            $obj->pubkey = $event->getPubkey();
+            $obj->created_at = $event->getCreatedAt();
+            $obj->kind = $event->getKind();
+            $obj->tags = $event->getTags();
+            $obj->content = $event->getContent();
+            $obj->sig = $event->getSig();
+            $obj->noteId = $nip19->encodeNote($event->getId());
+            $mediaEvents[] = $obj;
+        }
+
+        return $mediaEvents;
     }
 
     private function collectionsTab(

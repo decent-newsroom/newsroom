@@ -32,7 +32,7 @@ final readonly class FeaturedWritersFeed
         $articles = $pubkeys === [] ? [] : $this->articles->findLatestByPubkeys($pubkeys, 50);
         $metadata = $this->cache->getMultipleMetadata(array_values(array_unique(
             array_map(static fn ($article) => $article->getPubkey(), $articles),
-        )));
+        )), refreshOnMiss: false);
         $authorsMetadata = [];
         foreach ($metadata as $pubkey => $profile) {
             $authorsMetadata[$pubkey] = $profile->toStdClass();

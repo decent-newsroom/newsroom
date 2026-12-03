@@ -4,6 +4,7 @@ namespace DecentNewsroom\UnfoldBundle\Config;
 
 use DecentNewsroom\UnfoldBundle\Cache\StaleWhileRevalidateCache;
 use DecentNewsroom\UnfoldBundle\Contract\EventReadGatewayInterface;
+use DecentNewsroom\UnfoldBundle\Contract\LocalEventReadGatewayInterface;
 use DecentNewsroom\UnfoldBundle\Contract\NostrEvent;
 use DecentNewsroom\UnfoldBundle\Contract\PublicationSettingsStoreInterface;
 use nostriphant\NIP19\Bech32;
@@ -20,10 +21,8 @@ use Psr\Log\LoggerInterface;
  *
  * Or directly from a magazine naddr (kind 30040) using loadFromMagazine()
  *
- * Uses stale-while-revalidate caching to prevent timeouts:
- * - Fresh cache (< 2 min): serve immediately
- * - Stale cache (< 1 hour): serve immediately, refresh in background
- * - Expired cache (> 1 hour): try refresh with fallback to stale
+ * Page reads use cached or locally persisted data without refreshing the cache.
+ * The explicit warmer refreshes entries outside the page-read path.
  */
 class SiteConfigLoader
 {
@@ -51,11 +50,9 @@ class SiteConfigLoader
         // Create a placeholder SiteConfig to use if fetch fails
         $placeholder = $this->createPlaceholderConfig($appDataNaddr, 'default');
 
-        return $this->swrCache->get(
+        return $this->swrCache->read(
             $cacheKey,
             fn() => $this->fetchSiteConfigFromAppData($appDataNaddr),
-            self::FRESH_TTL,
-            self::STALE_TTL,
             $placeholder // Return placeholder on failure
         );
     }
@@ -103,6 +100,17 @@ class SiteConfigLoader
      */
     public function loadFromCoordinate(string $coordinate, ?string $theme = null): SiteConfig
     {
+        return $this->coordinateConfig($coordinate, $theme, false);
+    }
+
+    /** Refresh a publication cache synchronously, for explicit warming only. */
+    public function warmFromCoordinate(string $coordinate): SiteConfig
+    {
+        return $this->coordinateConfig($coordinate, null, true);
+    }
+
+    private function coordinateConfig(string $coordinate, ?string $theme, bool $warm): SiteConfig
+    {
         $coordinate = $this->normalizeCoordinate($coordinate);
         $settings = null;
         try {
@@ -117,13 +125,10 @@ class SiteConfigLoader
         // Create a placeholder SiteConfig to use if fetch fails
         $placeholder = $this->createPlaceholderConfig($coordinate, $theme);
 
-        $config = $this->swrCache->get(
-            $cacheKey,
-            fn() => $this->fetchSiteConfigFromCoordinate($coordinate, 'default'),
-            self::FRESH_TTL,
-            self::STALE_TTL,
-            $placeholder // Return placeholder on failure
-        );
+        $fetch = fn() => $this->fetchSiteConfigFromCoordinate($coordinate, 'default', $warm);
+        $config = $warm
+            ? $this->swrCache->refresh($cacheKey, $fetch, self::FRESH_TTL, self::STALE_TTL)
+            : $this->swrCache->read($cacheKey, $fetch, $placeholder);
 
         // Apply local settings after the event cache, including warm and stale entries.
         if ($settings !== null) {
@@ -135,7 +140,7 @@ class SiteConfigLoader
     /**
      * Fetch SiteConfig from coordinate (internal fetcher for cache)
      */
-    private function fetchSiteConfigFromCoordinate(string $coordinate, string $theme): SiteConfig
+    private function fetchSiteConfigFromCoordinate(string $coordinate, string $theme, bool $warm = false): SiteConfig
     {
         $this->logger->info('Fetching SiteConfig from coordinate', [
             'coordinate' => $coordinate,
@@ -155,14 +160,14 @@ class SiteConfigLoader
                 ));
             }
 
-            // The host gateway performs the database-first lookup and relay fallback.
+            // Hosted rendering uses persisted events, including on a cache miss.
             $this->logger->info('Looking up magazine event through the host gateway', [
                 'kind' => $decoded['kind'],
                 'pubkey' => substr($decoded['pubkey'], 0, 8) . '...',
                 'identifier' => $decoded['identifier'],
             ]);
 
-            $magazineEvent = $this->loadEvent($decoded);
+            $magazineEvent = $this->loadEvent($decoded, $warm);
         } catch (\Throwable $e) {
             $this->logger->error('Failed to parse coordinate or check database', [
                 'coordinate' => $coordinate,
@@ -174,7 +179,7 @@ class SiteConfigLoader
 
         if ($magazineEvent === null) {
             throw new \RuntimeException(sprintf(
-                'Could not fetch magazine event for coordinate: %s (tried database and network)',
+                'Could not resolve magazine event for coordinate: %s',
                 $coordinate
             ));
         }
@@ -250,11 +255,9 @@ class SiteConfigLoader
         // Create a placeholder SiteConfig to use if fetch fails
         $placeholder = $this->createPlaceholderConfig($magazineNaddr, $theme);
 
-        return $this->swrCache->get(
+        return $this->swrCache->read(
             $cacheKey,
             fn() => $this->fetchSiteConfigFromMagazine($magazineNaddr, $theme),
-            self::FRESH_TTL,
-            self::STALE_TTL,
             $placeholder // Return placeholder on failure
         );
     }
@@ -292,7 +295,7 @@ class SiteConfigLoader
             ));
         }
 
-        // The host gateway performs the database-first lookup and relay fallback.
+        // Hosted rendering uses persisted events, including on a cache miss.
         $magazineEvent = $this->loadEvent($decoded);
 
         if ($magazineEvent === null) {
@@ -318,12 +321,9 @@ class SiteConfigLoader
     /**
      * Try to load event from database first (fast path)
      */
-    private function loadEvent(array $decoded): ?NostrEvent
+    private function loadEvent(array $decoded, bool $warm = false): ?NostrEvent
     {
-        $event = $this->eventGateway->findByCoordinate(
-            $this->toCoordinate($decoded),
-            $decoded['relays'],
-        );
+        $event = $this->readEvent($decoded, $warm);
         if ($event === null || $event->kind !== (int) $decoded['kind']
             || strtolower($event->pubkey) !== strtolower($decoded['pubkey'])) {
             return null;
@@ -354,16 +354,25 @@ class SiteConfigLoader
             ));
         }
 
-        $event = $this->eventGateway->findByCoordinate(
-            $this->toCoordinate($decoded),
-            $decoded['relays'],
-        );
+        $event = $this->readEvent($decoded);
 
         if ($event === null) {
             throw new \RuntimeException(sprintf('Could not fetch AppData event for naddr: %s', $naddr));
         }
 
         return AppData::fromEvent($event, $naddr);
+    }
+
+    private function readEvent(array $decoded, bool $warm = false): ?NostrEvent
+    {
+        if ($this->eventGateway instanceof LocalEventReadGatewayInterface) {
+            return $this->eventGateway->findLocalByCoordinate($this->toCoordinate($decoded));
+        }
+        if ($warm) {
+            return $this->eventGateway->findByCoordinate($this->toCoordinate($decoded), $decoded['relays']);
+        }
+        $this->logger->warning('Unfold host has no local event read gateway');
+        return null;
     }
 
     /**

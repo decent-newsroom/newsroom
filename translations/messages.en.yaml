@@ -18,7 +18,7 @@ content_stream:
     refresh: 'Refresh stream'
     new_content: 'New content is available. Refresh the stream when you are ready.'
     error: 'The stream could not be loaded. Use Refresh stream to try again.'
-    editorial_pending: 'Publication and collection details are refreshing in the background. Other available work is shown below.'
+    editorial_pending: 'Publication and collection details are not available locally yet or may be out of date. Other available work is shown below.'
     empty_title: 'No content here yet'
     empty_description: 'Nothing is available in this stream yet. Check back after content has synced.'
     context_title: 'Keep the context close'
@@ -245,7 +245,6 @@ nav:
     openNavigation: 'Open navigation'
     theme: 'Theme'
     cycleTheme: 'Switch theme'
-    relayFeeds: 'Relay feeds'
     publications: 'Publications'
     personal: 'Personal'
     readingNook: 'Reading Nook'
@@ -369,7 +368,7 @@ essayist:
             heading: 'Request access'
             anonBody: 'Sign in with your Nostr account to request early-bird membership.'
             anonCta: 'Sign in'
-            loggedInBody: 'Click below to request membership. Relay feed goes live %launch_date%.'
+            loggedInBody: 'Click below to request membership.'
             requestCta: 'Request membership'
             memberBody: 'Your membership is active. You can write to the relay and access your personalized home page.'
             memberCta: 'Go to your home page'
@@ -413,6 +412,7 @@ essayist:
             a6: 'You can. But this is a value-for-value experiment. Treat it accordingly.'
     feed:
         title: 'Essayist Feed'
+        unavailable: 'Essayist article feeds are unavailable while verified local Essayist data is being prepared. No relay is queried when you view this page.'
         heading: 'Essayist'
         subheading: 'Latest articles from members.'
         empty: 'No articles yet. Be the first to publish on the Essayist relay.'
@@ -796,7 +796,11 @@ follows:
     signInDescription: 'You need to be logged in to view articles from your follow list.'
     error: 'Error'
     noFollows: "You're not following anyone yet"
-    noFollowsHint: 'Start following people on Nostr to see their articles here. Your follow list will be synced automatically.'
+    noFollowsHint: 'Start following people on Nostr to see their articles here.'
+    list_missing: 'Your follow list is not available locally yet.'
+    list_error: 'Your follow list could not be loaded. Please try again later.'
+    credentials_error: 'Your account credentials could not be processed.'
+    sync_settings: 'Sync from relays in Settings'
     noArticles: 'No articles found'
     noArticlesHint: "The people you follow haven't published any articles yet, or they haven't been synced to this newsroom."
 
@@ -1601,6 +1605,8 @@ journey:
 
 # ── Follow Pack (profile sidebar recommendation list) ──────────────
 follow_pack:
+    selected_missing: 'Your selected follow pack is not among the locally displayed packs. Sync if needed before editing it.'
+    local_empty: 'No follow packs are available locally.'
     info_bubble: 'Set up a list of writers you recommend.'
     setup_button: 'Set Up Follow Pack'
     edit_button: 'Edit Follow Pack'
@@ -1714,32 +1720,22 @@ editor_publish:
     unavailable: 'The selected relay is unavailable.'
     unverified: 'Saved locally. Relay acceptance could not be confirmed.'
 
+translation_helper:
+    description: 'Import a locally available Nostr long-form article, translate it side by side, and publish a linked event. Import does not search relays.'
+    looking_locally: 'Looking for the article locally…'
+    local_unavailable: 'Article is not available locally.'
+    unsupported_kind: 'Only long-form article coordinates are supported.'
+
+essayist.feed.unavailable: 'Essayist article feeds are unavailable until verified local Essayist data is available. This page does not query relays.'
+media.local.credentials_unavailable: 'Unable to process credentials.'
+media.follows.local_unavailable: 'Your follow list is not available locally yet.'
+media.follows.local_load_failed: 'Unable to load your follow list or media locally.'
+media.interests.local_unavailable: 'Your interests list is not available locally yet.'
+media.interests.local_load_failed: 'Unable to load your interests or media locally.'
+magazine.wiki.local_missing: 'Wiki entry not available locally.'
+
 local_content:
     not_available: 'Not available locally'
-
-relay_feed:
-    title: 'Relay Feed'
-    start_live: 'Start live feed'
-    resume_live: 'Resume live feed'
-    login_to_start: 'Sign in to start or resume this feed.'
-    observing: 'Observing existing stream'
-    inactive: 'Feed inactive'
-    status_unavailable: 'Feed status unavailable'
-    empty_local: 'No articles are available locally.'
-    subtitle: 'Browse the live article stream from a Nostr relay.'
-    untitled: 'Untitled'
-    relay_url_label: 'Relay'
-    start_button: 'Open Feed'
-    error_not_allowed: 'That relay is not available for feed subscriptions.'
-    back: 'Back to relay list'
-    articles_cached: 'articles'
-    waiting: 'Waiting for articles…'
-    suggest:
-        title: 'Suggest a Relay'
-        intro: 'Know a relay with great long-form content?'
-        message_label: 'Your message'
-        message_placeholder: "I'd like to suggest adding this relay: wss://relay.example.com"
-        submit: 'Send suggestion'
 
 media_gallery:
     picture: 'Picture'
@@ -2252,3 +2248,5 @@ article_recovery:
     save: 'Save recovery copy now'
     export: 'Export recovery file'
     import: 'Import recovery file'
+editor.relays.not_available: "No locally stored write relays are available."
+media_manager.posts_unavailable: 'Published posts are currently unavailable. Your uploaded assets remain accessible.'

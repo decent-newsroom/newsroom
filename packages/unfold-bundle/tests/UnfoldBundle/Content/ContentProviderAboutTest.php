@@ -9,11 +9,14 @@ use DecentNewsroom\UnfoldBundle\Config\SiteConfig;
 use DecentNewsroom\UnfoldBundle\Content\CategoryData;
 use DecentNewsroom\UnfoldBundle\Content\ContentProvider;
 use DecentNewsroom\UnfoldBundle\Contract\EventReadGatewayInterface;
+use DecentNewsroom\UnfoldBundle\Contract\LocalEventReadGatewayInterface;
 use DecentNewsroom\UnfoldBundle\Contract\NostrEvent;
 use DecentNewsroom\UnfoldBundle\Contract\PublicationTreeLookupInterface;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+
+interface AboutLocalGateway extends EventReadGatewayInterface, LocalEventReadGatewayInterface {}
 
 final class ContentProviderAboutTest extends TestCase
 {
@@ -22,8 +25,8 @@ final class ContentProviderAboutTest extends TestCase
         $author = str_repeat('a', 64);
         $coordinate = '30023:' . $author . ':about';
         $event = $this->article($author, 'about');
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
-        $gateway->expects(self::once())->method('findByCoordinate')->with($coordinate, [])->willReturn($event);
+        $gateway = $this->createMock(AboutLocalGateway::class);
+        $gateway->expects(self::once())->method('findLocalByCoordinate')->with($coordinate)->willReturn($event);
         $provider = $this->provider($gateway);
 
         self::assertNull($provider->getAboutArticle($this->site([])));
@@ -35,10 +38,10 @@ final class ContentProviderAboutTest extends TestCase
     {
         $author = str_repeat('b', 64);
         $selected = '30023:' . $author . ':chosen';
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
+        $gateway = $this->createMock(AboutLocalGateway::class);
         $gateway->expects(self::once())
-            ->method('findByCoordinate')
-            ->with($selected, ['wss://relay.example'])
+            ->method('findLocalByCoordinate')
+            ->with($selected)
             ->willReturn($this->article($author, 'chosen'));
 
         $site = new SiteConfig(
@@ -56,14 +59,14 @@ final class ContentProviderAboutTest extends TestCase
         self::assertSame('chosen', $this->provider($gateway)->getAboutArticle($site)?->slug);
     }
 
-    public function testSelectedArticleUsesRelayHintsAndUnavailableSelectionDoesNotFallBackToRoot(): void
+    public function testUnavailableSelectionDoesNotFallBackToRootOrUseRelayHints(): void
     {
         $author = str_repeat('b', 64);
         $selected = '30023:' . $author . ':chosen';
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
+        $gateway = $this->createMock(AboutLocalGateway::class);
         $gateway->expects(self::once())
-            ->method('findByCoordinate')
-            ->with($selected, ['wss://relay.example'])
+            ->method('findLocalByCoordinate')
+            ->with($selected)
             ->willReturn(null);
 
         $site = new SiteConfig(
@@ -85,8 +88,8 @@ final class ContentProviderAboutTest extends TestCase
     {
         $author = str_repeat('c', 64);
         $coordinate = '30023:' . $author . ':chosen';
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
-        $gateway->method('findByCoordinate')->willReturn($this->article($author, 'different'));
+        $gateway = $this->createMock(AboutLocalGateway::class);
+        $gateway->method('findLocalByCoordinate')->willReturn($this->article($author, 'different'));
 
         $site = new SiteConfig('30040:' . $author . ':root', 'Magazine', '', null, [], $author, aboutArticleCoordinate: $coordinate);
         self::assertNull($this->provider($gateway)->getAboutArticle($site));
@@ -102,9 +105,9 @@ final class ContentProviderAboutTest extends TestCase
             '30023:' . $second . ':two',
             '30023:' . $third . ':three',
         ];
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
+        $gateway = $this->createMock(AboutLocalGateway::class);
         $gateway->expects(self::never())->method('findByCoordinates');
-        $gateway->method('findByCoordinate')->willReturnCallback(
+        $gateway->method('findLocalByCoordinate')->willReturnCallback(
             static function (string $coordinate) use ($coords): NostrEvent {
                 $slug = explode(':', $coordinate, 3)[2];
                 $references = $slug === 'one' ? [$coords[0], $coords[1]] : [$coords[0], $coords[2]];

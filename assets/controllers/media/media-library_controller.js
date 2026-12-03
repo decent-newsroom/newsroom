@@ -22,6 +22,7 @@ export default class extends Controller {
         filter: { type: String, default: 'all' },
         provider: { type: String, default: '' },
         page: { type: Number, default: 0 },
+        postsUnavailable: String,
     };
 
     connect() {
@@ -98,20 +99,22 @@ export default class extends Controller {
         this._loadController = new AbortController();
         const signal = this._loadController.signal;
 
+        if (this.scopeValue === 'posts') {
+            this.gridTarget.replaceChildren();
+            this.loadMoreTarget.hidden = true;
+            this.statusTarget.textContent = this.postsUnavailableValue;
+            return;
+        }
+
         this.statusTarget.textContent = 'Loading...';
 
         try {
-            let items;
-            if (this.scopeValue === 'assets') {
-                items = await this.loadAssets(signal);
-            } else {
-                items = await this.loadPosts(signal);
-            }
+            const items = await this.loadAssets(signal);
 
             if (signal.aborted) return;   // superseded by a newer call
             this.renderItems(items);
         } catch (error) {
-            if (error.name === 'AbortError') return;   // expected — newer call replaced us
+            if (signal.aborted || error.name === 'AbortError') return;   // expected — newer call replaced us
             console.error('Failed to load content:', error);
             this.statusTarget.textContent = 'Failed to load media. Please try again.';
         }
@@ -141,6 +144,7 @@ export default class extends Controller {
         try {
             const response = await fetch(`/api/media/assets?${params}`, { signal });
             const data = await response.json();
+            if (signal.aborted) return [];
             const remoteAssets = data.assets || [];
 
             if (remoteAssets.length) {
@@ -148,7 +152,7 @@ export default class extends Controller {
                 return remoteAssets;
             }
         } catch (e) {
-            if (e.name === 'AbortError') throw e;   // let caller handle abort
+            if (signal.aborted || e.name === 'AbortError') throw e;   // let caller handle abort
             console.warn('Remote asset listing failed, falling back to local DB', e);
         }
 
@@ -170,12 +174,14 @@ export default class extends Controller {
 
         const fetchOpts = signal ? { signal } : {};
         const response = await fetch(`/api/user-uploads?${params}`, fetchOpts);
+        if (signal?.aborted) return [];
         if (!response.ok) {
             this.statusTarget.textContent = 'Sign in to see your uploads.';
             return [];
         }
 
         const json = await response.json();
+        if (signal?.aborted) return [];
         const uploads = json.uploads || [];
         const total = json.total || 0;
 
@@ -201,28 +207,6 @@ export default class extends Controller {
                 alt: u.original_filename || null,
             };
         });
-    }
-
-    async loadPosts(signal) {
-        const kindsMap = {
-            'all': '20,21,22',
-            'pictures': '20',
-            'videos': '21',
-            'short-videos': '22',
-        };
-
-        const params = new URLSearchParams({
-            pubkey: this.pubkeyValue,
-            kinds: kindsMap[this.filterValue] || '20,21,22',
-            limit: '50',
-            filter: this.filterValue,
-        });
-
-        const response = await fetch(`/api/media/posts?${params}`, { signal });
-        const data = await response.json();
-
-        this.statusTarget.textContent = `Showing ${data.count || 0} published posts`;
-        return data.posts || [];
     }
 
     // --- Rendering ---
@@ -416,4 +400,3 @@ export default class extends Controller {
         return div.innerHTML;
     }
 }
-

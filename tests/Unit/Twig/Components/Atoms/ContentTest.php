@@ -14,6 +14,8 @@ final class ContentTest extends TestCase
     public function testGalleryModeIsPassedToConverter(): void
     {
         $converter = $this->createMock(Converter::class);
+        $converter->expects(self::once())->method('withLocalRendering')
+            ->willReturnCallback(static fn (callable $render): mixed => $render());
         $converter->expects(self::once())->method('convertToHTML')
             ->with('Caption', null, null, null, false)->willReturn('<p>Caption</p>');
         $content = new Content($converter, $this->createMock(LoggerInterface::class));
@@ -24,6 +26,8 @@ final class ContentTest extends TestCase
     public function testConversionFailureIsLoggedAndPreservesEscapedText(): void
     {
         $converter = $this->createMock(Converter::class);
+        $converter->expects(self::once())->method('withLocalRendering')
+            ->willReturnCallback(static fn (callable $render): mixed => $render());
         $exception = new \RuntimeException('Conversion failed');
         $converter->method('convertToHTML')->willThrowException($exception);
         $logger = $this->createMock(LoggerInterface::class);

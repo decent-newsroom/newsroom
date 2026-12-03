@@ -29,13 +29,13 @@ A Twig component that fetches and displays an article by its coordinate.
 - `authorsMetadata` (array, optional): Array of author metadata indexed by pubkey
 - `mag` (string, optional): Magazine slug for generating proper links
 - `cat` (string, optional): Category slug for generating proper links
-- `autoFetch` (bool, default false): Best-effort synchronous relay fetch for missing long-form coordinates; use only on views with a handful of references
+- `autoFetch` (bool, default false): Legacy compatibility prop; it no longer triggers a relay lookup.
 
 ## Behavior
 
 - If the coordinate is valid and the article is found in the database, it renders the article card
-- Missing articles with parsed identifiers render `CardPlaceholder` with a fetch action; malformed coordinates without usable identifiers show an error message
-- Automatically fetches the most recent version of the article if multiple versions exist
+- Missing articles with parsed identifiers render `CardPlaceholder` without starting relay work; malformed coordinates without usable identifiers show an error message
+- Selects the most recent locally stored article if multiple versions exist
 
 ## Coordinate Format
 

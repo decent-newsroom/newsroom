@@ -44,7 +44,7 @@ final class FeaturedWriters
         }
 
         // Batch fetch metadata for all featured writers
-        $metadataMap = $this->redisCacheService->getMultipleMetadata($hexPubkeys);
+        $metadataMap = $this->redisCacheService->getMultipleMetadata($hexPubkeys, refreshOnMiss: false);
 
         // Build writers array with npub and metadata
         foreach ($featuredUsers as $user) {
@@ -61,4 +61,3 @@ final class FeaturedWriters
         }
     }
 }
-

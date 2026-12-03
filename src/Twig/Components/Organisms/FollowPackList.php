@@ -151,7 +151,7 @@ final class FollowPackList
             $qualifiedPacks
         ));
         $metadataMap = !empty($authorPubkeys)
-            ? $this->redisCacheService->getMultipleMetadata($authorPubkeys)
+            ? $this->redisCacheService->getMultipleMetadata($authorPubkeys, refreshOnMiss: false)
             : [];
 
         $keyHelper = new NostrKeyService();

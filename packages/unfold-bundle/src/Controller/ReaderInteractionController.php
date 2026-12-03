@@ -46,18 +46,11 @@ final readonly class ReaderInteractionController
             }
             $page = $this->reader->thread($target, $cursor);
             $state = $this->reader->state($target);
-            $refreshStatus = 'queued';
-            try {
-                $this->reader->refresh($target);
-            } catch (\RuntimeException $e) {
-                $refreshStatus = 'unavailable';
-                $this->logger->warning('Discussion refresh could not be queued', ['coordinate' => $target->post->coordinate, 'exception' => $e]);
-            }
             return [
                 'comments' => $this->view->comments($page->comments),
                 'comments_count' => $page->count, 'next_cursor' => $page->nextCursor,
                 'likes' => $state->likes, 'reposts' => $state->reposts,
-                'refresh_status' => $refreshStatus,
+                'refresh_status' => 'local',
             ];
         });
     }

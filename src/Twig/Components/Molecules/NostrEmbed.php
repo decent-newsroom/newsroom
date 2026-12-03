@@ -157,7 +157,7 @@ final class NostrEmbed
             ];
             $this->highlightCardAuthor = $this->metadata->getMetadata(
                 $event->getPubkey(),
-                !$this->highlightSources->isAnonymous(),
+                false,
             );
             return;
         }

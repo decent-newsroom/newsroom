@@ -1,0 +1,6 @@
+relay_admin:
+    observation_notice: 'Trenutno stanje vsebnika in vrat se ne preverja. Podatki o releju so pretekla opažanja.'
+    last_success: 'Zadnji uspeh releja'
+    last_failure: 'Zadnja napaka releja'
+    local_events: 'Nedavno lokalno shranjeni članki in poudarki'
+    no_local_events: 'Ni lokalno shranjenih člankov ali poudarkov.'

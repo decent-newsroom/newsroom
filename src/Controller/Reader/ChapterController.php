@@ -56,7 +56,7 @@ class ChapterController extends AbstractController
 
         $chapter = $eventRepository->findByNaddr(KindsEnum::PUBLICATION_CONTENT->value, $pubkey, $identifier);
         if (!$chapter instanceof Event) {
-            $chapter = $booksChapterLookup->find($pubkey, $identifier);
+            $chapter = $booksChapterLookup->find($pubkey, $identifier, false);
         }
         if (!$chapter instanceof Event) {
             return $this->render('chapter/loading.html.twig', [
@@ -81,7 +81,9 @@ class ChapterController extends AbstractController
         }
 
         try {
-            $content = $converter->convertAsciiDocToHTML($chapter->getContent());
+            $content = $converter->withLocalRendering(
+                fn (): string => $converter->convertAsciiDocToHTML($chapter->getContent()),
+            );
         } catch (\Throwable $e) {
             $logger->error('Failed to convert standalone chapter content', [
                 'chapter_id' => $chapter->getId(),

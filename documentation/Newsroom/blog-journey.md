@@ -12,7 +12,7 @@ The magazine wizard is a 6-step flow: **Magazine → Categories → Articles →
 |-------|------|-------------|
 | `/start-blog` | `start_blog` | Redirect to blog journey landing |
 | `/blog/start` | `blog_journey_landing` | Marketing landing page |
-| `/blog/setup` | `blog_journey_setup` | Dispatch sync (if authenticated), redirect to magazine wizard |
+| `/blog/setup` | `blog_journey_setup` | Mark the journey in the session and redirect to the magazine wizard |
 | `/magazine/wizard/setup` | `mag_wizard_setup` | Step 1: Magazine metadata |
 | `/magazine/wizard/categories` | `mag_wizard_categories` | Step 2: Categories |
 | `/magazine/wizard/articles` | `mag_wizard_articles` | Step 3: Articles |
@@ -27,7 +27,7 @@ The magazine wizard is a 6-step flow: **Magazine → Categories → Articles →
 
 **`BlogJourneyController`** — landing page + entry point only:
 - `landing()` — marketing page
-- `setup()` — dispatches `FetchAuthorArticlesMessage` for authenticated users, redirects to `mag_wizard_setup`
+- `setup()` — records the journey in the session and redirects to `mag_wizard_setup`; it does not start an article sync
 
 **`MagazineWizardController`** — the full 6-step wizard:
 - Steps 1–4: Magazine setup, categories, articles, review & sign (unchanged)
@@ -67,7 +67,7 @@ After a successful Sign & Publish on the review step, the `nostr_index_sign_cont
 /blog/start (landing page)
     ↓ "Get Started"
 /blog/setup
-    └── dispatch sync (if logged in), redirect ↓
+    └── mark journey in session, redirect ↓
 /magazine/wizard/setup (step 1)  ← sidebar shows login CTA for anonymous visitors
     ↓
 /magazine/wizard/categories (step 2)

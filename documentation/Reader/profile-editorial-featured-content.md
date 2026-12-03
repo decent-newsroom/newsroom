@@ -20,7 +20,8 @@ identities. It batch-resolves current local events and applies suppression,
 deletion, hidden-coordinate, reader-mute, scope and sensitive-content checks
 before exposing signed titles. Missing local targets are omitted; rendering does
 not fetch from relays or synchronously rebuild relationship inventories. Cold or
-stale overview caches retain the stream's background revalidation behavior.
+stale overview caches are rendered as they are; page loads do not queue a
+revalidation (see [author profiles](../Newsroom/author-profile.md)).
 Stream refreshes and pagination update the aside through a Turbo Stream.
 
 ## Overview

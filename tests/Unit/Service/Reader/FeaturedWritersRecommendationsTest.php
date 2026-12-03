@@ -37,7 +37,7 @@ final class FeaturedWritersRecommendationsTest extends TestCase
         $access->expects(self::once())->method('suppressedPubkeys')->with([$curator, $this->key(1), $this->key(4)])
             ->willReturn([$this->key(4)]);
         $cache = $this->createMock(RedisCacheService::class);
-        $cache->expects(self::once())->method('getMultipleMetadata')->with([$this->key(1)])
+        $cache->expects(self::once())->method('getMultipleMetadata')->with([$this->key(1)], false)
             ->willReturn([$this->key(1) => new UserMetadata(displayName: 'Writer')]);
         $keys = new NostrKeyService();
         $service = new FeaturedWritersRecommendations($sources, $packs, $cache, $access, $keys, new NullLogger());
@@ -89,7 +89,7 @@ final class FeaturedWritersRecommendationsTest extends TestCase
         $access = $this->createMock(ContentAuthorAccessPolicy::class);
         $access->expects(self::once())->method('suppressedPubkeys')->with([$curator, $member])->willReturn([]);
         $cache = $this->createMock(RedisCacheService::class);
-        $cache->expects(self::once())->method('getMultipleMetadata')->with([$member])->willReturn([]);
+        $cache->expects(self::once())->method('getMultipleMetadata')->with([$member], false)->willReturn([]);
         $keys = new NostrKeyService();
         $service = new FeaturedWritersRecommendations($sources, $packs, $cache, $access, $keys, new NullLogger());
 
@@ -110,7 +110,7 @@ final class FeaturedWritersRecommendationsTest extends TestCase
         $access = $this->createMock(ContentAuthorAccessPolicy::class);
         $access->method('suppressedPubkeys')->willReturn([]);
         $cache = $this->createMock(RedisCacheService::class);
-        $cache->expects(self::once())->method('getMultipleMetadata')->with(array_slice($pubkeys, 24, 24))->willReturn([]);
+        $cache->expects(self::once())->method('getMultipleMetadata')->with(array_slice($pubkeys, 24, 24), false)->willReturn([]);
         $keys = new NostrKeyService();
         $service = new FeaturedWritersRecommendations($sources, $packs, $cache, $access, $keys, new NullLogger());
         $result = $service->load(2, [], $curator, null);

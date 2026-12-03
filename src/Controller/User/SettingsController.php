@@ -17,7 +17,6 @@ use App\Service\Nostr\NostrEventVerifier;
 use App\Service\Nostr\PaymentTargetService;
 use App\Service\Nostr\RelayPublishResult;
 use App\Service\Nostr\RelayRegistry;
-use App\Service\Nostr\UserProfileService;
 use App\Service\Nostr\UserRelayListService;
 use App\Service\PublicationSubdomainService;
 use App\Service\VanityNameService;
@@ -52,7 +51,6 @@ class SettingsController extends AbstractController
         private readonly CacheItemPoolInterface $npubCache,
         private readonly VanityNameService $vanityNameService,
         private readonly PublicationSubdomainService $publicationSubdomainService,
-        private readonly UserProfileService $userProfileService,
         private readonly RedisCacheService $redisCacheService,
         private readonly RelayRegistry $relayRegistry,
         private readonly LoggerInterface $logger,
@@ -71,12 +69,6 @@ class SettingsController extends AbstractController
 
         // Load all user context events from DB (for the Events tab)
         $events = $this->loadUserEvents($pubkeyHex);
-
-        // If any critical user context events are missing from the event table,
-        // backfill them by fetching from the local relay (+ fallback to external
-        // relays). This handles the case where the async pipeline hasn't
-        // persisted the events yet (workers not running, first visit, etc.).
-        $events = $this->backfillMissingUserEvents($pubkeyHex, $events);
 
         // Profile comes from the User entity (populated by UserMetadataSyncService on login)
         $profile = $this->buildProfileFromUser($user);
@@ -519,69 +511,6 @@ class SettingsController extends AbstractController
     }
 
     /**
-     * Backfill missing user context events by fetching from relays.
-     *
-     * When the async pipeline hasn't persisted events yet (workers not running,
-     * first visit, new user), this fetches ALL user context kinds from the local
-     * strfry relay (+ fallback to user's NIP-65 relays) in a single REQ via
-     * UserProfileService::fetchUserContext(). That method persists each event it
-     * finds, so subsequent page loads will hit the DB directly.
-     *
-     * Only triggers the relay round-trip when at least one critical event is
-     * missing from the DB (kind 0, 3, or 10002).
-     *
-     * @param array<int|string, EventEntity|EventEntity[]|null> $events Current DB events
-     * @return array<int|string, EventEntity|EventEntity[]|null> Updated events array
-     */
-    private function backfillMissingUserEvents(string $pubkeyHex, array $events): array
-    {
-        // Check if any critical replaceable events are missing
-        $criticalKinds = [
-            KindsEnum::METADATA->value,   // 0
-            KindsEnum::FOLLOWS->value,    // 3
-            KindsEnum::RELAY_LIST->value, // 10002
-        ];
-
-        $hasMissing = false;
-        foreach ($criticalKinds as $kind) {
-            if (($events[$kind] ?? null) === null) {
-                $hasMissing = true;
-                break;
-            }
-        }
-
-        if (!$hasMissing) {
-            return $events;
-        }
-
-        try {
-            // Fetch all user context kinds in one relay round-trip and persist
-            $this->userProfileService->fetchUserContext($pubkeyHex);
-
-            // Reload only the kinds that were missing
-            foreach (KindBundles::USER_CONTEXT as $kind) {
-                if (($events[$kind] ?? null) === null) {
-                    $found = $this->eventRepository->findLatestByPubkeyAndKind($pubkeyHex, $kind);
-                    if ($found !== null) {
-                        $events[$kind] = $found;
-                    }
-                }
-            }
-
-            $this->logger->info('Settings: backfilled user context events from relay', [
-                'pubkey' => substr($pubkeyHex, 0, 16) . '...',
-            ]);
-        } catch (\Throwable $e) {
-            $this->logger->debug('Settings: could not backfill user context events from relay', [
-                'pubkey' => substr($pubkeyHex, 0, 16) . '...',
-                'error' => $e->getMessage(),
-            ]);
-        }
-
-        return $events;
-    }
-
-    /**
      * Get the raw kind 0 event as a complete array.
      *
      * Primary source: event table (persistent).
@@ -771,7 +700,7 @@ class SettingsController extends AbstractController
                 break;
             }
             try {
-                $metadata = $this->redisCacheService->getMetadata($hexPubkey);
+                $metadata = $this->redisCacheService->getMetadata($hexPubkey, refreshOnMiss: false);
                 $std = $metadata->toStdClass();
                 // Only include profiles that have at least a name or display_name
                 if (empty($std->name) && empty($std->display_name)) {
@@ -791,16 +720,6 @@ class SettingsController extends AbstractController
 
         // Load existing follow packs from DB
         $followPacks = $this->loadFollowPacksFromDb($pubkey);
-
-        // If none found locally, try fetching from relays (packs created on other clients)
-        if (empty($followPacks)) {
-            try {
-                $this->userProfileService->fetchUserContext($pubkey);
-                $followPacks = $this->loadFollowPacksFromDb($pubkey);
-            } catch (\Throwable $e) {
-                $this->logger->debug('Follow pack: relay fetch failed', ['error' => $e->getMessage()]);
-            }
-        }
 
         $existingFollowPacks = [];
         $seenDTags = [];
@@ -843,6 +762,14 @@ class SettingsController extends AbstractController
         $existingPackTitle = '';
         $existingPackImage = '';
         $existingPackDescription = '';
+        $selectedFollowPackMissing = $selectedCoordinate !== '';
+
+        foreach ($existingFollowPacks as $pack) {
+            if (KindsEnum::FOLLOW_PACK->value . ':' . $pubkey . ':' . $pack['dTag'] === $selectedCoordinate) {
+                $selectedFollowPackMissing = false;
+                break;
+            }
+        }
 
         if ($selectedCoordinate && !$request->query->getBoolean('new')) {
             foreach ($existingFollowPacks as $pack) {
@@ -854,7 +781,7 @@ class SettingsController extends AbstractController
                     $existingPackDescription = $pack['description'] ?? '';
                     foreach (array_slice($pack['memberPubkeys'], 0, 100) as $memberHex) {
                         try {
-                            $memberMeta = $this->redisCacheService->getMetadata($memberHex);
+                            $memberMeta = $this->redisCacheService->getMetadata($memberHex, refreshOnMiss: false);
                             $memberStd = $memberMeta->toStdClass();
                             $existingPackMembers[] = [
                                 'npub' => $nip19->encodeNpub($memberHex),
@@ -884,6 +811,7 @@ class SettingsController extends AbstractController
             'existingPackDescription' => $existingPackDescription,
             'existingFollowPacks' => $existingFollowPacks,
             'selectedFollowPackCoordinate' => $selectedCoordinate,
+            'selectedFollowPackMissing' => $selectedFollowPackMissing,
         ]);
     }
 

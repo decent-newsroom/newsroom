@@ -5,13 +5,11 @@ declare(strict_types=1);
 namespace App\Service\Admin;
 
 use App\Message\FetchRelayMonitorEventsMessage;
+use App\Repository\EventRepository;
 use App\Service\Nostr\NostrRelayPool;
-use App\Service\Nostr\RelayEndpoint;
 use App\Service\Nostr\RelayHealthStore;
 use App\Service\Nostr\RelayRegistry;
 use App\Service\Nostr\RelayFilterStatsStore;
-use App\Service\Nostr\RelayQueryRequest;
-use App\Service\Nostr\RelaySet;
 use App\Repository\RelayInformationRepository;
 use App\Repository\TrustedRelayMonitorRepository;
 use App\Service\Nostr\RelayDirectoryService;
@@ -41,6 +39,7 @@ class RelayAdminService
         private readonly TrustedRelayMonitorRepository $trustedRelayMonitorRepository,
         private readonly MessageBusInterface $bus,
         private readonly RelayFilterStatsStore $filterStatsStore,
+        private readonly EventRepository $eventRepository,
     ) {
     }
 
@@ -54,102 +53,56 @@ class RelayAdminService
     }
 
     /**
-     * Get relay statistics by actually querying the relay
+     * Relay totals and live accessibility have no persisted observation.
      */
     public function getStats(): array
     {
-        try {
-            $relayUrl = $this->getLocalRelayUrl();
-
-            // Test if relay is accessible
-            if (!$this->testRelayConnection($relayUrl)) {
-                return [
-                    'error' => 'Cannot connect to relay at ' . $relayUrl,
-                    'total_events' => 0,
-                    'relay_accessible' => false
-                ];
-            }
-
-            // Try to count events by querying with a limit
-            $eventCount = $this->estimateEventCount($relayUrl);
-
-            // Format the event count message
-            if ($eventCount >= 100) {
-                $displayCount = '100+ (many events - use CLI for exact count)';
-            } elseif ($eventCount > 0) {
-                $displayCount = $eventCount;
-            } else {
-                $displayCount = 0;
-            }
-
-            return [
-                'total_events' => $displayCount,
-                'relay_accessible' => true,
-                'database_size' => '~800 MB (from docker volume)',
-                'info' => 'Sample of ' . $eventCount . ' events retrieved. Use CLI for full statistics.'
-            ];
-        } catch (\Exception $e) {
-            $this->logger->error('Failed to get relay stats', ['error' => $e->getMessage()]);
-            return ['error' => $e->getMessage()];
-        }
+        return [
+            'total_events' => null,
+            'relay_accessible' => null,
+            'database_size' => null,
+            'error' => 'Live relay statistics are unavailable.',
+            'source' => 'unavailable',
+        ];
     }
 
     /**
-     * Get recent events from relay by actually querying it
+     * Return locally stored articles and highlights, not a relay snapshot.
      */
     public function getRecentEvents(int $limit = 10): array
     {
-        try {
-            $relayUrl = $this->getLocalRelayUrl();
-
-            $events = [];
-            $request = new RelayQueryRequest(
-                new RelaySet([new RelayEndpoint($relayUrl)]),
-                [['kinds' => [30023, 9802], 'limit' => $limit]],
-            );
-            foreach ($this->relayPool->executeRequest($request) as $result) {
-                foreach ($result->events as $event) {
-                    $events[] = $event->toArray();
-                }
-            }
-
-            return array_slice($events, 0, $limit);
-        } catch (\Exception $e) {
-            $this->logger->error('Failed to get recent events', ['error' => $e->getMessage()]);
+        if ($limit <= 0) {
             return [];
         }
+
+        return array_map(static fn ($event) => [
+            'id' => $event->getId(),
+            'pubkey' => $event->getPubkey(),
+            'created_at' => $event->getCreatedAt(),
+            'kind' => $event->getKind(),
+            'tags' => $event->getTags(),
+            'content' => $event->getContent(),
+            'sig' => $event->getSig(),
+        ], $this->eventRepository->findBy(
+            ['kind' => [30023, 9802]],
+            ['created_at' => 'DESC'],
+            $limit,
+        ));
     }
 
     /**
-     * Estimate event count by querying the relay
-     */
-    private function estimateEventCount(string $relayUrl): int
-    {
-        try {
-            $count = 0;
-            $request = new RelayQueryRequest(
-                new RelaySet([new RelayEndpoint($relayUrl)]),
-                [['limit' => 100]],
-            );
-            foreach ($this->relayPool->executeRequest($request) as $result) {
-                $count += count($result->events);
-            }
-
-            return $count;
-        } catch (\Exception $e) {
-            return 0;
-        }
-    }
-
-    /**
-     * Get relay container status by checking connectivity
+     * No container runtime observation is available.
      */
     public function getContainerStatus(): array
     {
-        $strfryStatus = $this->checkServiceHealth('strfry', 7777);
-
         return [
-            'strfry' => $strfryStatus,
+            'strfry' => [
+                'status' => 'unknown',
+                'health' => 'unknown',
+                'name' => 'strfry',
+                'port' => 7777,
+                'method' => 'unavailable',
+            ],
         ];
     }
 
@@ -270,80 +223,21 @@ class RelayAdminService
     }
 
     /**
-     * Test relay connectivity
+     * Report historical observations without asserting current connectivity.
      */
     public function testConnectivity(): array
     {
         $relayUrl = $this->getLocalRelayUrl();
-        $isAccessible = $this->testRelayConnection($relayUrl);
+        $health = $this->healthStore->getHealth($relayUrl);
 
         return [
-            'container_running' => $isAccessible,
-            'port_accessible' => $isAccessible,
+            'container_running' => null,
+            'port_accessible' => null,
             'relay_url' => $relayUrl,
+            'last_success' => $health['last_success'],
+            'last_failure' => $health['last_failure'],
+            'source' => 'relay_health',
         ];
-    }
-
-    /**
-     * Test if we can connect to the relay
-     */
-    private function testRelayConnection(string $url): bool
-    {
-        try {
-            // Parse URL to get host and port
-            $parts = parse_url($url);
-            if (!$parts || !isset($parts['host'])) {
-                return false;
-            }
-
-            $host = $parts['host'];
-            $port = $parts['port'] ?? 7777;
-
-            // Try to open a socket connection
-            $socket = @fsockopen($host, $port, $errno, $errstr, 2);
-
-            if ($socket) {
-                fclose($socket);
-                return true;
-            }
-
-            return false;
-        } catch (\Exception $e) {
-            $this->logger->error('Relay connection test failed', [
-                'url' => $url,
-                'error' => $e->getMessage()
-            ]);
-            return false;
-        }
-    }
-
-    /**
-     * Check service health by testing port connectivity
-     */
-    private function checkServiceHealth(string $host, int $port): array
-    {
-        $isRunning = $this->testPortOpen($host, $port);
-
-        return [
-            'status' => $isRunning ? 'running' : 'not running',
-            'health' => $isRunning ? 'healthy' : 'unhealthy',
-            'name' => $host,
-            'port' => $port,
-            'method' => 'socket_test'
-        ];
-    }
-
-    /**
-     * Test if a port is open
-     */
-    private function testPortOpen(string $host, int $port): bool
-    {
-        $socket = @fsockopen($host, $port, $errno, $errstr, 2);
-        if ($socket) {
-            fclose($socket);
-            return true;
-        }
-        return false;
     }
 
     /**

@@ -323,7 +323,7 @@
                     data-editor--panels-target="panel"
                     data-panel="relays"
                 >
-                    {% include 'editor/panels/_relays.html.twig' with { form: form } %}
+                    {% include 'editor/panels/_relays.html.twig' with { form: form, displayRelays: displayRelays } %}
 
                     {% if not article.id %}
                         <section class="editor-recovery" aria-label="{{ 'article_recovery.title'|trans }}">

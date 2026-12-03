@@ -73,6 +73,15 @@ The editor supports advanced Nostr tags via a collapsible form section:
 6. Published to user's relay list (direct connections, not via gateway)
 7. Server-side safety net in `NostrEventBuilder::extractNostrReferenceTags()` deduplicates tags
 
+## Editor page data
+
+Create, edit and preview pages use locally stored articles, drafts and user
+relay settings. Opening them does not fetch relay lists or queue profile or
+draft refreshes; a missing local list stays missing until another independent
+sync updates it. Relay URLs are normalized only in the view, without changing
+the user or flushing the database. Draft edits are restricted to the signed-in
+owner. This does not change explicit publishing or local recovery copies.
+
 ## Reactivity & State
 
 Stimulus controllers communicate via:
@@ -83,5 +92,8 @@ Stimulus controllers communicate via:
 
 ## Relay Feedback
 
-When publishing, the editor shows per-relay feedback (success/failure/timeout) via toast notifications. Each relay in the user's relay list is contacted independently.
-
+The current editor request saves the article locally and still attempts relay
+publication synchronously. Because the existing relay adapter cannot verify a
+matching positive `OK`, the editor reports that relay acceptance is unconfirmed
+rather than claiming success. A durable asynchronous publish receipt and
+per-relay confirmation feedback are not yet implemented.

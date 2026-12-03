@@ -7,7 +7,6 @@ namespace App\Controller\Api;
 use App\Dto\NormalizedMedia;
 use App\Service\Media\MediaProviderRegistry;
 use App\Service\Media\MediaPublisher;
-use App\Service\Media\MediaRelayQueryService;
 use App\Service\Nostr\NostrClient;
 use App\Service\Nostr\NostrEventVerifier;
 use App\Service\Nostr\RelayPublishResult;
@@ -28,7 +27,6 @@ class MediaManagerApiController extends AbstractController
 {
     public function __construct(
         private readonly MediaProviderRegistry $providerRegistry,
-        private readonly MediaRelayQueryService $relayQueryService,
         private readonly MediaPublisher $mediaPublisher,
         private readonly NostrClient $nostrClient,
         private readonly NostrEventVerifier $eventVerifier,
@@ -86,38 +84,15 @@ class MediaManagerApiController extends AbstractController
     }
 
     /**
-     * List published media posts from relays.
-     * Query params: pubkey, kinds (comma-separated), limit, filter
+     * Published media browsing is unavailable until local visibility can be verified.
      */
     #[Route('/posts', name: 'api_media_posts', methods: ['GET'])]
-    public function posts(Request $request): JsonResponse
+    public function posts(): JsonResponse
     {
-        $pubkey = $request->query->get('pubkey', '');
-        $kindsStr = $request->query->get('kinds', '20,21,22');
-        $limit = $request->query->getInt('limit', 50);
-        $filter = $request->query->get('filter', 'all');
-
-        $kinds = array_map('intval', explode(',', $kindsStr));
-
-        try {
-            if (!empty($pubkey)) {
-                $posts = $this->relayQueryService->fetchPostsForAuthor($pubkey, $kinds, min($limit, 100));
-            } else {
-                $posts = $this->relayQueryService->fetchRecent(min($limit, 100));
-            }
-
-            $posts = $this->relayQueryService->filterByType($posts, $filter);
-
-            return new JsonResponse([
-                'posts' => array_map(fn(NormalizedMedia $p) => $p->toArray(), array_values($posts)),
-                'count' => count($posts),
-            ]);
-        } catch (\Throwable $e) {
-            $this->logger->error('Failed to fetch media posts', [
-                'error' => $e->getMessage(),
-            ]);
-            return new JsonResponse(['error' => 'Failed to fetch posts: ' . $e->getMessage()], 502);
-        }
+        return new JsonResponse([
+            'error' => 'Published media posts are locally unavailable',
+            'code' => 'local_unavailable',
+        ], 503, ['Cache-Control' => 'no-store']);
     }
 
     /**

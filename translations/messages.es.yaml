@@ -18,7 +18,7 @@ content_stream:
     refresh: 'Actualizar feed'
     new_content: 'Hay contenido nuevo. Actualiza el feed cuando quieras.'
     error: 'No se pudo cargar el feed. Usa Actualizar feed para intentarlo de nuevo.'
-    editorial_pending: 'Los datos de publicaciones y colecciones se actualizan en segundo plano. Abajo se muestran otras obras disponibles.'
+    editorial_pending: 'Los datos de publicaciones y colecciones aún no están disponibles aquí o pueden estar desactualizados. Abajo se muestran otras obras disponibles.'
     empty_title: 'Aún no hay contenido'
     empty_description: 'Aún no hay contenido disponible en este feed. Vuelve después de la sincronización.'
     context_title: 'Conserva el contexto'
@@ -227,7 +227,6 @@ nav:
     openNavigation: 'Abrir navegación'
     theme: 'Tema'
     cycleTheme: 'Cambiar tema'
-    relayFeeds: 'Feeds de relay'
     publications: 'Publicaciones'
     personal: 'Personal'
     readingNook: 'Reading Nook'
@@ -351,7 +350,7 @@ essayist:
             heading: 'Solicitar acceso'
             anonBody: 'Inicia sesión con tu cuenta Nostr para solicitar membresía anticipada.'
             anonCta: 'Iniciar sesión'
-            loggedInBody: 'Haz clic abajo para solicitar membresía. El feed del relay se activa el %launch_date%.'
+            loggedInBody: 'Haz clic abajo para solicitar membresía.'
             requestCta: 'Solicitar membresía'
             memberBody: 'Tu membresía está activa. Puedes escribir en el relay y acceder a tu página principal personalizada.'
             memberCta: 'Visitar la página principal'
@@ -395,6 +394,7 @@ essayist:
             a6: 'Puedes. Pero esto es un experimento de valor por valor. Trátalo en consecuencia.'
     feed:
         title: 'Feed de Essayist'
+        unavailable: 'Los feeds de artículos de Essayist no están disponibles mientras se preparan datos locales verificados. Al visitar esta página no se consulta ningún relay.'
         heading: 'Essayist'
         subheading: 'Últimos artículos de los miembros.'
         empty: 'Aún no hay artículos. Sé el primero en publicar en el relay Essayist.'
@@ -745,7 +745,11 @@ follows:
     signInDescription: 'Necesitas estar conectado para ver artículos de tu lista de seguidos.'
     error: 'Error'
     noFollows: 'Aún no sigues a nadie'
-    noFollowsHint: 'Empieza a seguir personas en Nostr para ver sus artículos aquí. Tu lista de seguidos se sincronizará automáticamente.'
+    noFollowsHint: 'Empieza a seguir personas en Nostr para ver sus artículos aquí.'
+    list_missing: 'Tu lista de seguidos aún no está disponible localmente.'
+    list_error: 'No se pudo cargar tu lista de seguidos. Inténtalo de nuevo más tarde.'
+    credentials_error: 'No se pudieron procesar las credenciales de tu cuenta.'
+    sync_settings: 'Sincronizar desde relays en Ajustes'
     noArticles: 'No se encontraron artículos'
     noArticlesHint: 'Las personas que sigues aún no han publicado artículos, o no se han sincronizado con esta redacción.'
 
@@ -1600,18 +1604,22 @@ editor_publish:
     unavailable: 'El relay seleccionado no está disponible.'
     unverified: 'Guardado localmente. No se pudo confirmar la aceptación de los relays.'
 
+translation_helper:
+    description: 'Importa un artículo largo de Nostr disponible localmente, tradúcelo en paralelo y publica un evento enlazado. La importación no busca en relays.'
+    looking_locally: 'Buscando el artículo localmente…'
+    local_unavailable: 'El artículo no está disponible localmente.'
+    unsupported_kind: 'Solo se admiten coordenadas de artículos largos.'
+
+essayist.feed.unavailable: 'Los feeds de artículos de Essayist no están disponibles hasta que haya datos locales verificados de Essayist. Esta página no consulta relays.'
+media.local.credentials_unavailable: 'No se pudieron procesar las credenciales.'
+media.follows.local_unavailable: 'Tu lista de seguidos aún no está disponible localmente.'
+media.follows.local_load_failed: 'No se pudieron cargar localmente tu lista de seguidos o los medios.'
+media.interests.local_unavailable: 'Tu lista de intereses aún no está disponible localmente.'
+media.interests.local_load_failed: 'No se pudieron cargar localmente tus intereses o los medios.'
+magazine.wiki.local_missing: 'Entrada wiki no disponible localmente.'
+
 local_content:
     not_available: 'No disponible localmente'
-
-relay_feed:
-    untitled: 'Sin título'
-    start_live: 'Iniciar feed en directo'
-    resume_live: 'Reanudar feed en directo'
-    login_to_start: 'Inicia sesión para iniciar o reanudar este feed.'
-    observing: 'Viendo la transmisión existente'
-    inactive: 'Feed inactivo'
-    status_unavailable: 'Estado del feed no disponible'
-    empty_local: 'No hay artículos disponibles localmente.'
 
 chapter:
     local_missing:
@@ -1903,3 +1911,7 @@ article_recovery:
     save: 'Guardar copia de recuperación ahora'
     export: 'Exportar archivo de recuperación'
     import: 'Importar archivo de recuperación'
+editor.relays.not_available: "No hay relés de escritura guardados localmente."
+follow_pack.selected_missing: 'El paquete seleccionado no está entre los paquetes mostrados localmente. Sincronízalo si es necesario antes de editarlo.'
+follow_pack.local_empty: 'No hay paquetes de seguimiento disponibles localmente.'
+media_manager.posts_unavailable: 'Las publicaciones no están disponibles en este momento. Tus archivos subidos siguen siendo accesibles.'

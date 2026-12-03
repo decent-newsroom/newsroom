@@ -129,13 +129,8 @@ class HandlebarsRenderer
         $templateFile = $this->getThemePath() . '/' . $templateName . '.hbs';
         $cacheFile = $this->cachePath . '/' . $this->currentTheme . '/' . $templateName . '.php';
 
-        // Check if we need to recompile
-        if ($this->needsRecompile($templateFile, $cacheFile)) {
-            $this->compileTemplate($templateName, $templateFile, $cacheFile);
-        }
-
-        // Load the compiled template
-        if (file_exists($cacheFile)) {
+        // A hosted read must not create or update the shared template cache.
+        if (!$this->needsRecompile($templateFile, $cacheFile) && file_exists($cacheFile)) {
             // Use static array to prevent re-declaring functions
             static $loadedTemplates = [];
             if (!isset($loadedTemplates[$cacheFile])) {
@@ -143,7 +138,6 @@ class HandlebarsRenderer
             }
             $this->compiledTemplates[$cacheKey] = $loadedTemplates[$cacheFile];
         } else {
-            // Fallback: compile in memory
             $this->compiledTemplates[$cacheKey] = $this->compileInMemory($templateFile);
         }
 
@@ -167,45 +161,6 @@ class HandlebarsRenderer
     }
 
     /**
-     * Compile a template and save to cache file
-     */
-    private function compileTemplate(string $templateName, string $templateFile, string $cacheFile): void
-    {
-        if (!file_exists($templateFile)) {
-            $this->logger->warning('Template file not found, using fallback', [
-                'template' => $templateName,
-                'file' => $templateFile,
-            ]);
-            return;
-        }
-
-        $template = file_get_contents($templateFile);
-
-        $phpCode = LightnCandy::compile($template, [
-            'flags' => LightnCandy::FLAG_HANDLEBARS
-                | LightnCandy::FLAG_ERROR_EXCEPTION
-                | LightnCandy::FLAG_BESTPERFORMANCE
-                | LightnCandy::FLAG_RUNTIMEPARTIAL
-                | LightnCandy::FLAG_ADVARNAME,  // Support @site, @custom, etc.
-            'partials' => $this->loadPartials(),
-            'helpers' => $this->getHelpers(),
-        ]);
-
-        // Ensure cache directory exists
-        $cacheDir = dirname($cacheFile);
-        if (!is_dir($cacheDir)) {
-            mkdir($cacheDir, 0755, true);
-        }
-
-        // LightnCandy output includes 'use' statements and 'return function...'
-        // so we just need to wrap it in <?php
-        $phpCode = '<?php ' . $phpCode;
-        file_put_contents($cacheFile, $phpCode);
-
-        $this->logger->debug('Compiled template', ['template' => $templateName]);
-    }
-
-    /**
      * Compile template in memory (fallback)
      */
     private function compileInMemory(string $templateFile): \Closure
@@ -220,19 +175,15 @@ class HandlebarsRenderer
         $phpCode = LightnCandy::compile($template, [
             'flags' => Flags::FLAG_HANDLEBARS
                 | Flags::FLAG_ERROR_EXCEPTION
+                | Flags::FLAG_BESTPERFORMANCE
                 | Flags::FLAG_RUNTIMEPARTIAL
                 | Flags::FLAG_ADVARNAME,  // Support @site, @custom, etc.
             'partials' => $this->loadPartials(),
             'helpers' => $this->getHelpers(),
         ]);
 
-        // Use temp file to evaluate the compiled code
-        $tmpFile = tempnam(sys_get_temp_dir(), 'lc_');
-        file_put_contents($tmpFile, '<?php ' . $phpCode);
-        $renderer = require $tmpFile;
-        unlink($tmpFile);
-
-        return $renderer;
+        // LightnCandy generates PHP from trusted, host-installed theme files.
+        return eval($phpCode);
     }
 
     /**

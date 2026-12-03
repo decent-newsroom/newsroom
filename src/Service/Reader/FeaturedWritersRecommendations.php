@@ -85,7 +85,7 @@ class FeaturedWritersRecommendations
             return null;
         }
 
-        $metadata = $this->cache->getMultipleMetadata($candidates);
+        $metadata = $this->cache->getMultipleMetadata($candidates, refreshOnMiss: false);
         $profiles = [];
         foreach ($candidates as $pubkey) {
             $profiles[] = [

@@ -29,7 +29,6 @@ use Psr\Log\NullLogger;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 final class ProfileHighlightVisibilityTest extends TestCase
@@ -77,7 +76,7 @@ final class ProfileHighlightVisibilityTest extends TestCase
 
         $data = (new \ReflectionMethod(AuthorController::class, 'getProfileStreamData'))->invoke(
             $controller, self::AUTHOR, false, Request::create('/profile/stream?page=2'), $cache, $views,
-            $this->createMock(RedisViewFactory::class), $manager, $this->createMock(MessageBusInterface::class),
+            $this->createMock(RedisViewFactory::class), $manager,
             $index, $featured, $this->makeHighlightVisibility($events, security: $security),
         );
 
@@ -129,6 +128,7 @@ final class ProfileHighlightVisibilityTest extends TestCase
         $controller->viewer = $viewer;
         $cache = $this->createMock(RedisCacheService::class);
         $cache->method('getMetadata')->willReturn(UserMetadata::createDefault(self::AUTHOR));
+        $cache->method('withLocalMetadataOnly')->willReturnCallback(static fn (callable $read): mixed => $read());
         $access = $this->makeHighlightPreviewAccess($security);
         $index = new PublicationIndexStream(
             $this->createMock(EventRepository::class), $access, $security, new NostrKeyService(),
@@ -140,7 +140,7 @@ final class ProfileHighlightVisibilityTest extends TestCase
         $request->headers->set('Turbo-Frame', 'profile-tab-content');
 
         $response = $controller->profileTab(
-            'highlights', $request, $cache, $this->createMock(MessageBusInterface::class), $views,
+            'highlights', $request, $cache, $views,
             $this->createMock(RedisViewFactory::class), $manager, $index, $featured,
             $this->makeHighlightVisibility($events, security: $security),
             (new NostrNip19Service())->encodeNpub(self::AUTHOR),

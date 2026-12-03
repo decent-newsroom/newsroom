@@ -180,7 +180,7 @@ final class SearchComponent extends AbstractController
         try {
             $this->results = $this->performOptimizedSearch($this->query, $filters);
             $pubkeys = array_unique(array_map(fn($article) => $article->getPubkey(), $this->results));
-            $metadataMap = $pubkeys === [] ? [] : $this->redisCacheService->getMultipleMetadata($pubkeys);
+            $metadataMap = $pubkeys === [] ? [] : $this->redisCacheService->getMultipleMetadata($pubkeys, refreshOnMiss: false);
             $this->authors = array_map(fn($metadata) => $metadata->toStdClass(), $metadataMap);
             $this->saveSearchCriteria();
         } catch (\Exception $e) {

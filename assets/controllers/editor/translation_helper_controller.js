@@ -24,6 +24,7 @@ export default class extends Controller {
 
     static values = {
         fetchUrl: String,
+        lookingLocally: String,
     };
 
     /** Stored raw event from the original article */
@@ -53,7 +54,7 @@ export default class extends Controller {
         }
 
         this.importButtonTarget.disabled = true;
-        this.showStatus('Fetching article…');
+        this.showStatus(this.lookingLocallyValue);
 
         try {
             const res = await fetch(this.fetchUrlValue, {
@@ -377,4 +378,3 @@ export default class extends Controller {
         }
     }
 }
-

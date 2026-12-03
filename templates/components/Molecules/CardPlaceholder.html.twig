@@ -1,5 +1,5 @@
 {% if item is defined %}
-    <div class="card card-placeholder{% if variant %} card-placeholder--{{ variant }}{% endif %}" data-controller="ui--card-placeholder">
+    <div class="card card-placeholder{% if variant %} card-placeholder--{{ variant }}{% endif %}">
         <div class="card-body placeholder-content">
             <h3 class="placeholder-title">{{ heading|trans }}</h3>
             <p class="placeholder-description">
@@ -15,22 +15,9 @@
                 </p>
             {% elseif item.id is defined and item.id %}
                 <p class="placeholder-meta">
-                    <small>Event ID: {{ item.id|slice(0, 12) }}...{{ item.id|slice(-8) }}</small>
+                    <small>{{ item.id|slice(0, 12) }}...{{ item.id|slice(-8) }}</small>
                 </p>
             {% endif %}
-            <button class="btn btn-sm btn-outline fetch-article-btn"
-                    data-action="click->ui--card-placeholder#fetch"
-                    data-article-id="{{ item.id ?? '' }}"
-                    data-article-kind="{{ item.kind.value ?? item.kind ?? '' }}"
-                    data-article-coordinate="{{ item.coordinate ?? '' }}"
-                    data-article-pubkey="{{ item.pubkey ?? '' }}"
-                    data-article-slug="{{ item.slug ?? '' }}"
-                    data-article-relays="{{ item.relayHint ?? '' }}">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/>
-                </svg>
-                {{ fetchLabel|trans }}
-            </button>
         </div>
     </div>
 {% endif %}

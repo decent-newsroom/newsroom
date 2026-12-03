@@ -62,15 +62,8 @@ class SiteConfigCacheWarmer
                 'coordinate' => $coordinate,
             ]);
 
-            // Invalidate the SiteConfig cache first so loadFromCoordinate fetches fresh data.
-            //    Without this, a fresh/stale SWR entry would be returned as-is (the background
-            //    register_shutdown_function refresh never fires in console commands).
-            $this->logger->info('Invalidating existing SiteConfig cache...');
-            $this->siteConfigLoader->invalidateFromCoordinate($coordinate);
-
-            // Load and cache the SiteConfig (forced fresh fetch because we just invalidated)
             $this->logger->info('Loading SiteConfig from coordinate...');
-            $siteConfig = $this->siteConfigLoader->loadFromCoordinate($coordinate);
+            $siteConfig = $this->siteConfigLoader->warmFromCoordinate($coordinate);
 
             // Check if we got a placeholder
             if ($siteConfig->title === 'Loading...' || $siteConfig->isScoped) {
@@ -90,24 +83,12 @@ class SiteConfigCacheWarmer
             $this->logger->info('Invalidating existing content caches...');
             $this->contentProvider->invalidateSiteCache($siteConfig);
 
-            // Warm categories cache (forced fresh fetch)
-            $this->logger->info('Loading categories...');
+            $this->contentProvider->warmSite($siteConfig);
             $categories = $this->contentProvider->getCategories($siteConfig);
 
             if (empty($categories)) {
                 $this->logger->warning('No categories found - may be placeholder data');
             }
-
-            // Warm category posts cache for each category
-            foreach ($categories as $category) {
-                $this->logger->info('Loading posts for category', ['category' => $category->slug]);
-                $this->contentProvider->getCategoryPosts($category->coordinate);
-            }
-
-            // Warm home posts cache
-            $this->logger->info('Loading home posts...');
-            $this->contentProvider->getHomePosts($siteConfig, 3);
-            $this->contentProvider->getPublicationPosts($siteConfig, 50);
 
             $this->logger->info('Cache warmed successfully', [
                 'subdomain' => $subdomain,

@@ -16,6 +16,9 @@ The follow pack info is displayed in the **layout aside** (right sidebar) on the
    - A **search field** for finding users (reuses `/api/users/search`)
    - **Follow suggestions** from the user's kind 3 follow list (prioritized)
    - An **existing packs sidebar** for selecting/switching between packs
+   - A notice if the selected pack is not in the displayed local results or
+     there are no local packs; Settings → Events → Sync explicitly requests a
+     relay sync. Setup examines at most 10 recent event revisions.
 2. Clicking **"Publish Follow Pack"**:
    - Builds a kind 39089 event skeleton with `d`, `title`, `alt`, and `p` tags
    - Signs the event via the user's Nostr signer (NIP-07/NIP-46)
@@ -62,6 +65,13 @@ The follow pack info is displayed in the **layout aside** (right sidebar) on the
 | `GET` | `/settings/follow-pack` | `follow_pack_setup` | Dedicated setup page |
 | `POST` | `/api/settings/follow-pack/set` | `api_settings_follow_pack_set` | Store coordinate |
 | `GET` | `/api/settings/follow-pack` | `api_settings_follow_pack_get` | Get follow pack data |
+
+Settings, follow-pack setup, and the follow-pack GET API read the current
+account's locally stored events, including the newest revision per pack.
+Profile suggestions and members use local metadata without scheduling refreshes.
+These reads do not fetch or project user context from relays. Login sync may
+populate local data; the Settings sync button explicitly requests a full sync.
+Publishing and selecting a pack remain explicit mutations.
 
 ### Templates
 

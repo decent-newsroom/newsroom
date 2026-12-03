@@ -1,0 +1,6 @@
+relay_admin:
+    observation_notice: 'Lo stato attuale del container e della porta non viene verificato. Le osservazioni del relay sono storiche.'
+    last_success: 'Ultimo successo del relay'
+    last_failure: 'Ultimo errore del relay'
+    local_events: 'Articoli ed evidenziazioni recenti salvati localmente'
+    no_local_events: 'Nessun articolo o evidenziazione salvati localmente.'

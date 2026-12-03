@@ -39,15 +39,13 @@ use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\Messenger\Envelope;
-use Symfony\Component\Messenger\MessageBusInterface;
 
 final class AuthorStreamTest extends TestCase
 {
     use HighlightSourceVisibilityFactory;
 
     /** @dataProvider viewers */
-    public function testTheStreamCombinesExistingSourcesButNeverLoadsVisitorDrafts(bool $owner, bool $cached, bool $stale): void
+    public function testTheStreamCombinesExistingSourcesWithoutRefreshingAndNeverLoadsVisitorDrafts(bool $owner, bool $cached, bool $stale): void
     {
         $pubkey = str_repeat('a', 64);
         $article = (new Article())->setPubkey($pubkey)->setSlug('public')->setTitle('Public essay')
@@ -59,10 +57,11 @@ final class AuthorStreamTest extends TestCase
             ->willReturn([$article, $draft]);
         $cache = $this->createMock(RedisCacheService::class);
         $cache->method('getMetadata')->willReturn(UserMetadata::createDefault($pubkey));
-        $cache->expects(self::once())->method('getMediaEventsPaginated')->with($pubkey, 1, 200)
+        $cache->expects(self::once())->method('getMediaEventsPaginated')->with($pubkey, 1, 200, false)
             ->willReturn(['events' => [], 'total' => 0, 'hasMore' => false]);
         $views = $this->createMock(RedisViewStore::class);
-        $views->method('fetchProfileTabData')->willReturnCallback(static fn (string $key, string $section): array => [
+        $views->expects(self::never())->method(self::logicalNot(self::equalTo('fetchProfileTabData')));
+        $views->expects(self::once())->method('fetchProfileTabData')->with($pubkey, 'overview')->willReturnCallback(static fn (string $key, string $section): array => [
             'isCached' => $section !== 'overview' || $cached,
             'isStale' => $section === 'overview' && $stale,
             'data' => $section === 'overview' && $cached ? [
@@ -87,9 +86,6 @@ final class AuthorStreamTest extends TestCase
             ->willReturn(['39089:' . str_repeat('b', 64) . ':people' => $pack]);
         $em = $this->createMock(EntityManagerInterface::class);
         $em->method('getRepository')->willReturn($events);
-        $bus = $this->createMock(MessageBusInterface::class);
-        $bus->expects($cached && !$stale ? self::never() : self::once())->method('dispatch')
-            ->willReturnCallback(static fn (object $message): Envelope => new Envelope($message));
         $logger = new NullLogger();
         $security = $this->createMock(Security::class);
         $keys = new NostrKeyService();
@@ -133,7 +129,7 @@ final class AuthorStreamTest extends TestCase
         );
         $data = (new \ReflectionMethod($controller, 'getProfileStreamData'))->invoke(
             $controller, $pubkey, $owner, Request::create('/profile/stream'), $cache, $views,
-            new RedisViewFactory($cache, $logger), $em, $bus,
+            new RedisViewFactory($cache, $logger), $em,
             new PublicationIndexStream($indexEvents, $access, $security, $keys),
             new ProfileFeaturedContent($events, $access, $security, $keys),
             $this->makeHighlightVisibility($events, articles: $articles, security: $security, access: $access),

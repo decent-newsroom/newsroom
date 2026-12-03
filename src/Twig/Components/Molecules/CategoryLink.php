@@ -9,9 +9,6 @@ use Symfony\UX\TwigComponent\Attribute\AsTwigComponent;
 #[AsTwigComponent]
 final class CategoryLink
 {
-    /** @var array<string, string> */
-    private static array $titleCache = [];
-
     public string $title;
     public string $slug;
     public int $kind = 0;
@@ -32,12 +29,6 @@ final class CategoryLink
 
             if ($this->kind <= 0 || $pubkey === '' || $this->slug === '') {
                 $this->title = $this->slug ?: 'Item';
-                return;
-            }
-
-            $cacheKey = $this->kind . ':' . $pubkey . ':' . $this->slug;
-            if (isset(self::$titleCache[$cacheKey])) {
-                $this->title = self::$titleCache[$cacheKey];
                 return;
             }
 
@@ -79,7 +70,6 @@ final class CategoryLink
 
             if ($eventData === false) {
                 $this->title = $this->slug ?: 'Item';
-                self::$titleCache[$cacheKey] = $this->title;
                 return;
             }
 
@@ -96,7 +86,6 @@ final class CategoryLink
             }
 
             $this->title = $resolvedTitle;
-            self::$titleCache[$cacheKey] = $this->title;
         } else {
             $this->title = 'Item';
             $this->slug = '';

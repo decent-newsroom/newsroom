@@ -140,7 +140,7 @@ class RelayAdminController extends AbstractController
     public function events(): JsonResponse
     {
         $events = $this->relayAdminService->getRecentEvents(20);
-        return $this->json($events);
+        return $this->json($events, headers: ['X-Event-Source' => 'local-database', 'Cache-Control' => 'no-store']);
     }
 
     #[Route('/logs', name: 'logs', methods: ['GET'])]
@@ -303,4 +303,3 @@ class RelayAdminController extends AbstractController
         return $this->redirectToRoute('admin_relay_monitors_index');
     }
 }
-

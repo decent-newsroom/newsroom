@@ -210,7 +210,7 @@ class RedisViewStore
             if ($isCompressed) {
                 $json = @gzuncompress($rawData);
                 if ($json === false) {
-                    $this->redis->del($key);
+                    $this->logger->warning('Invalid compressed profile tab data', ['key' => $key]);
                     return ['data' => null, 'isStale' => true, 'isCached' => false];
                 }
             } else {

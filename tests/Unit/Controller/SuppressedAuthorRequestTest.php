@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Controller;
 
-use App\Controller\Api\ArticleFetchController;
 use App\Controller\AuthorController;
 use App\Controller\DefaultController;
 use App\Controller\EventController;
@@ -291,66 +290,6 @@ final class SuppressedAuthorRequestTest extends TestCase
     private function unusedChapterAccess(): EventPreviewAccessPolicy
     {
         return (new \ReflectionClass(EventPreviewAccessPolicy::class))->newInstanceWithoutConstructor();
-    }
-
-    /** @dataProvider fetchRequests */
-    public function testFetchApiReturns404WithoutNetworkOrProjection(array $data): void
-    {
-        $client = $this->createMock(NostrClient::class);
-        $client->expects(self::never())->method('getEventById');
-        $client->expects(self::never())->method('getArticlesByCoordinates');
-        $articles = $this->createMock(ArticleEventProjector::class);
-        $articles->expects(self::never())->method('projectArticleFromEvent');
-        $events = $this->createMock(GenericEventProjector::class);
-        $events->expects(self::never())->method('projectEventFromNostrEvent');
-        $controller = new ArticleFetchController($client, $articles, $events, $this->policy(true));
-
-        $response = $controller->fetchArticle(new Request(content: json_encode($data)));
-
-        self::assertSame(404, $response->getStatusCode());
-        self::assertSame(['success' => false, 'error' => 'Event not found'], json_decode($response->getContent(), true));
-    }
-
-    public static function fetchRequests(): iterable
-    {
-        yield 'coordinate' => [['coordinate' => '30023:' . self::HEX . ':spam:with-colon']];
-        yield 'parts' => [['pubkey' => self::HEX, 'slug' => 'spam']];
-        yield 'id with author' => [['id' => self::ID, 'pubkey' => self::HEX]];
-    }
-
-    public function testFetchApiChecksActualAuthorOnIdOnlyRelayHit(): void
-    {
-        $client = $this->createMock(NostrClient::class);
-        $client->expects(self::once())->method('getEventById')->with(self::ID, [])
-            ->willReturn((object) ['id' => self::ID, 'pubkey' => self::HEX, 'kind' => 30023]);
-        $articles = $this->createMock(ArticleEventProjector::class);
-        $articles->expects(self::never())->method('projectArticleFromEvent');
-        $events = $this->createMock(GenericEventProjector::class);
-        $events->expects(self::never())->method('projectEventFromNostrEvent');
-        $controller = new ArticleFetchController($client, $articles, $events, $this->policy());
-
-        $response = $controller->fetchArticle(new Request(content: json_encode(['id' => self::ID])));
-
-        self::assertSame(404, $response->getStatusCode());
-    }
-
-    public function testAllowedFetchStillProjectsTheArticle(): void
-    {
-        $coordinate = '30023:' . self::HEX . ':valid:identifier';
-        $event = (object) ['id' => self::ID, 'pubkey' => self::HEX, 'kind' => 30023];
-        $client = $this->createMock(NostrClient::class);
-        $client->expects(self::once())->method('getArticlesByCoordinates')->with([$coordinate])
-            ->willReturn([$coordinate => $event]);
-        $articles = $this->createMock(ArticleEventProjector::class);
-        $articles->expects(self::once())->method('projectArticleFromEvent')->with($event, 'api-fetch');
-        $controller = new ArticleFetchController(
-            $client, $articles, $this->createMock(GenericEventProjector::class), $this->policy(false, false),
-        );
-
-        $response = $controller->fetchArticle(new Request(content: json_encode(['coordinate' => $coordinate])));
-
-        self::assertSame(200, $response->getStatusCode());
-        self::assertTrue(json_decode($response->getContent(), true)['success']);
     }
 
     private function policy(bool $banned = false, bool $muted = true): ContentAuthorAccessPolicy

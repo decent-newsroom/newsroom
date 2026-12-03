@@ -19,23 +19,24 @@
             <div class="stat-row">
                 <span class="stat-label">strfry Relay</span>
                 <span class="stat-value">
-                    {% if container_status.strfry.status == 'running' %}
-                        <span class="status-indicator healthy"></span> Running
-                    {% else %}
-                        <span class="status-indicator error"></span> {{ container_status.strfry.status|default('Not Running') }}
-                    {% endif %}
+                    {{ 'text.unknown'|trans }}
                 </span>
             </div>
 
             <div class="stat-row">
                 <span class="stat-label">Port 7777</span>
                 <span class="stat-value">
-                    {% if connectivity.port_accessible %}
-                        <span class="status-indicator healthy"></span> Accessible
-                    {% else %}
-                        <span class="status-indicator error"></span> Not Accessible
-                    {% endif %}
+                    {{ 'text.unknown'|trans }}
                 </span>
+            </div>
+            <p>{{ 'relay_admin.observation_notice'|trans({}, 'relay_admin') }}</p>
+            <div class="stat-row">
+                <span class="stat-label">{{ 'relay_admin.last_success'|trans({}, 'relay_admin') }}</span>
+                <span class="stat-value">{{ connectivity.last_success is not null ? connectivity.last_success|date('Y-m-d H:i:s') : '—' }}</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">{{ 'relay_admin.last_failure'|trans({}, 'relay_admin') }}</span>
+                <span class="stat-value">{{ connectivity.last_failure is not null ? connectivity.last_failure|date('Y-m-d H:i:s') : '—' }}</span>
             </div>
         </div>
 
@@ -258,10 +259,9 @@
     </div>
 
     {# Recent Events #}
-    {% if recent_events|length > 0 %}
     <div class="events-section" style="margin-top: 2rem;">
         <div class="status-card">
-            <h2>Recent Events (Last 5)</h2>
+            <h2>{{ 'relay_admin.local_events'|trans({}, 'relay_admin') }}</h2>
 
             {% for event in recent_events %}
                 <div class="event-card">
@@ -278,10 +278,10 @@
                         </div>
                     {% endif %}
                 </div>
+            {% else %}
+                <p>{{ 'relay_admin.no_local_events'|trans({}, 'relay_admin') }}</p>
             {% endfor %}
         </div>
     </div>
-    {% endif %}
 </div>
 {% endblock %}
-

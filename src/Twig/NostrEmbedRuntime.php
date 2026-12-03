@@ -107,7 +107,7 @@ class NostrEmbedRuntime implements RuntimeExtensionInterface
             $this->activeReferences[$bech] = true;
             try {
                 $render = fn (): string => $this->componentRenderer->createAndRender('Molecules:NostrEmbed', $parameters);
-                return $isHighlight && $this->security->getUser() === null
+                return $isHighlight
                     ? $this->converter->withLocalRendering($render)
                     : $render();
             } catch (\Throwable $e) {

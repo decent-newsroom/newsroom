@@ -10,7 +10,6 @@ use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
 use App\Repository\EventRepository;
 use App\Service\Cache\RedisCacheService;
-use App\Service\Nostr\UserProfileService;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 
 use Psr\Log\LoggerInterface;
@@ -24,7 +23,6 @@ class FollowsController extends AbstractController
     public function index(
         ArticleRepository $articleRepository,
         EventRepository $eventRepository,
-        UserProfileService $userProfileService,
         RedisCacheService $redisCacheService,
         LoggerInterface $logger
     ): Response
@@ -54,15 +52,13 @@ class FollowsController extends AbstractController
                 'isLoggedIn' => true,
                 'articles' => [],
                 'authorsMetadata' => [],
-                'error' => 'Unable to process user credentials'
+                'error' => 'follows.credentials_error'
             ]);
         }
 
-        // Resolve followed pubkeys from the local DB first.
-        // If kind 3 is missing (async pipeline hasn't persisted it yet),
-        // fall back to UserProfileService which fetches from the local relay
-        // (+ user's NIP-65 relays) and persists the event for next time.
+        // Resolve followed pubkeys from the local DB without initiating a relay fetch.
         $followedPubkeys = [];
+        $followsEvent = null;
         try {
             $followsEvent = $eventRepository->findLatestByPubkeyAndKind($pubkeyHex, KindsEnum::FOLLOWS->value);
             if ($followsEvent !== null) {
@@ -71,9 +67,6 @@ class FollowsController extends AbstractController
                         $followedPubkeys[] = $tag[1];
                     }
                 }
-            } else {
-                $logger->info('Kind 3 not in DB, attempting relay backfill', ['pubkey' => substr($pubkeyHex, 0, 8) . '...']);
-                $followedPubkeys = $userProfileService->getFollows($pubkeyHex);
             }
             $logger->info('Loaded follow list', [
                 'user_pubkey' => $pubkeyHex,
@@ -89,7 +82,7 @@ class FollowsController extends AbstractController
                 'isLoggedIn' => true,
                 'articles' => [],
                 'authorsMetadata' => [],
-                'error' => 'Unable to load your follow list'
+                'error' => 'follows.list_error'
             ]);
         }
 
@@ -107,7 +100,7 @@ class FollowsController extends AbstractController
             ));
 
             if (!empty($authorPubkeys)) {
-                $metadataMap = $redisCacheService->getMultipleMetadata($authorPubkeys);
+                $metadataMap = $redisCacheService->getMultipleMetadata($authorPubkeys, refreshOnMiss: false);
                 foreach ($metadataMap as $pubkey => $metadata) {
                     $authorsMetadata[$pubkey] = $metadata instanceof UserMetadata
                         ? $metadata->toStdClass()
@@ -120,8 +113,8 @@ class FollowsController extends AbstractController
             'isLoggedIn' => true,
             'articles' => $articles,
             'authorsMetadata' => $authorsMetadata,
+            'followListMissing' => $followsEvent === null,
             'followCount' => count($followedPubkeys)
         ]);
     }
 }
-

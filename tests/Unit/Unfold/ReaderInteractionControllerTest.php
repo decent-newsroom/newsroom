@@ -40,6 +40,9 @@ final class ReaderInteractionControllerTest extends TestCase
     private ?string $pubkey;
     private ReaderInteractionController $controller;
     private bool $failReads = false;
+    private bool $targetAvailable = true;
+    private InteractionPage $page;
+    private InteractionState $state;
 
     protected function setUp(): void
     {
@@ -47,13 +50,16 @@ final class ReaderInteractionControllerTest extends TestCase
         $event = new NostrEvent(str_repeat('b', 64), str_repeat('a', 64), 30817, 'Content', [['d', 'Spec:with/slash ']], time(), str_repeat('f', 128));
         $this->target = new InteractionTarget('30040:' . str_repeat('a', 64) . ':root', PostData::fromEvent($event), $event, 'wss://relay.example');
         $this->reader = $this->createMock(InteractionReaderInterface::class);
-        $this->reader->method('target')->willReturn($this->target);
-        $this->reader->method('state')->willReturn(new InteractionState(false, false, 0, 0));
+        $this->reader->expects(self::never())->method('refresh');
+        $this->reader->method('target')->willReturnCallback(fn(): ?InteractionTarget => $this->targetAvailable ? $this->target : null);
+        $this->state = new InteractionState(false, false, 0, 0);
+        $this->page = new InteractionPage([], null, 0);
+        $this->reader->method('state')->willReturnCallback(fn(): InteractionState => $this->state);
         $this->reader->method('thread')->willReturnCallback(function (): InteractionPage {
             if ($this->failReads) {
                 throw new \RuntimeException('Local discussion unavailable');
             }
-            return new InteractionPage([], null, 0);
+            return $this->page;
         });
         $this->publisher = $this->createMock(SignedInteractionPublisherInterface::class);
         $identity = $this->createMock(ReaderIdentityInterface::class);
@@ -73,14 +79,14 @@ final class ReaderInteractionControllerTest extends TestCase
         $this->controller = new ReaderInteractionController($this->reader, $this->publisher, $identity, $limiter, new InteractionPolicy(), new InteractionView($profiles, $context), $csrf, $translator, new NullLogger());
     }
 
-    public function testAnonymousPublicReadHasNoOwnStateAndQueuesRefresh(): void
+    public function testAnonymousPublicReadHasNoOwnStateOrRefresh(): void
     {
         $this->pubkey = null;
-        $this->reader->expects(self::once())->method('refresh')->with($this->target);
         $response = $this->controller->index($this->request());
         self::assertSame(200, $response->getStatusCode());
         $data = json_decode($response->getContent(), true);
         self::assertSame([], $data['comments']);
+        self::assertSame('local', $data['refresh_status']);
         self::assertArrayNotHasKey('pubkey', $data);
         self::assertArrayNotHasKey('csrf_token', $data);
     }
@@ -196,12 +202,56 @@ final class ReaderInteractionControllerTest extends TestCase
         self::assertSame(503, $this->controller->index($this->request())->getStatusCode());
     }
 
-    public function testRefreshFailurePreservesLocalDiscussionWithExplicitStatus(): void
+    public function testReadPreservesLocalDiscussionCountsAndCursorWithoutRefresh(): void
     {
-        $this->reader->method('refresh')->willThrowException(new \RuntimeException('Queue unavailable'));
-        $response = $this->controller->index($this->request());
+        $comment = new Comment(str_repeat('d', 64), 1111, str_repeat('e', 64), 'Local comment', 123);
+        $this->page = new InteractionPage([$comment], 'next-page', 7);
+        $this->state = new InteractionState(true, true, 3, 2);
+        $this->reader->expects(self::once())->method('thread')->with($this->target, 'previous-page')->willReturn($this->page);
+        $request = $this->request();
+        $request->query->set('cursor', 'previous-page');
+        $response = $this->controller->index($request);
         self::assertSame(200, $response->getStatusCode());
-        self::assertSame('unavailable', json_decode($response->getContent(), true)['refresh_status']);
+        $data = json_decode($response->getContent(), true);
+        self::assertSame($comment->id, $data['comments'][0]['id']);
+        self::assertSame(7, $data['comments_count']);
+        self::assertSame('next-page', $data['next_cursor']);
+        self::assertSame(3, $data['likes']);
+        self::assertSame(2, $data['reposts']);
+        self::assertSame('local', $data['refresh_status']);
+    }
+
+    public function testUnavailableTargetIsNotFetchedAndDoesNotExposeLocalState(): void
+    {
+        $this->targetAvailable = false;
+        $this->reader->expects(self::never())->method('thread');
+        $this->reader->expects(self::never())->method('state');
+        self::assertSame(404, $this->controller->index($this->request())->getStatusCode());
+        self::assertSame(404, $this->controller->me($this->request())->getStatusCode());
+    }
+
+    public function testStatusReadDoesNotRetryOrRepublishStoredEvent(): void
+    {
+        $eventId = str_repeat('d', 64);
+        $this->publisher->expects(self::once())->method('status')
+            ->with($eventId, $this->target, $this->pubkey)
+            ->willReturn(new InteractionDelivery($eventId, 'queued', true));
+        $this->publisher->expects(self::never())->method('retry');
+        $this->publisher->expects(self::never())->method('publish');
+        $response = $this->controller->status($this->request('GET', ['event_id' => $eventId]));
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('queued', json_decode($response->getContent(), true)['status']);
+    }
+
+    public function testExplicitRetryStillRequestsRelayDelivery(): void
+    {
+        $eventId = str_repeat('d', 64);
+        $this->publisher->expects(self::once())->method('retry')
+            ->with($eventId, $this->target, $this->pubkey)
+            ->willReturn(new InteractionDelivery($eventId, 'queued', true));
+        $response = $this->controller->retry($this->request('POST', ['event_id' => $eventId]));
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('queued', json_decode($response->getContent(), true)['status']);
     }
 
     public function testOversizedRequestIsRejectedBeforeJsonParsing(): void

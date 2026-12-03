@@ -24,11 +24,10 @@ This pool is intended for member-scoped REQ fan-out (articles and activity), wit
 The pool is a utility service for member-scoped fetch workflows (for example,
 member activity aggregation) where fan-out beyond a single relay is desirable.
 
-`EssayistFeedService` is intentionally excluded from this behavior and remains
-single-relay (internal `strfry-essayist`) for exclusive-content reads.
+`EssayistFeedService` is intentionally excluded and currently returns no
+articles pending a verified local Essayist source.
 
 ## Why
 
 This improves coverage for member-authored articles and related activity when members publish outside a single relay, while keeping fan-out scoped and controlled for Essayist-specific views.
-
 

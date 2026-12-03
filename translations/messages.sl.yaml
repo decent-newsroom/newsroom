@@ -18,7 +18,7 @@ content_stream:
     refresh: 'Osveži tok'
     new_content: 'Na voljo so nove vsebine. Osvežite tok, ko boste pripravljeni.'
     error: 'Toka ni bilo mogoče naložiti. Poskusite znova z gumbom Osveži tok.'
-    editorial_pending: 'Podatki o publikacijah in zbirkah se osvežujejo v ozadju. Druga razpoložljiva dela so prikazana spodaj.'
+    editorial_pending: 'Podatki o publikacijah in zbirkah tu še niso na voljo ali morda niso posodobljeni. Druga razpoložljiva dela so prikazana spodaj.'
     empty_title: 'Vsebin še ni'
     empty_description: 'V tem toku še ni razpoložljivih vsebin. Vrnite se po sinhronizaciji.'
     context_title: 'Ohranite kontekst pri roki'
@@ -227,7 +227,6 @@ nav:
     openNavigation: 'Odpri navigacijo'
     theme: 'Tema'
     cycleTheme: 'Zamenjaj temo'
-    relayFeeds: 'Članki z relejev'
     publications: 'Publikacije'
     personal: 'Osebno'
     readingNook: 'Reading Nook'
@@ -351,7 +350,7 @@ essayist:
             heading: 'Zahtevaj dostop'
             anonBody: 'Prijavite se z računom Nostr, da pridobite zgodnje članstvo v skupnosti.'
             anonCta: 'Prijavite se'
-            loggedInBody: 'Kliknite spodaj, da zaprosite za članstvo. Objave podomrežnika se aktivirajo %launch_date%.'
+            loggedInBody: 'Kliknite spodaj, da zaprosite za članstvo.'
             requestCta: 'Pridobi članstvo'
             memberBody: 'Vaše članstvo je aktivno. Lahko pišete na podomrežnik in dostopate do vaše osebno prilagojene začetne strani.'
             memberCta: 'Obišči začetno stran'
@@ -395,6 +394,7 @@ essayist:
             a6: 'Lahko. Toda to je eksperiment vrednost za vrednost. Ravnaj z njim v skladu s tem.'
     feed:
         title: 'Essayist Vir'
+        unavailable: 'Viri člankov Essayist niso na voljo, dokler se pripravljajo preverjeni lokalni podatki. Ob ogledu te strani se ne poizveduje po relejih.'
         heading: 'Essayist'
         subheading: 'Najnovejši članki članov.'
         empty: 'Še ni člankov. Bodi prvi, ki objavi na Essayist relejnem omrežju.'
@@ -745,7 +745,11 @@ follows:
     signInDescription: 'Za ogled člankov s seznama sledenja morate biti prijavljeni.'
     error: 'Napaka'
     noFollows: 'Še ne sledite nikomur'
-    noFollowsHint: 'Začnite slediti ljudem na Nostru, da boste tukaj videli njihove članke. Vaš seznam sledenja bo samodejno sinhroniziran.'
+    noFollowsHint: 'Začnite slediti ljudem na Nostru, da boste tukaj videli njihove članke.'
+    list_missing: 'Vaš seznam sledenja še ni na voljo lokalno.'
+    list_error: 'Seznama sledenja ni bilo mogoče naložiti. Poskusite znova pozneje.'
+    credentials_error: 'Podatkov vašega računa ni bilo mogoče obdelati.'
+    sync_settings: 'Sinhronizirajte z releji v nastavitvah'
     noArticles: 'Ni najdenih člankov'
     noArticlesHint: 'Ljudje, ki jim sledite, še niso objavili nobenih člankov, ali pa še niso bili sinhronizirani s to uredniško sobo.'
 
@@ -1599,18 +1603,22 @@ editor_publish:
     unavailable: 'Izbrani rele ni na voljo.'
     unverified: 'Shranjeno lokalno. Sprejema pri relejih ni bilo mogoče potrditi.'
 
+translation_helper:
+    description: 'Uvozite lokalno dostopen daljši članek Nostr, ga prevedite ob izvirniku in objavite povezani dogodek. Uvoz ne išče po relejih.'
+    looking_locally: 'Iskanje članka v lokalni zbirki…'
+    local_unavailable: 'Članek lokalno ni na voljo.'
+    unsupported_kind: 'Podprte so samo koordinate daljših člankov.'
+
+essayist.feed.unavailable: 'Viri člankov Essayist niso na voljo, dokler niso na voljo preverjeni lokalni podatki Essayist. Ta stran ne poizveduje po relejih.'
+media.local.credentials_unavailable: 'Poverilnic ni bilo mogoče obdelati.'
+media.follows.local_unavailable: 'Vaš seznam sledenj lokalno še ni na voljo.'
+media.follows.local_load_failed: 'Seznama sledenj ali medijev ni bilo mogoče naložiti lokalno.'
+media.interests.local_unavailable: 'Vaš seznam zanimanj lokalno še ni na voljo.'
+media.interests.local_load_failed: 'Zanimanj ali medijev ni bilo mogoče naložiti lokalno.'
+magazine.wiki.local_missing: 'Vnos wiki lokalno ni na voljo.'
+
 local_content:
     not_available: 'Lokalno ni na voljo'
-
-relay_feed:
-    untitled: 'Brez naslova'
-    start_live: 'Zaženi vir v živo'
-    resume_live: 'Nadaljuj vir v živo'
-    login_to_start: 'Prijavite se, da zaženete ali nadaljujete ta vir.'
-    observing: 'Prikaz obstoječega toka'
-    inactive: 'Vir ni aktiven'
-    status_unavailable: 'Stanje vira ni na voljo'
-    empty_local: 'Lokalno ni na voljo nobenega članka.'
 
 chapter:
     local_missing:
@@ -1902,3 +1910,7 @@ article_recovery:
     save: 'Shrani obnovitveno kopijo'
     export: 'Izvozi obnovitveno datoteko'
     import: 'Uvozi obnovitveno datoteko'
+editor.relays.not_available: "Lokalno shranjeni releji za objavljanje niso na voljo."
+follow_pack.selected_missing: 'Izbrani paket avtorjev ni med lokalno prikazanimi paketi. Po potrebi ga pred urejanjem sinhronizirajte.'
+follow_pack.local_empty: 'Lokalno ni na voljo nobenega paketa avtorjev.'
+media_manager.posts_unavailable: 'Objavljene vsebine trenutno niso na voljo. Vaše naložene datoteke so še vedno dostopne.'

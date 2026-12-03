@@ -24,7 +24,9 @@ class Content
         $this->rawContent = $content;
         $this->renderMedia = $renderMedia;
         try {
-            $this->parsed = $this->converter->convertToHTML($content, renderMedia: $renderMedia);
+            $this->parsed = $this->converter->withLocalRendering(
+                fn (): string => $this->converter->convertToHTML($content, renderMedia: $renderMedia),
+            );
         } catch (\Throwable $exception) {
             $this->logger->error('Content rendering failed.', ['exception' => $exception]);
             $this->parsed = htmlspecialchars($content, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

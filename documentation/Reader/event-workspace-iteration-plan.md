@@ -32,6 +32,14 @@ source-kind-aware roles. These bounded reference-indexing slices complete the
 current Step 4 scope; general target resolution and graph traversal remain
 future extensions.
 
+The continuous Bookshelf reader's GETs use the local Event database and its
+existing reader cache, with the read-only Books API as the only remote
+exception. They read but do not populate shared reader cache entries on misses.
+They do not acquire from Mercury or relays or dispatch ingestion;
+cold misses remain unavailable. Signed pins, occurrence ordering, access
+checks, and bound traversal revisions remain in force. See
+[Bookshelf reader resolution](bookshelf-local-fallback.md).
+
 ### Delivered bounded Step 3 subset: Reading Nook TOC discovery
 
 - Reading Nook root and nested kind `30040` TOCs expose a separate discovery

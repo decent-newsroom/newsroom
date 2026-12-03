@@ -34,7 +34,7 @@ See [Nostr publishing](nostr-cms.md), [Redis views](../Redis/redis-views.md), [d
 
 | Service | Responsibility |
 |---|---|
-| `worker` | Messenger consumers for content, low-priority jobs, and relay feeds |
+| `worker` | Messenger consumers for content and low-priority jobs |
 | `worker-relay` | Persistent local relay subscriptions for articles, media, publications, and user context |
 | `worker-profiles` | Profile refresh daemon and profile message consumer |
 | `cron` | Scheduled maintenance, fetching, and cache refresh |
@@ -42,7 +42,7 @@ See [Nostr publishing](nostr-cms.md), [Redis views](../Redis/redis-views.md), [d
 | `strfry-essayist`, `essayist-gateway` | Optional Essayist relay and public ingress (`essayist` profile) |
 | `mcp` | Optional read-only MCP service backed by the internal article API (`mcp` profile) |
 
-[Messenger configuration](../../config/packages/messenger.yaml) defines four transport lanes: `async`, `async_low_priority`, `async_relay_feeds`, and `async_profiles`. [Worker documentation](../Processes/workers.md) explains their managers; [docker/cron/crontab](../../docker/cron/crontab) is the schedule source of truth.
+[Messenger configuration](../../config/packages/messenger.yaml) defines three transport lanes: `async`, `async_low_priority`, and `async_profiles`. [Worker documentation](../Processes/workers.md) explains their managers; [docker/cron/crontab](../../docker/cron/crontab) is the schedule source of truth.
 
 ## Relay selection
 

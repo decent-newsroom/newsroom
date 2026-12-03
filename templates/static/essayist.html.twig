@@ -105,7 +105,7 @@
                             <a class="btn btn--primary" href="{{ path('app_essayist_members') }}">{{ 'essayist.members.heading'|trans }}</a>
                         </div>
                     {% elseif app.user %}
-                        <p class="essayist-copy">{{ 'essayist.landing.join.loggedInBody'|trans({'%launch_date%': fmt_launch}) }}</p>
+                        <p class="essayist-copy">{{ 'essayist.landing.join.loggedInBody'|trans }}</p>
                         <form method="post" action="{{ path('app_static_essayist_request_access') }}">
                             <input type="hidden" name="_token" value="{{ csrf_token('essayist_request_access') }}">
                             <button type="submit" class="btn btn--primary">{{ 'essayist.landing.join.requestCta'|trans }}</button>

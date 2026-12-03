@@ -3,7 +3,6 @@
 namespace App\Twig\Components\Molecules;
 
 use App\Service\Cache\RedisCacheService;
-use App\Service\ProfileUpdateDispatcher;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 
 use Symfony\UX\TwigComponent\Attribute\AsTwigComponent;
@@ -17,13 +16,13 @@ final class UserFromNpub
 
     public function __construct(
         private readonly RedisCacheService $redisCacheService,
-        private readonly ProfileUpdateDispatcher $profileUpdateDispatcher,
     )
     {
     }
 
     /**
-     * Accepts either npub or pubkey as ident. Always converts to pubkey for lookups.
+     * Accepts either npub or pubkey as ident. Legacy relay and refresh arguments
+     * remain accepted, but rendering never schedules a profile refresh.
      */
     public function mount(string $ident, $user = null, ?string $relayHint = null, bool $refreshOnMiss = true): void
     {
@@ -38,24 +37,9 @@ final class UserFromNpub
             throw new \InvalidArgumentException('UserFromNpub expects npub or hex pubkey');
         }
 
-        if ($refreshOnMiss && $relayHint !== null && $this->isRelayUrl($relayHint)) {
-            $this->profileUpdateDispatcher->dispatch($this->pubkey, [$relayHint]);
-        }
-
         if ($this->user === null) {
-            $userMetadata = $this->redisCacheService->getMetadata($this->pubkey, $refreshOnMiss);
+            $userMetadata = $this->redisCacheService->getMetadata($this->pubkey, false);
             $this->user = $userMetadata->toStdClass(); // Convert to stdClass for template
         }
-    }
-
-    private function isRelayUrl(string $relayHint): bool
-    {
-        $parts = parse_url($relayHint);
-        if (!is_array($parts)) {
-            return false;
-        }
-
-        return in_array(strtolower((string) ($parts['scheme'] ?? '')), ['ws', 'wss'], true)
-            && isset($parts['host']);
     }
 }

@@ -1,0 +1,6 @@
+relay_admin:
+    observation_notice: 'Current container and port status are not checked. Relay health observations are historical.'
+    last_success: 'Last relay success'
+    last_failure: 'Last relay failure'
+    local_events: 'Recent locally stored articles and highlights'
+    no_local_events: 'No locally stored articles or highlights.'

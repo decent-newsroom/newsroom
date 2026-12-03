@@ -8,11 +8,14 @@ use DecentNewsroom\UnfoldBundle\Cache\StaleWhileRevalidateCache;
 use DecentNewsroom\UnfoldBundle\Config\PublicationSettings;
 use DecentNewsroom\UnfoldBundle\Config\SiteConfigLoader;
 use DecentNewsroom\UnfoldBundle\Contract\EventReadGatewayInterface;
+use DecentNewsroom\UnfoldBundle\Contract\LocalEventReadGatewayInterface;
 use DecentNewsroom\UnfoldBundle\Contract\NostrEvent;
 use DecentNewsroom\UnfoldBundle\Contract\PublicationSettingsStoreInterface;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+
+interface ConfigLocalGateway extends EventReadGatewayInterface, LocalEventReadGatewayInterface {}
 
 final class SiteConfigLoaderSettingsTest extends TestCase
 {
@@ -31,10 +34,10 @@ final class SiteConfigLoaderSettingsTest extends TestCase
                 return new PublicationSettings($normalizedCoordinate, $theme, $links);
             });
 
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
-        $gateway->expects(self::once())
-            ->method('findByCoordinate')
-            ->with($normalizedCoordinate, [])
+        $gateway = $this->createMock(ConfigLocalGateway::class);
+        $gateway->expects(self::exactly(2))
+            ->method('findLocalByCoordinate')
+            ->with($normalizedCoordinate)
             ->willReturn($this->rootEvent($coordinate));
         $gateway->expects(self::never())->method('findByCoordinates');
 
@@ -55,10 +58,10 @@ final class SiteConfigLoaderSettingsTest extends TestCase
     public function testCoordinateLoadingDoesNotUseTheAppDataGatewayPath(): void
     {
         $coordinate = '30040:' . str_repeat('cd', 32) . ':magazine';
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
+        $gateway = $this->createMock(ConfigLocalGateway::class);
         $gateway->expects(self::once())
-            ->method('findByCoordinate')
-            ->with($coordinate, [])
+            ->method('findLocalByCoordinate')
+            ->with($coordinate)
             ->willReturn($this->rootEvent($coordinate));
         $gateway->expects(self::never())->method('findByCoordinates');
 
@@ -77,10 +80,10 @@ final class SiteConfigLoaderSettingsTest extends TestCase
     public function testLegacyConstructionWithoutSettingsStoreUsesTheDefaultTheme(): void
     {
         $coordinate = '30040:' . str_repeat('ef', 32) . ':magazine';
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
+        $gateway = $this->createMock(ConfigLocalGateway::class);
         $gateway->expects(self::once())
-            ->method('findByCoordinate')
-            ->with($coordinate, [])
+            ->method('findLocalByCoordinate')
+            ->with($coordinate)
             ->willReturn($this->rootEvent($coordinate));
 
         $config = (new SiteConfigLoader(

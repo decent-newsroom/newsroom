@@ -503,11 +503,6 @@
     animation-delay: 0.05s;
 }
 
-/* JS-injected items animate in fresh via the --new modifier */
-.essayist-latest-essays__item--new {
-    animation: essayist-slide-in 0.3s ease both;
-}
-
 .essayist-latest-essays__link {
     display: flex;
     flex-direction: column;
@@ -832,4 +827,3 @@ details[open] .essayist-claim-fallback__toggle::before { content: '▾ '; }
     margin: 0 0 var(--spacing-2) 0;
     font-size: 0.9375rem;
 }
-

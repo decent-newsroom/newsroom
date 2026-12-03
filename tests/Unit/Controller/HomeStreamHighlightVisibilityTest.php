@@ -17,7 +17,6 @@ use App\Service\Cache\RedisViewStore;
 use App\Service\FollowPackService;
 use App\Service\HighlightFeedService;
 use App\Service\LatestArticles\LatestArticlesExclusionPolicy;
-use App\Service\Nostr\NostrClient;
 use App\Service\Nostr\NostrKeyService;
 use App\Service\Nostr\NostrNip19Service;
 use App\Service\Nostr\UserProfileService;
@@ -102,7 +101,7 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
         $response = $controller->contentStream(
             Request::create('/home/stream?page=2'), $cache, $views,
             $this->createMock(LatestArticlesExclusionPolicy::class), $this->createMock(ArticleSearchFactory::class),
-            $articles, $events, $this->createMock(NostrClient::class), $this->createMock(UserProfileService::class),
+            $articles, $events, $this->createMock(UserProfileService::class),
             $this->createMock(UserMuteListService::class), $this->createMock(FollowPackService::class),
             $updates, $subscriptions, new NullLogger(), $this->createMock(ContentSearchService::class), $feed,
             $featured, $this->createMock(FeaturedWritersRecommendations::class), new ContentStreamBuilder(),

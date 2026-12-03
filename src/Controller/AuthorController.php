@@ -8,7 +8,6 @@ use App\Entity\Article;
 use App\Entity\Event;
 use App\Entity\Magazine;
 use App\Enum\KindsEnum;
-use App\Message\RevalidateProfileCacheMessage;
 use App\ReadModel\RedisView\RedisViewFactory;
 use App\Service\Cache\RedisCacheService;
 use App\Service\Cache\RedisViewStore;
@@ -36,7 +35,6 @@ use App\Service\Nostr\NostrNip19Service;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Serializer\SerializerInterface;
 
@@ -727,7 +725,7 @@ class AuthorController extends AbstractController
         $pubkey = $keys->convertToHex($npub);
 
         // Get paginated data from cache - 24 items per page
-        $paginatedData = $redisCacheService->getMediaEventsPaginated($pubkey, $page, 24);
+        $paginatedData = $redisCacheService->getMediaEventsPaginated($pubkey, $page, 24, false);
         $mediaEvents = $paginatedData['events'];
 
         // Encode event IDs as note1... for each event
@@ -754,7 +752,12 @@ class AuthorController extends AbstractController
     }
 
     /**
-     * Tab content endpoint - returns full page with layout or just tab content for Turbo Frames
+     * Tab content endpoint - returns full page with layout or just tab content for Turbo Frames.
+     *
+     * Page loads are passive: they render local database rows and existing
+     * profile-tab views, but never rebuild those shared views or queue relay or
+     * profile refreshes. Workers and explicit publish/admin flows own refreshes.
+     *
      * @throws Exception
      * @throws InvalidArgumentException
      */
@@ -764,7 +767,6 @@ class AuthorController extends AbstractController
         string $tab,
         Request $request,
         RedisCacheService $redisCacheService,
-        MessageBusInterface $messageBus,
         RedisViewStore $viewStore,
         RedisViewFactory $viewFactory,
         EntityManagerInterface $em,
@@ -773,6 +775,25 @@ class AuthorController extends AbstractController
         HighlightSourceVisibility $highlightSources,
         ?string $npub = null,
         ?string $vanity = null
+    ): Response {
+        return $redisCacheService->withLocalMetadataOnly(fn (): Response => $this->renderProfileTab(
+            $tab, $request, $redisCacheService, $viewStore, $viewFactory, $em,
+            $publicationIndexes, $featuredContent, $highlightSources, $npub, $vanity,
+        ));
+    }
+
+    private function renderProfileTab(
+        string $tab,
+        Request $request,
+        RedisCacheService $redisCacheService,
+        RedisViewStore $viewStore,
+        RedisViewFactory $viewFactory,
+        EntityManagerInterface $em,
+        PublicationIndexStream $publicationIndexes,
+        ProfileFeaturedContent $featuredContent,
+        HighlightSourceVisibility $highlightSources,
+        ?string $npub,
+        ?string $vanity,
     ): Response {
         $resolved = $this->resolveVanityOrRedirect($npub, $vanity, 'author-vanity-profile-tab', ['tab' => $tab]);
         if ($resolved instanceof Response) {
@@ -789,7 +810,7 @@ class AuthorController extends AbstractController
 
         $keys = new NostrKeyService();
         $pubkey = $keys->convertToHex($npub);
-        $authorMetadata = $redisCacheService->getMetadata($pubkey);
+        $authorMetadata = $redisCacheService->getMetadata($pubkey, false);
         $author = $authorMetadata->toStdClass(); // Convert to stdClass for template compatibility
 
         // Check ownership
@@ -804,7 +825,7 @@ class AuthorController extends AbstractController
         }
 
         if ($tab === 'stream') {
-            $data = $this->getProfileStreamData($pubkey, $isOwner, $request, $redisCacheService, $viewStore, $viewFactory, $em, $messageBus, $publicationIndexes, $featuredContent, $highlightSources);
+            $data = $this->getProfileStreamData($pubkey, $isOwner, $request, $redisCacheService, $viewStore, $viewFactory, $em, $publicationIndexes, $featuredContent, $highlightSources);
             $response = $this->render(
                 $request->headers->get('Turbo-Frame') === 'profile-stream-content'
                     ? 'profile/_stream.html.twig' : 'profile/author-tabs.html.twig',
@@ -818,7 +839,7 @@ class AuthorController extends AbstractController
                     'profileId' => $profileId,
                     'useVanity' => $useVanity,
                     'routePrefix' => $routePrefix,
-                ], $this->getFollowPackDataForProfile($pubkey, $npub, $isOwner, $em, $redisCacheService, $messageBus), $data),
+                ], $this->getFollowPackDataForProfile($pubkey, $npub, $isOwner, $em, $redisCacheService), $data),
             );
             $response->headers->set('Cache-Control', 'private, no-store');
             return $response;
@@ -842,7 +863,7 @@ class AuthorController extends AbstractController
             }
 
             // For direct access, show full page with tabs
-            $followPackData = $this->getFollowPackDataForProfile($pubkey, $npub, false, $em, $redisCacheService, $messageBus);
+            $followPackData = $this->getFollowPackDataForProfile($pubkey, $npub, false, $em, $redisCacheService);
             return $this->render('profile/author-tabs.html.twig', array_merge([
                 'author' => $author,
                 'npub' => $npub,
@@ -857,116 +878,16 @@ class AuthorController extends AbstractController
         }
 
         // Load follow pack data for the author section sidebar
-        $followPackData = $this->getFollowPackDataForProfile($pubkey, $npub, $isOwner, $em, $redisCacheService, $messageBus);
+        $followPackData = $this->getFollowPackDataForProfile($pubkey, $npub, $isOwner, $em, $redisCacheService);
 
-        // STALE-WHILE-REVALIDATE: Try to get cached data first for instant loads
-        $cacheableTabs = ['overview', 'articles', 'media', 'highlights', 'drafts'];
-        $templateData = [];
-
-        if (in_array($tab, $cacheableTabs)) {
-            // Special case for articles tab: Always query database to ensure articles
-            // are shown even if cache is stale/invalidated while async jobs are pending.
-            // Cache is still used for speed (via Redis), but DB is the source of truth.
-            if ($tab === 'articles') {
-                // No owner bypass for articles tab - consistency matters more than avoiding a DB query
-                $templateData = $this->getArticlesTabData($pubkey, $isOwner, $viewStore, $viewFactory);
-
-                // Store the fresh data for subsequent requests
-                $viewStore->storeProfileTabData($pubkey, $tab, $templateData);
-
-                // Only dispatch background revalidation when the cached relay data is
-                // actually stale (or there is no cached relay stamp yet).  Previously
-                // this was unconditional, producing one RevalidateProfileCacheMessage
-                // per page view and cascading into one FetchAuthorContentMessage on the
-                // async queue for every visit — the dominant cause of queue build-up.
-                $articlesTabCacheResult = $viewStore->fetchProfileTabData($pubkey, $tab);
-                if ($articlesTabCacheResult['isStale'] || !$articlesTabCacheResult['isCached']) {
-                    try {
-                        $messageBus->dispatch(new RevalidateProfileCacheMessage($pubkey, $tab, $isOwner));
-                    } catch (\Throwable $e) {
-                        $this->logger->warning('Failed to dispatch profile revalidation for articles tab', ['error' => $e->getMessage()]);
-                    }
-                }
-            } else {
-                // All other tabs use cached-with-fallback pattern
-                $cacheResult = $viewStore->fetchProfileTabData($pubkey, $tab);
-
-                // The overview is populated exclusively by the async_profiles worker.
-                // It must never synchronously inspect all publication events: a cold
-                // profile cache must remain a fast, empty Turbo Frame response.
-                $bypassCache = ($isOwner || $request->query->has('refresh')) && $tab !== 'overview';
-
-                if (!$bypassCache && $cacheResult['isCached'] && $cacheResult['data'] !== null) {
-                    // Guard against a poisoned empty cache: if the critical payload
-                    // for the requested tab is empty, treat it as a cache miss and
-                    // rebuild synchronously. This heals profiles whose cache was
-                    // populated before the Article projection settled and which
-                    // would otherwise hide articles for up to 24h even though the
-                    // articles are visible in Discover and via direct links.
-                    $cachedIsEmpty = $this->isEmptyCachedTabPayload($tab, $cacheResult['data']);
-
-                    if ($cachedIsEmpty) {
-                        $templateData = match($tab) {
-                            'overview' => $this->getOverviewTabData($pubkey, $em),
-                            'media' => $this->getMediaTabData($pubkey, $redisCacheService),
-                            'highlights' => $this->getHighlightsTabData($pubkey, $em),
-                            'drafts' => $this->getDraftsTabData($pubkey, $viewFactory, $authorMetadata),
-                            default => [],
-                        };
-
-                        $viewStore->storeProfileTabData($pubkey, $tab, $templateData);
-
-                        try {
-                            $messageBus->dispatch(new RevalidateProfileCacheMessage($pubkey, $tab, $isOwner));
-                        } catch (\Throwable $e) {
-                            $this->logger->warning('Failed to dispatch profile revalidation after empty-cache rebuild', ['error' => $e->getMessage()]);
-                        }
-                    } else {
-                        // Use cached data for instant response - convert arrays to objects for Twig
-                        $templateData = $this->hydrateTemplateData($cacheResult['data']);
-
-                        // If stale, trigger background revalidation
-                        if ($cacheResult['isStale']) {
-                            try {
-                                $messageBus->dispatch(new RevalidateProfileCacheMessage($pubkey, $tab, $isOwner));
-                                $this->logger->debug('Profile cache stale, dispatched revalidation', [
-                                    'pubkey' => substr($pubkey, 0, 8),
-                                    'tab' => $tab,
-                                ]);
-                            } catch (\Throwable $e) {
-                                $this->logger->warning('Failed to dispatch profile revalidation', ['error' => $e->getMessage()]);
-                            }
-                        }
-                    }
-                } else {
-                    // Cache misses normally load synchronously. The overview is the
-                    // exception: its relationship lookups run in async_profiles so a
-                    // single slow publication query cannot fail the web request.
-                    if ($tab === 'overview') {
-                        $templateData = [];
-                    } else {
-                        $templateData = match($tab) {
-                            'media' => $this->getMediaTabData($pubkey, $redisCacheService),
-                            'highlights' => $this->getHighlightsTabData($pubkey, $em),
-                            'drafts' => $this->getDraftsTabData($pubkey, $viewFactory, $authorMetadata),
-                            default => [],
-                        };
-                    }
-
-                    // Cache the data for next request
-                    $viewStore->storeProfileTabData($pubkey, $tab, $templateData);
-
-                    // Dispatch background revalidation to get fresh data from relays
-                    try {
-                        $messageBus->dispatch(new RevalidateProfileCacheMessage($pubkey, $tab, $isOwner));
-                    } catch (\Throwable $e) {
-                        $this->logger->warning('Failed to dispatch profile revalidation on cache miss', ['error' => $e->getMessage()]);
-                    }
-                }
-            }
+        if ($tab === 'articles') {
+            // Postgres is the source of truth for authored articles; the shared
+            // tab view is written only by the profile revalidation worker.
+            $templateData = $this->getArticlesTabData($pubkey, $isOwner, $viewStore, $viewFactory);
         } else {
-            // Non-cacheable tabs - load synchronously
-            $templateData = [];
+            $templateData = $this->readCachedProfileTab(
+                $tab, $pubkey, $isOwner, $request, $redisCacheService, $viewStore, $viewFactory, $em, $authorMetadata,
+            );
         }
 
         if ($tab === 'highlights' && isset($templateData['highlights'])) {
@@ -1023,6 +944,58 @@ class AuthorController extends AbstractController
     }
 
     /**
+     * Read a worker-built profile tab view, falling back to local database rows
+     * where that fallback already existed. Nothing here writes the shared view
+     * or schedules revalidation, and a non-empty cached view is never replaced
+     * by an empty local read.
+     *
+     * @return array<string, mixed>
+     */
+    private function readCachedProfileTab(
+        string $tab,
+        string $pubkey,
+        bool $isOwner,
+        Request $request,
+        RedisCacheService $redisCacheService,
+        RedisViewStore $viewStore,
+        RedisViewFactory $viewFactory,
+        EntityManagerInterface $em,
+        object $authorMetadata,
+    ): array {
+        $cacheResult = $viewStore->fetchProfileTabData($pubkey, $tab);
+        $cached = $cacheResult['isCached'] && is_array($cacheResult['data'])
+            ? $this->hydrateTemplateData($cacheResult['data'])
+            : null;
+        $cachedHasContent = $cached !== null && !$this->isEmptyCachedTabPayload($tab, $cacheResult['data']);
+
+        // The overview is populated exclusively by the async_profiles worker.
+        // It must never synchronously inspect all publication events.
+        if ($tab === 'overview') {
+            return $cached ?? [];
+        }
+
+        // Owners and explicit refreshes prefer fresher local rows; everyone else
+        // uses a non-empty cached view, even when it is stale.
+        $preferLocal = $isOwner || $request->query->has('refresh');
+        if ($cachedHasContent && !$preferLocal) {
+            return $cached;
+        }
+
+        $local = match ($tab) {
+            'media' => $this->getMediaTabData($pubkey, $redisCacheService),
+            'highlights' => $this->getHighlightsTabData($pubkey, $em),
+            'drafts' => $this->getDraftsTabData($pubkey, $viewFactory, $authorMetadata),
+            default => [],
+        };
+
+        if ($cachedHasContent && $this->isEmptyCachedTabPayload($tab, $local)) {
+            return $cached;
+        }
+
+        return $local;
+    }
+
+    /**
      * Get articles for the articles tab.
      * Always queries the database directly to ensure articles are shown
      * even if the async cache refresh is pending.
@@ -1055,7 +1028,6 @@ class AuthorController extends AbstractController
         RedisViewStore $views,
         RedisViewFactory $factory,
         EntityManagerInterface $em,
-        MessageBusInterface $bus,
         PublicationIndexStream $publicationIndexes,
         ProfileFeaturedContent $featuredContent,
         HighlightSourceVisibility $highlightSources,
@@ -1066,14 +1038,15 @@ class AuthorController extends AbstractController
             ['type' => 'highlight', 'items' => $highlightSources->filter($this->getHighlightsTabData($pubkey, $em)['highlights'])],
         ];
         if ($isOwner) {
-            $sources[] = ['type' => 'draft', 'items' => $this->getDraftsTabData($pubkey, $factory, $cache->getMetadata($pubkey))['drafts']];
+            $sources[] = ['type' => 'draft', 'items' => $this->getDraftsTabData($pubkey, $factory, $cache->getMetadata($pubkey, false))['drafts']];
         }
 
         $indexes = $publicationIndexes->load($pubkey);
         $sources[] = ['type' => 'magazine', 'items' => $indexes['items'], 'label' => 'content_stream.source.authored'];
 
         // Relationship inventories remain worker-built; a cold profile must not
-        // synchronously scan every publication just to render its stream.
+        // synchronously scan every publication just to render its stream, and
+        // rendering it never queues the worker either.
         $overview = $views->fetchProfileTabData($pubkey, 'overview');
         $editorial = $overview['data'] ?? [];
         foreach ([
@@ -1093,16 +1066,6 @@ class AuthorController extends AbstractController
                 'label' => str_starts_with($key, 'featured')
                     ? 'content_stream.source.featured_in' : 'content_stream.source.authored',
             ];
-        }
-        foreach (['overview', 'articles', 'media', 'highlights'] as $section) {
-            $state = $section === 'overview' ? $overview : $views->fetchProfileTabData($pubkey, $section);
-            if (!$state['isCached'] || $state['isStale']) {
-                try {
-                    $bus->dispatch(new RevalidateProfileCacheMessage($pubkey, $section, $isOwner));
-                } catch (\Throwable $exception) {
-                    $this->logger->warning('Failed to queue profile stream revalidation.', ['exception' => $exception, 'section' => $section]);
-                }
-            }
         }
         $rows = (new ContentStreamBuilder())->build($sources);
         $pager = new Pagerfanta(new ArrayAdapter($rows));
@@ -1523,7 +1486,6 @@ class AuthorController extends AbstractController
         bool $isOwner,
         EntityManagerInterface $em,
         RedisCacheService $redisCacheService,
-        MessageBusInterface $messageBus,
     ): array {
         $data = [
             'followsPubkeys' => [],
@@ -1563,11 +1525,10 @@ class AuthorController extends AbstractController
                     }
 
                     // Batch-resolve all member profiles at once
-                    $metadataMap = $redisCacheService->getMultipleMetadata($memberPubkeys);
+                    $metadataMap = $redisCacheService->getMultipleMetadata($memberPubkeys, false);
 
                     $nip19 = new NostrNip19Service();
                     $resolved = [];
-                    $missingProfilePubkeys = [];
 
                     foreach ($memberPubkeys as $memberHex) {
                         if (isset($metadataMap[$memberHex])) {
@@ -1579,17 +1540,6 @@ class AuthorController extends AbstractController
                                 'picture' => $memberStd->picture ?? '',
                                 'nip05' => is_array($memberStd->nip05) ? ($memberStd->nip05[0] ?? '') : ($memberStd->nip05 ?? ''),
                             ];
-                        } else {
-                            $missingProfilePubkeys[] = $memberHex;
-                        }
-                    }
-
-                    // Dispatch async batch profile fetch for members with missing metadata
-                    if (!empty($missingProfilePubkeys)) {
-                        try {
-                            // $messageBus->dispatch(new BatchUpdateProfileProjectionMessage($missingProfilePubkeys));
-                        } catch (\Throwable) {
-                            // Non-critical — profiles will be fetched on next refresh cycle
                         }
                     }
 
@@ -1627,7 +1577,7 @@ class AuthorController extends AbstractController
                 break;
             }
             try {
-                $metadata = $redisCacheService->getMetadata($hexPubkey);
+                $metadata = $redisCacheService->getMetadata($hexPubkey, false);
                 $std = $metadata->toStdClass();
                 // Only include profiles that have at least a name or display_name
                 if (empty($std->name) && empty($std->display_name)) {
@@ -1698,7 +1648,7 @@ class AuthorController extends AbstractController
                     $members = [];
                     foreach (array_slice($pack['memberPubkeys'], 0, 100) as $memberHex) {
                         try {
-                            $memberMeta = $redisCacheService->getMetadata($memberHex);
+                            $memberMeta = $redisCacheService->getMetadata($memberHex, false);
                             $memberStd = $memberMeta->toStdClass();
                             $nip19 = new NostrNip19Service();
                             $memberNpub = $nip19->encodeNpub($memberHex);
@@ -1727,7 +1677,7 @@ class AuthorController extends AbstractController
      */
     private function getMediaTabData(string $pubkey, RedisCacheService $redisCacheService, int $limit = 24): array
     {
-        $paginatedData = $redisCacheService->getMediaEventsPaginated($pubkey, 1, $limit);
+        $paginatedData = $redisCacheService->getMediaEventsPaginated($pubkey, 1, $limit, false);
         $mediaEvents = $paginatedData['events'];
 
         foreach ($mediaEvents as $event) {

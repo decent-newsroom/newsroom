@@ -72,6 +72,44 @@ The wizard additionally excludes indexes referencing other kind-30040 indexes;
 publication editing can read both roots and categories. Missing roots or
 categories produce an error without automatic relay fallback.
 
+### Local-only administration reads
+
+The GET inventory is:
+
+| Controller/action | Reads |
+|---|---|
+| `PublicationAdminController::overview` | Root metadata |
+| `PublicationAdminController::settings` (GET) | Conventional About reference from the root, saved or handoff-draft About title |
+| `PublicationAdminController::content` | Root category references, conventional About reference, category/About titles |
+| `CategoryContentController::detail` | Attached root/category via the local gateway; inventory titles and authors via the preview provider |
+| `AboutIndexController`, `CategoryIndexController` | No GET actions: prepare and commit routes are POST-only |
+
+`PublicationAdminController` uses only `LocalEventReadGatewayInterface` for GET
+lookups, including title helpers and naddr handoff drafts. Relay hints remain
+available for signed handoffs but never start a lookup during GET. Without a local
+gateway, metadata is unavailable rather than falling back to the general gateway.
+Missing titles keep their stored references; missing root metadata keeps the
+overview's identifier/unavailable state. Missing category roots/children keep
+the existing refresh-required error. Attachment, owner authorization and scoped
+preview filtering are unchanged.
+
+The host's `ReadingListContentPreviewProvider` reads Article/Event repositories
+only and requests profile metadata with `refreshOnMiss: false`, preserving local
+names or shortened-npub defaults without dispatching profile jobs. Scoped
+projections still cannot fall back to public Event previews. Missing inventory
+members remain visible and removable.
+
+Deliberate POST prepare/commit, settings saves, signed publishing and cache
+warming keep their existing mutation/network behavior. Their general
+`EventReadGatewayInterface` dependency is not replaced.
+
+Compatibility boundary: public-page `SiteConfigLoader` and `ContentProvider`
+prefer the local gateway when the host implements it (Newsroom does). Their
+existing fallback for generic hosts implementing only `EventReadGatewayInterface`
+is unchanged and can still be network-capable. This is not a package-wide ban
+on network-capable gateway implementations. Third-party preview providers must
+likewise honor the existing local-only preview contract.
+
 ### Request and save flow
 
 1. Explicitly marked publication-admin routes run before public catch-all routing.

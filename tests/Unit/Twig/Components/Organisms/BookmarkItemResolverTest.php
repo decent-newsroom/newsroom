@@ -86,7 +86,7 @@ final class BookmarkItemResolverTest extends KernelTestCase
         $this->assertRemove($html, 'e', self::ID);
     }
 
-    public function testMissingEventStaysExplicitlyFetchableWithoutMountNetworkOrPersistence(): void
+    public function testMissingEventShowsLocalAbsenceWithoutFetchOrPersistence(): void
     {
         $events = $this->createMock(EventRepository::class);
         // No NostrEmbed (and therefore no second lookup) for a missing e.
@@ -96,77 +96,22 @@ final class BookmarkItemResolverTest extends KernelTestCase
 
         $html = $this->render($resolver, $events);
         self::assertNull($resolver->event);
-        self::assertFalse($resolver->fetched);
-        self::assertStringContainsString('data-action="live#action"', $html);
-        self::assertStringContainsString('data-live-action-param="fetchEvent"', $html);
-        self::assertStringNotContainsString('nostr--deferred-embed', $html);
-        $this->assertRemove($html, 'e', self::ID);
-    }
-
-    /** @dataProvider relayFailures */
-    public function testExplicitFetchRetainsRelayAndErrorStates(bool $throws, string $message): void
-    {
-        $events = $this->createMock(EventRepository::class);
-        $events->method('findById')->willReturn(null);
-        $client = $this->createMock(NostrClient::class);
-        $call = $client->expects(self::once())->method('getEventById')->with(self::ID, [self::RELAY]);
-        if ($throws) {
-            $call->willThrowException(new \RuntimeException('relay unavailable'));
-        } else {
-            $call->willReturn(null);
-        }
-        $resolver = $this->resolver($events, $client);
-        $resolver->mount();
-        $resolver->fetchEvent();
-
-        self::assertTrue($resolver->fetched);
-        self::assertSame($message, $resolver->error);
-        $html = $this->render($resolver, $events);
-        self::assertStringContainsString($message, $html);
+        self::assertStringContainsString('Not available locally', $html);
+        self::assertStringNotContainsString('data-action="live#action"', $html);
         self::assertStringNotContainsString('data-live-action-param="fetchEvent"', $html);
+        self::assertFalse(method_exists($resolver, 'fetchEvent'));
         self::assertStringNotContainsString('nostr--deferred-embed', $html);
         $this->assertRemove($html, 'e', self::ID);
     }
 
-    public static function relayFailures(): iterable
+    public function testResolverIsStaticAndHasNoRelayOrPersistenceDependencies(): void
     {
-        yield 'missing' => [false, 'Event not found on relays'];
-        yield 'failed' => [true, 'Failed to fetch event'];
-    }
-
-    public function testExplicitSuccessfulFetchPersistsAndThenUsesSharedPreview(): void
-    {
-        $event = $this->event();
-        $events = $this->createMock(EventRepository::class);
-        $events->expects(self::exactly(2))->method('findById')->with(self::ID)
-            ->willReturn(null);
-        $client = $this->createMock(NostrClient::class);
-        $client->expects(self::once())->method('getEventById')->with(self::ID, [self::RELAY])
-            ->willReturn((object) [
-                'id' => self::ID, 'pubkey' => self::AUTHOR, 'kind' => 30040,
-                'content' => $event->getContent(), 'tags' => $event->getTags(), 'created_at' => 123,
-            ]);
-        $em = $this->createMock(EntityManagerInterface::class);
-        $em->expects(self::once())->method('persist')->with(self::callback(
-            static fn (Event $persisted): bool => $persisted->getId() === self::ID
-                && $persisted->getTags() === $event->getTags(),
-        ));
-        $em->expects(self::once())->method('flush');
-        $resolver = new BookmarkItemResolver($events, $em, $client, new NullLogger());
-        $resolver->type = 'e';
-        $resolver->value = self::ID;
-        $resolver->relay = self::RELAY;
-        $resolver->mount();
-        self::assertNull($resolver->event);
-        $resolver->fetchEvent();
-
-        self::assertTrue($resolver->fetched);
-        self::assertNull($resolver->error);
-        $html = $this->render($resolver, $events);
-        self::assertStringContainsString('event-preview__title', $html);
-        self::assertStringContainsString('Book title', $html);
-        self::assertStringNotContainsString('nostr--deferred-embed', $html);
-        $this->assertRemove($html, 'e', self::ID);
+        $class = new \ReflectionClass(BookmarkItemResolver::class);
+        self::assertCount(1, $class->getAttributes(AsTwigComponent::class));
+        self::assertFalse($class->hasMethod('fetchEvent'));
+        $dependencies = array_map(static fn (\ReflectionParameter $p): string => (string) $p->getType(), $class->getConstructor()->getParameters());
+        self::assertNotContains(NostrClient::class, $dependencies);
+        self::assertNotContains(EntityManagerInterface::class, $dependencies);
     }
 
     public function testDatabaseFailureKeepsErrorInsteadOfStartingDeferredFetch(): void
@@ -265,11 +210,8 @@ final class BookmarkItemResolverTest extends KernelTestCase
         $events->method('findById')->with(self::ID)->willReturn($event);
         $resolver = $this->resolver($events);
         $resolver->mount();
-        // Also exercise the LiveAction's locally-found early return.
-        $resolver->fetchEvent();
         $html = $this->render($resolver, $events, $reason === 'author');
 
-        self::assertTrue($resolver->fetched);
         self::assertStringNotContainsString('Book title', $html);
         self::assertStringNotContainsString(self::AUTHOR, $html);
         self::assertStringNotContainsString('private body marker', $html);
@@ -298,10 +240,8 @@ final class BookmarkItemResolverTest extends KernelTestCase
         $resolver->type = $type;
         $resolver->value = $value;
         $resolver->mount();
-        $resolver->fetchEvent(); // Not an event: must remain a no-op.
         $html = $this->render($resolver, $events);
 
-        self::assertFalse($resolver->fetched);
         if ($type === 'p') {
             self::assertStringContainsString((new NostrNip19Service())->encodeNpub($value), $html);
         } else {
@@ -347,7 +287,8 @@ final class BookmarkItemResolverTest extends KernelTestCase
         self::assertSame(array_column($items, 0), $matches[1]);
         self::assertStringContainsString((new NostrNip19Service())->encodeNpub(self::AUTHOR), $html);
         self::assertStringContainsString('href="/topics/nostr"', $html);
-        self::assertSame(1, substr_count($html, 'data-live-action-param="fetchEvent"'));
+        self::assertStringNotContainsString('data-live-action-param="fetchEvent"', $html);
+        self::assertStringContainsString('Not available locally', $html);
         // Only the existing cold coordinate may use a deferred preview.
         self::assertSame(1, substr_count($html, 'data-controller="nostr--deferred-embed"'));
         self::assertStringContainsString((new NostrNip19Service())->encodeAddr(
@@ -433,7 +374,8 @@ final class BookmarkItemResolverTest extends KernelTestCase
         $events->expects(self::never())->method('findByNaddr');
         $html = $this->renderPage($events, [['e', self::ID]], []);
 
-        self::assertStringContainsString('data-live-action-param="fetchEvent"', $html);
+        self::assertStringNotContainsString('data-live-action-param="fetchEvent"', $html);
+        self::assertStringContainsString('Not available locally', $html);
         self::assertStringNotContainsString('nostr--deferred-embed', $html);
         $this->assertRemove($html, 'e', self::ID);
     }
@@ -495,16 +437,9 @@ final class BookmarkItemResolverTest extends KernelTestCase
         ], $projection);
     }
 
-    private function resolver(EventRepository $events, ?NostrClient $client = null): BookmarkItemResolver
+    private function resolver(EventRepository $events): BookmarkItemResolver
     {
-        if ($client === null) {
-            $client = $this->createMock(NostrClient::class);
-            $client->expects(self::never())->method('getEventById');
-        }
-        $em = $this->createMock(EntityManagerInterface::class);
-        $em->expects(self::never())->method('persist');
-        $em->expects(self::never())->method('flush');
-        $resolver = new BookmarkItemResolver($events, $em, $client, new NullLogger());
+        $resolver = new BookmarkItemResolver($events, new NullLogger());
         $resolver->type = 'e';
         $resolver->value = self::ID;
         $resolver->relay = self::RELAY;

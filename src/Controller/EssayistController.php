@@ -9,31 +9,25 @@ use App\Entity\User;
 use App\Enum\FollowPackPurpose;
 use App\Enum\KindsEnum;
 use App\Enum\RolesEnum;
-use App\Message\StartRelayFeedMessage;
 use App\Repository\EventRepository;
 use App\Repository\FollowPackSourceRepository;
 use App\Repository\EssayistZapClaimRepository;
 use App\Repository\UserEntityRepository;
 use App\Service\Cache\RedisCacheService;
-use App\Service\Essayist\EssayistFeedService;
 use App\Service\Essayist\EssayistMemberActivityService;
 use App\Service\Essayist\EssayistMembershipCacheService;
 use App\Service\Essayist\EssayistMembershipService;
 use App\Service\Essayist\EssayistZapClaimService;
 use App\Service\FollowPackService;
-use App\Service\Nostr\NostrClient;
-use App\Service\Nostr\RelayFeedBufferService;
-use App\Service\Nostr\UserProfileService;
 use App\Service\UserMuteListService;
+use App\Service\Reader\ContentAuthorAccessPolicy;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 
 #[Route('/essayist')]
@@ -141,7 +135,6 @@ class EssayistController extends AbstractController
         EssayistMembershipService $membershipService,
         EssayistZapClaimRepository $claimRepository,
         EventRepository $eventRepository,
-        UserProfileService $userProfileService,
         LoggerInterface $logger,
     ): Response {
         /** @var User|null $viewer */
@@ -172,7 +165,7 @@ class EssayistController extends AbstractController
                 $npubToHex[$npub]   = $hex;
             }
         }
-        $metadataMap = !empty($hexPubkeys) ? $redisCacheService->getMultipleMetadata($hexPubkeys) : [];
+        $metadataMap = !empty($hexPubkeys) ? $redisCacheService->getMultipleMetadata($hexPubkeys, false) : [];
 
         // ── Resolve viewer's follow set (kind:3) for "follows first" sorting ──
         $followSet = [];
@@ -183,13 +176,6 @@ class EssayistController extends AbstractController
                 foreach ($followsEvent->getTags() as $tag) {
                     if (is_array($tag) && ($tag[0] ?? '') === 'p' && isset($tag[1]) && PublicKey::fromHex(strtolower(trim((string) ($tag[1])))) !== null) {
                         $followSet[$tag[1]] = true;
-                    }
-                }
-            } else {
-                // Fallback: ask the profile service (network).
-                foreach ($userProfileService->getFollows($viewerHex) as $hex) {
-                    if (PublicKey::fromHex(strtolower(trim((string) ($hex)))) !== null) {
-                        $followSet[$hex] = true;
                     }
                 }
             }
@@ -317,14 +303,11 @@ class EssayistController extends AbstractController
     }
 
     /**
-     * Members-only article feed — queries strfry-essayist for the latest kind:30023 articles.
+     * Members-only article feed, unavailable until trusted local provenance exists.
      * Admins can access as a preview regardless of membership status.
      */
     #[Route('/feed', name: 'app_essayist_feed', methods: ['GET'])]
-    public function feed(
-        EssayistFeedService $feedService,
-        RedisCacheService $redisCacheService,
-    ): Response {
+    public function feed(): Response {
         /** @var User|null $user */
         $user = $this->getUser();
 
@@ -339,67 +322,20 @@ class EssayistController extends AbstractController
             return $this->redirectToRoute('app_static_essayist', ['join_status' => 'access_denied']);
         }
 
-        $articles = $feedService->fetchLatest(50);
-
-        // Resolve author metadata from Redis for avatars / display names
-        $authorsMetadata = [];
-        if (!empty($articles)) {
-            $pubkeys = array_unique(array_column($articles, 'pubkey'));
-            $pubkeys = array_filter($pubkeys, fn (string $pk): bool => PublicKey::fromHex(strtolower(trim((string) ($pk)))) !== null);
-            if (!empty($pubkeys)) {
-                $raw = $redisCacheService->getMultipleMetadata(array_values($pubkeys));
-                foreach ($raw as $pk => $meta) {
-                    $authorsMetadata[$pk] = is_object($meta) && method_exists($meta, 'toStdClass')
-                        ? $meta->toStdClass()
-                        : $meta;
-                }
-            }
-        }
-
         return $this->render('essayist/feed.html.twig', [
-            'articles'        => $articles,
-            'authorsMetadata' => $authorsMetadata,
+            'articles'        => [],
+            'authorsMetadata' => [],
+            'feedUnavailable' => true,
             'isAdmin'         => $isAdmin,
         ]);
     }
 
     /**
-     * Returns a Turbo Frame partial with the 2 latest Essayist relay articles.
-     * Called periodically by the content--essayist-latest Stimulus controller.
-     */
-    #[Route('/sidebar/latest', name: 'app_essayist_sidebar_latest', methods: ['GET'])]
-    public function sidebarLatest(): Response
-    {
-        /** @var User|null $user */
-        $user = $this->getUser();
-
-        if (!$user instanceof User) {
-            return new Response('<turbo-frame id="essayist-sidebar-latest"></turbo-frame>', 200, ['Content-Type' => 'text/html']);
-        }
-
-        $roles   = $user->getRoles();
-        $isAdmin = in_array('ROLE_ADMIN', $roles, true);
-
-        if (!$isAdmin && !in_array(RolesEnum::ESSAYIST_MEMBER->value, $roles, true)) {
-            return new Response('<turbo-frame id="essayist-sidebar-latest"></turbo-frame>', 200, ['Content-Type' => 'text/html']);
-        }
-
-        return $this->render('essayist/sidebar/_latest_articles.html.twig');
-    }
-
-    /**
      * Personalized home page for Essayist members.
      * Shows tabs: For You / Follows / Topics, plus a featured writers sidebar.
-     *
-     * Also activates (or re-activates) the live relay-feed subscription for
-     * the strfry-essayist relay so the sidebar widget can receive Mercure
-     * push updates instead of polling.
      */
     #[Route('/home', name: 'app_essayist_home', methods: ['GET'])]
     public function home(
-        EssayistFeedService $feedService,
-        RelayFeedBufferService $buffer,
-        MessageBusInterface $bus,
         FollowPackSourceRepository $followPackSourceRepository,
         FollowPackService $followPackService,
         RedisCacheService $redisCacheService,
@@ -418,18 +354,6 @@ class EssayistController extends AbstractController
             return $this->redirectToRoute('app_static_essayist', ['join_status' => 'access_denied']);
         }
 
-        // ── Activate the live Mercure relay-feed for strfry-essayist ──
-        // This starts (or keeps alive) a WebSocket subscription worker that
-        // streams new kind:30023 events to the Mercure topic /relay-feed/{key},
-        // which the sidebar widget subscribes to via EventSource.
-        $relayUrl    = $feedService->getRelayUrl();
-        $relayKey    = $buffer->makeKey($relayUrl);
-        $mercureTopic = '/relay-feed/' . $relayKey;
-
-        $buffer->storeRelayUrl($relayKey, $relayUrl);
-        $buffer->markActive($relayKey);
-        $bus->dispatch(new StartRelayFeedMessage($relayUrl, $relayKey));
-
         // ── Featured ESSAYIST_WRITERS follow pack ──
         $featuredPackInfo    = null;
         $featuredPackMembers = [];
@@ -439,7 +363,7 @@ class EssayistController extends AbstractController
             if ($packSource) {
                 $pubkeys = $followPackService->getPubkeysFromCoordinate($packSource->getCoordinate());
                 if (!empty($pubkeys)) {
-                    $metaMap = $redisCacheService->getMultipleMetadata($pubkeys);
+                    $metaMap = $redisCacheService->getMultipleMetadata($pubkeys, false);
                     foreach ($pubkeys as $hex) {
                         $meta = $metaMap[$hex] ?? null;
                         $std  = $meta ? ($meta instanceof UserMetadata ? $meta->toStdClass() : $meta) : null;
@@ -470,29 +394,7 @@ class EssayistController extends AbstractController
             'isAdmin'             => $isAdmin,
             'featuredPackInfo'    => $featuredPackInfo,
             'featuredPackMembers' => $featuredPackMembers,
-            'mercure_topic'       => $mercureTopic,
         ]);
-    }
-
-    /**
-     * Keepalive endpoint — renews the Redis active flag so the relay-feed worker
-     * keeps re-dispatching while the essayist home page is open.
-     * Called every ~5 minutes by the content--essayist-latest Stimulus controller.
-     */
-    #[Route('/home/keepalive', name: 'app_essayist_home_keepalive', methods: ['POST'])]
-    public function homeKeepalive(
-        EssayistFeedService $feedService,
-        RelayFeedBufferService $buffer,
-    ): JsonResponse {
-        $user = $this->getUser();
-        if (!$user instanceof User) {
-            return new JsonResponse(['ok' => false], 401);
-        }
-
-        $relayKey = $buffer->makeKey($feedService->getRelayUrl());
-        $buffer->markActive($relayKey);
-
-        return new JsonResponse(['ok' => true]);
     }
 
     /**
@@ -501,13 +403,9 @@ class EssayistController extends AbstractController
     #[Route('/home/tab/{tab}', name: 'app_essayist_home_tab', requirements: ['tab' => 'foryou|follows|topics|activity'])]
     public function homeFeedTab(
         string $tab,
-        EssayistFeedService $feedService,
         EssayistMemberActivityService $memberActivityService,
-        EventRepository $eventRepository,
-        UserProfileService $userProfileService,
-        NostrClient $nostrClient,
-        RedisCacheService $redisCacheService,
         UserMuteListService $userMuteListService,
+        ContentAuthorAccessPolicy $authorAccess,
         LoggerInterface $logger,
     ): Response {
         /** @var User|null $user */
@@ -533,310 +431,29 @@ class EssayistController extends AbstractController
             ]);
         }
 
-        $pubkeyHex = null;
+        if ($tab !== 'activity') {
+            return $this->render('essayist/tabs/_unavailable.html.twig');
+        }
+
         try {
             $pubkeyHex = (static function (string $npub): string { $npub = strtolower(trim($npub)); if (str_starts_with($npub, 'nostr:')) { $npub = substr($npub, 6); } return PublicKey::fromBech32($npub)?->toHex() ?? throw new \InvalidArgumentException('Not a valid npub'); })((string) ($user->getUserIdentifier()));
-        } catch (\Throwable $e) {
-            $logger->error('EssayistHome: failed to convert npub', ['error' => $e->getMessage()]);
-        }
+            $mutedPubkeys = $userMuteListService->getMutedPubkeysStrict($pubkeyHex);
+            $activity = $memberActivityService->getRecentActivity(60);
+            $pubkeys = array_map(static fn (array $item): string => (string) $item['event']->getPubkey(), $activity);
+            $excluded = array_merge($mutedPubkeys, $authorAccess->suppressedPubkeys($pubkeys));
+            $activity = array_values(array_filter(
+                $activity,
+                static fn (array $item): bool => !in_array(strtolower((string) $item['event']->getPubkey()), $excluded, true),
+            ));
 
-        // Resolve the user's mute list once; applies to all tabs.
-        $mutedPubkeys = [];
-        if ($pubkeyHex) {
-            try {
-                $mutedPubkeys = $userMuteListService->getMutedPubkeys($pubkeyHex);
-            } catch (\Throwable) {
-                // Non-critical — proceed without muting
-            }
-        }
-
-        return match ($tab) {
-            'follows' => $this->essayistFollowsTab($feedService, $eventRepository, $userProfileService, $redisCacheService, $logger, $pubkeyHex, $mutedPubkeys),
-            'topics'  => $this->essayistTopicsTab($feedService, $nostrClient, $redisCacheService, $logger, $pubkeyHex, $mutedPubkeys),
-            'activity' => $this->essayistActivityTab($memberActivityService),
-            default   => $this->essayistForYouTab($feedService, $eventRepository, $userProfileService, $nostrClient, $redisCacheService, $logger, $pubkeyHex, $mutedPubkeys),
-        };
-    }
-
-    private function essayistActivityTab(EssayistMemberActivityService $memberActivityService): Response
-    {
-        $activity = $memberActivityService->getRecentActivity(60);
-
-        return $this->render('essayist/tabs/_activity.html.twig', [
-            'isLoggedIn' => true,
-            'activity' => $activity,
-        ]);
-    }
-
-    // ── Private tab helpers ────────────────────────────────────────────────
-
-    private function essayistFollowsTab(
-        EssayistFeedService $feedService,
-        EventRepository $eventRepository,
-        UserProfileService $userProfileService,
-        RedisCacheService $redisCacheService,
-        LoggerInterface $logger,
-        ?string $pubkeyHex,
-        array $mutedPubkeys = [],
-    ): Response {
-        if (!$pubkeyHex) {
-            return $this->render('essayist/tabs/_follows.html.twig', [
-                'articles'        => [],
-                'authorsMetadata' => [],
-                'isLoggedIn'      => true,
-                'followCount'     => 0,
+            return $this->render('essayist/tabs/_activity.html.twig', [
+                'isLoggedIn' => true,
+                'activity' => $activity,
             ]);
-        }
-
-        $followedPubkeys = [];
-        try {
-            $followsEvent = $eventRepository->findLatestByPubkeyAndKind($pubkeyHex, KindsEnum::FOLLOWS->value);
-            if ($followsEvent === null) {
-                $followedPubkeys = $userProfileService->getFollows($pubkeyHex);
-            } else {
-                foreach ($followsEvent->getTags() as $tag) {
-                    if (is_array($tag) && ($tag[0] ?? '') === 'p' && isset($tag[1])) {
-                        $followedPubkeys[] = $tag[1];
-                    }
-                }
-            }
         } catch (\Throwable $e) {
-            $logger->error('EssayistHome follows tab: failed to load follows', ['error' => $e->getMessage()]);
+            $logger->error('EssayistHome: local activity unavailable', ['error' => $e->getMessage()]);
+            return $this->render('essayist/tabs/_unavailable.html.twig');
         }
-
-        if (empty($followedPubkeys)) {
-            return $this->render('essayist/tabs/_follows.html.twig', [
-                'articles'        => [],
-                'authorsMetadata' => [],
-                'isLoggedIn'      => true,
-                'followCount'     => 0,
-            ]);
-        }
-
-        $articles = $feedService->fetchByPubkeys($followedPubkeys, 50);
-
-        if (!empty($mutedPubkeys)) {
-            $articles = array_values(array_filter($articles, fn (object $c): bool => !in_array($c->pubkey, $mutedPubkeys, true)));
-        }
-
-        $authorsMetadata = $this->resolveMetadata(array_column($articles, 'pubkey'), $redisCacheService);
-
-        return $this->render('essayist/tabs/_follows.html.twig', [
-            'articles'        => $articles,
-            'authorsMetadata' => $authorsMetadata,
-            'isLoggedIn'      => true,
-            'followCount'     => count($followedPubkeys),
-        ]);
     }
 
-    private function essayistTopicsTab(
-        EssayistFeedService $feedService,
-        NostrClient $nostrClient,
-        RedisCacheService $redisCacheService,
-        LoggerInterface $logger,
-        ?string $pubkeyHex,
-        array $mutedPubkeys = [],
-    ): Response {
-        if (!$pubkeyHex) {
-            return $this->render('essayist/tabs/_topics.html.twig', [
-                'articles'     => [],
-                'interestTags' => [],
-                'isLoggedIn'   => false,
-            ]);
-        }
-
-        $interestTags = [];
-        try {
-            $interestTags = $nostrClient->getUserInterests($pubkeyHex);
-        } catch (\Throwable $e) {
-            $logger->error('EssayistHome topics tab: failed to fetch interests', ['error' => $e->getMessage()]);
-        }
-
-        if (empty($interestTags)) {
-            return $this->render('essayist/tabs/_topics.html.twig', [
-                'articles'     => [],
-                'interestTags' => [],
-                'isLoggedIn'   => true,
-            ]);
-        }
-
-        $articles = $feedService->fetchByTopics($interestTags, 50);
-
-        if (!empty($mutedPubkeys)) {
-            $articles = array_values(array_filter($articles, fn (object $c): bool => !in_array($c->pubkey, $mutedPubkeys, true)));
-        }
-
-        $authorsMetadata = $this->resolveMetadata(array_column($articles, 'pubkey'), $redisCacheService);
-
-        return $this->render('essayist/tabs/_topics.html.twig', [
-            'articles'        => $articles,
-            'authorsMetadata' => $authorsMetadata,
-            'interestTags'    => $interestTags,
-            'isLoggedIn'      => true,
-        ]);
-    }
-
-    private function essayistForYouTab(
-        EssayistFeedService $feedService,
-        EventRepository $eventRepository,
-        UserProfileService $userProfileService,
-        NostrClient $nostrClient,
-        RedisCacheService $redisCacheService,
-        LoggerInterface $logger,
-        ?string $pubkeyHex,
-        array $mutedPubkeys = [],
-    ): Response {
-        if (!$pubkeyHex) {
-            return $this->render('essayist/tabs/_foryou.html.twig', [
-                'articles'        => [],
-                'authorsMetadata' => [],
-                'sourceLabels'    => [],
-                'isLoggedIn'      => false,
-            ]);
-        }
-
-        // coordinate → article card
-        $mergedArticles = [];
-        // coordinate → source label array
-        $sourceLabels = [];
-
-        // ── 1. Follows articles from Essayist relay ──
-        try {
-            $followedPubkeys = [];
-            $followsEvent    = $eventRepository->findLatestByPubkeyAndKind($pubkeyHex, KindsEnum::FOLLOWS->value);
-            if ($followsEvent === null) {
-                $followedPubkeys = $userProfileService->getFollows($pubkeyHex);
-            } else {
-                foreach ($followsEvent->getTags() as $tag) {
-                    if (is_array($tag) && ($tag[0] ?? '') === 'p' && isset($tag[1])) {
-                        $followedPubkeys[] = $tag[1];
-                    }
-                }
-            }
-
-            if (!empty($followedPubkeys)) {
-                $followArticles = $feedService->fetchByPubkeys($followedPubkeys, 60);
-                foreach ($followArticles as $card) {
-                    $coord = $card->pubkey . ':' . $card->slug;
-                    if (!isset($mergedArticles[$coord])) {
-                        $mergedArticles[$coord] = $card;
-                        $sourceLabels[$coord]   = [];
-                    }
-                    if (!in_array('follows', $sourceLabels[$coord], true)) {
-                        $sourceLabels[$coord][] = 'follows';
-                    }
-                }
-            }
-        } catch (\Throwable $e) {
-            $logger->error('EssayistHome for-you: failed to load follows', ['error' => $e->getMessage()]);
-        }
-
-        // ── 2. Topics articles from Essayist relay ──
-        try {
-            $interestTags = $nostrClient->getUserInterests($pubkeyHex);
-            if (!empty($interestTags)) {
-                $topicArticles = $feedService->fetchByTopics($interestTags, 60);
-                foreach ($topicArticles as $card) {
-                    $coord = $card->pubkey . ':' . $card->slug;
-                    if (!isset($mergedArticles[$coord])) {
-                        $mergedArticles[$coord] = $card;
-                        $sourceLabels[$coord]   = [];
-                    }
-                    if (!in_array('interests', $sourceLabels[$coord], true)) {
-                        $sourceLabels[$coord][] = 'interests';
-                    }
-                }
-            }
-        } catch (\Throwable $e) {
-            $logger->error('EssayistHome for-you: failed to load topics', ['error' => $e->getMessage()]);
-        }
-
-        // ── 3. Articles with recent comments from the Essayist relay ──
-        // coordinate → latest_comment_at Unix timestamp (for sorting discussed articles to top)
-        $discussedOrder = [];
-        try {
-            $since       = time() - 7 * 24 * 3600; // last 7 days
-            $coordinates = $eventRepository->findRecentlyCommentedLongformCoordinates($since, 50);
-            if (!empty($coordinates)) {
-                // Extract d-tags and build expected "pubkey:d-tag" coord set.
-                $dTags              = [];
-                $allowedCoordinates = [];
-                foreach ($coordinates as $fullCoord => $latestCommentAt) {
-                    // fullCoord format: 30023:<pubkey>:<d-tag>
-                    $parts = explode(':', $fullCoord, 3);
-                    if (count($parts) === 3) {
-                        $shortCoord           = $parts[1] . ':' . $parts[2]; // pubkey:d-tag
-                        $dTags[]              = $parts[2];
-                        $allowedCoordinates[] = $shortCoord;
-                        $discussedOrder[$shortCoord] = $latestCommentAt;
-                    }
-                }
-                $commentedArticles = $feedService->fetchByDTags($dTags, $allowedCoordinates, 50);
-                foreach ($commentedArticles as $card) {
-                    $coord = $card->pubkey . ':' . $card->slug;
-                    if (!isset($mergedArticles[$coord])) {
-                        $mergedArticles[$coord] = $card;
-                        $sourceLabels[$coord]   = [];
-                    }
-                    if (!in_array('discussed', $sourceLabels[$coord], true)) {
-                        $sourceLabels[$coord][] = 'discussed';
-                    }
-                }
-            }
-        } catch (\Throwable $e) {
-            $logger->error('EssayistHome for-you: failed to load discussed articles', ['error' => $e->getMessage()]);
-        }
-
-        // ── 4. Sort merged articles ──
-        // Remove muted authors across all sources.
-        if (!empty($mutedPubkeys)) {
-            foreach (array_keys($mergedArticles) as $coord) {
-                if (in_array($mergedArticles[$coord]->pubkey, $mutedPubkeys, true)) {
-                    unset($mergedArticles[$coord], $sourceLabels[$coord], $discussedOrder[$coord]);
-                }
-            }
-        }
-
-        // Discussed articles are sorted by latest comment time (most recently active first);
-        // all others fall back to article createdAt, consistent with the global home feed.
-        $articlesArray = array_values($mergedArticles);
-        usort($articlesArray, function (object $a, object $b) use ($discussedOrder): int {
-            $coordA = $a->pubkey . ':' . $a->slug;
-            $coordB = $b->pubkey . ':' . $b->slug;
-            $timeA  = $discussedOrder[$coordA] ?? $a->createdAt->getTimestamp();
-            $timeB  = $discussedOrder[$coordB] ?? $b->createdAt->getTimestamp();
-            return $timeB <=> $timeA;
-        });
-        $articlesArray = array_slice($articlesArray, 0, 60);
-
-        $authorsMetadata = $this->resolveMetadata(array_column($articlesArray, 'pubkey'), $redisCacheService);
-
-        return $this->render('essayist/tabs/_foryou.html.twig', [
-            'articles'        => $articlesArray,
-            'authorsMetadata' => $authorsMetadata,
-            'sourceLabels'    => $sourceLabels,
-            'isLoggedIn'      => true,
-        ]);
-    }
-
-    /**
-     * Batch-resolve author metadata from Redis cache.
-     *
-     * @param  string[]  $pubkeys
-     * @return array<string, \stdClass>
-     */
-    private function resolveMetadata(array $pubkeys, RedisCacheService $redisCacheService): array
-    {
-        $pubkeys = array_values(array_unique(array_filter($pubkeys, fn (string $pk): bool => PublicKey::fromHex(strtolower(trim((string) ($pk)))) !== null)));
-        if (empty($pubkeys)) {
-            return [];
-        }
-        $raw  = $redisCacheService->getMultipleMetadata($pubkeys);
-        $meta = [];
-        foreach ($raw as $pk => $m) {
-            $meta[$pk] = $m instanceof UserMetadata ? $m->toStdClass() : $m;
-        }
-        return $meta;
-    }
 }
-

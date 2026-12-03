@@ -16,7 +16,11 @@
             {% endif %}
         </div>
 
-        {% if articles is empty %}
+        {% if feedUnavailable|default(false) %}
+            <div class="essayist-feed-empty" role="status">
+                <p>{{ 'essayist.feed.unavailable'|trans }}</p>
+            </div>
+        {% elseif articles is empty %}
             <div class="essayist-feed-empty">
                 <p>{{ 'essayist.feed.empty'|trans }}</p>
                 <a class="btn" href="{{ path('app_static_essayist') }}">{{ 'essayist.feed.backToLanding'|trans }}</a>
@@ -34,4 +38,3 @@
         <a href="{{ path('app_static_essayist') }}" class="btn btn--sm">{{ 'essayist.feed.backToLanding'|trans }}</a>
     </nav>
 {% endblock %}
-

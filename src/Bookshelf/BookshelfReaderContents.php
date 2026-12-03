@@ -8,7 +8,6 @@ use App\Entity\Event;
 use App\Repository\EventRepository;
 use App\Repository\HiddenCoordinateRepository;
 use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
-use App\Service\Nostr\NostrClient;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryApiException;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryApiClientInterface;
@@ -26,15 +25,9 @@ final readonly class BookshelfReaderContents
     public const PAGE_SIZE = 5;
     public const MAX_PAGES = self::MAX_ENTRIES / self::PAGE_SIZE;
     private const MAX_DEPTH = 6;
-    private const MAX_RELAY_GROUPS = 20;
-    private const RELAY_FILTER_LIMIT = 200;
     private const MAX_API_PASSES = 3;
-    private const EXACT_CACHE_TTL = 365 * 86400;
-    private const COORDINATE_CACHE_TTL = 30 * 86400;
 
     public function __construct(
-        private MercuryApiClientInterface $api,
-        private NostrClient $nostr,
         private EventRepository $events,
         private ContentAuthorAccessPolicy $authors,
         private HiddenCoordinateRepository $hidden,
@@ -42,7 +35,6 @@ final readonly class BookshelfReaderContents
         private MercuryApiClientInterface $booksApi,
         #[Autowire(service: 'cache.app')]
         private CacheItemPoolInterface $cache = new NullAdapter(),
-        private ?BookshelfMercuryCoordinates $mercuryCoordinates = null,
     ) {}
 
     public function source(string $id): ?object
@@ -52,34 +44,16 @@ final readonly class BookshelfReaderContents
             return $cached;
         }
         $local = $this->events->findByIds([$id])[$id] ?? null;
-        if ($local instanceof Event && $local->getKind() === 30040) {
-            $source = $this->wireEvent($local);
-            $this->rememberEvent($source);
-            return $source;
+        if ($local instanceof Event && $local->getId() === $id && $local->getKind() === 30040) {
+            return $this->wireEvent($local);
         }
-        foreach ([$this->booksApi, $this->api] as $client) {
-            try {
-                $event = $client->getEvent($id);
-                if ($event !== null && $event->id === $id && $event->kind === 30040) {
-                    $source = (object) $event->toArray();
-                    $this->rememberEvent($source);
-                    return $source;
-                }
-            } catch (MercuryApiException $exception) {
-                $this->logger->warning('Could not read the bookshelf index from an API.', ['exception' => $exception]);
-            }
-        }
-
         try {
-            foreach ($this->nostr->getLocalEvents([['kinds' => [30040], 'ids' => [$id], 'limit' => 1]]) as $event) {
-                if (($event->id ?? null) === $id && ($event->kind ?? null) === 30040) {
-                    $this->rememberEvent($event);
-
-                    return $event;
-                }
+            $event = $this->booksApi->getEvent($id);
+            if ($event !== null && $event->id === $id && $event->kind === 30040) {
+                return (object) $event->toArray();
             }
-        } catch (\Throwable $exception) {
-            $this->logger->warning('Could not read the bookshelf index from the local relay.', ['exception' => $exception]);
+        } catch (MercuryApiException $exception) {
+            $this->logger->warning('Could not read the bookshelf index from the Books API.', ['exception' => $exception]);
         }
 
         return null;
@@ -197,10 +171,7 @@ final readonly class BookshelfReaderContents
             ];
         }
 
-        $outline = ['entries' => $entries, 'hasNext' => false, 'truncated' => count($references) > self::MAX_ENTRIES];
-        $this->cacheWrite($key, $outline, self::EXACT_CACHE_TTL);
-
-        return $outline;
+        return ['entries' => $entries, 'hasNext' => false, 'truncated' => count($references) > self::MAX_ENTRIES];
     }
 
     /** @param callable(): string $render */
@@ -211,10 +182,7 @@ final readonly class BookshelfReaderContents
         if (is_string($cached)) {
             return $cached;
         }
-        $html = $render();
-        $this->cacheWrite($key, $html, self::EXACT_CACHE_TTL);
-
-        return $html;
+        return $render();
     }
 
     /** @return array<string, mixed>|null */
@@ -451,10 +419,6 @@ final readonly class BookshelfReaderContents
                 'key' => $coordinate . "\0" . ($invalid ? 'invalid' : ($pin ?? 'latest')),
             ];
         }
-        if ($key !== null) {
-            $this->cacheWrite($key, $refs, self::EXACT_CACHE_TTL);
-        }
-
         return $refs;
     }
 
@@ -489,12 +453,6 @@ final readonly class BookshelfReaderContents
         $local = $this->events->findBookshelfReaderTargets(array_keys($coordinates), array_keys($ids));
         $events = array_map($this->wireEvent(...), array_values($local['coordinates'] + $local['eventIds']));
         $localMatches = $this->matchTargets($uncached, $events);
-        foreach ($localMatches as $event) {
-            if ($event->kind === 30040 || isset($ids[$event->id])) {
-                // Opened indexes and pinned sections can serve later exact-ID reads.
-                $this->rememberEvent($event);
-            }
-        }
         $result += $localMatches;
         foreach ($uncached as $ref) {
             if ($ref['pin'] !== null || isset($result[$ref['key']])) {
@@ -511,100 +469,17 @@ final readonly class BookshelfReaderContents
         if ($missing === []) {
             return $result;
         }
-        foreach ([[$this->booksApi, true], [$this->api, false]] as [$client, $orderedCoordinates]) {
-            $passes = $wholeLevel ? 1 : self::MAX_API_PASSES;
-            for ($pass = 0; $pass < $passes; ++$pass) {
-                $unresolved = array_values(array_filter($missing, static fn (array $ref): bool => !isset($result[$ref['key']])));
-                if ($unresolved === []) {
-                    break 2;
-                }
-                // The Books API provides the timestamp and ID ordering. The
-                // separate Mercury coordinate lookup can inspect tied results.
-                $matched = $this->matchTargets($unresolved, $this->apiTargets(
-                    $client, $unresolved, $orderedCoordinates, $wholeLevel,
-                ));
-                if ($matched === []) {
-                    break;
-                }
-                $result += $matched;
+        $passes = $wholeLevel ? 1 : self::MAX_API_PASSES;
+        for ($pass = 0; $pass < $passes; ++$pass) {
+            $unresolved = array_values(array_filter($missing, static fn (array $ref): bool => !isset($result[$ref['key']])));
+            if ($unresolved === []) {
+                break;
             }
-        }
-        if ($wholeLevel && $this->mercuryCoordinates !== null) {
-            $unresolved = array_values(array_filter($missing, static fn (array $ref): bool =>
-                $ref['pin'] === null && !isset($result[$ref['key']])
-            ));
-            foreach ($this->levelCoordinateBatches($unresolved, 50) as [$author, $batch]) {
-                $events = $this->mercuryCoordinates->findBatch(30041, $author, $batch, max(16, 2 * count($batch)));
-                if ($events === null) {
-                    break;
-                }
-                $result += $this->matchTargets($unresolved, $events);
+            $matched = $this->matchTargets($unresolved, $this->apiTargets($this->booksApi, $unresolved, $wholeLevel));
+            if ($matched === []) {
+                break;
             }
-        } elseif ($this->mercuryCoordinates !== null) {
-            $checked = [];
-            foreach ($missing as $ref) {
-                if ($ref['pin'] !== null || isset($result[$ref['key']]) || isset($checked[$ref['coordinate']])) {
-                    continue;
-                }
-                $checked[$ref['coordinate']] = true;
-                $result += $this->matchTargets([$ref], $this->mercuryCoordinates->find(
-                    $ref['kind'], $ref['pubkey'], $ref['identifier'],
-                ));
-            }
-        }
-        $missingIds = $missingCoordinates = [];
-        foreach ($missing as $ref) {
-            if (isset($result[$ref['key']])) {
-                continue;
-            }
-            if ($ref['pin'] !== null) {
-                $missingIds[$ref['pin']] = true;
-            } else {
-                $missingCoordinates[$ref['coordinate']] = true;
-            }
-        }
-        $groups = [];
-        $filters = [];
-        $skippedCoordinates = 0;
-        foreach (array_chunk(array_keys($missingIds), self::RELAY_FILTER_LIMIT) as $batch) {
-            $filters[] = ['kinds' => [30040, 30041], 'ids' => $batch, 'limit' => count($batch)];
-        }
-        foreach (array_keys($missingCoordinates) as $coordinate) {
-            [$kind, $pubkey, $identifier] = explode(':', $coordinate, 3);
-            $group = $kind . ':' . $pubkey;
-            if (!isset($groups[$group]) && count($groups) >= self::MAX_RELAY_GROUPS) {
-                ++$skippedCoordinates;
-                continue;
-            }
-            $groups[$group][] = $identifier;
-        }
-        foreach ($groups as $group => $identifiers) {
-            [$kind, $pubkey] = explode(':', $group, 2);
-            foreach (array_chunk($identifiers, self::RELAY_FILTER_LIMIT) as $batch) {
-                $filters[] = ['kinds' => [(int) $kind], 'authors' => [$pubkey], '#d' => $batch, 'limit' => count($batch)];
-            }
-        }
-        if ($skippedCoordinates > 0) {
-            $this->logger->warning('Bookshelf relay lookup reached its author and kind limit.', [
-                'remaining_coordinates' => $skippedCoordinates,
-            ]);
-        }
-        if ($filters !== []) {
-            try {
-                $result += $this->matchTargets($missing, $this->nostr->getLocalEvents($filters));
-            } catch (\Throwable $exception) {
-                $this->logger->warning('Could not resolve Bookshelf references from the local relay.', ['exception' => $exception]);
-            }
-        }
-        foreach ($missing as $ref) {
-            $event = $result[$ref['key']] ?? null;
-            if ($event === null) {
-                continue;
-            }
-            $this->rememberEvent($event);
-            if ($ref['pin'] === null) {
-                $this->cacheWrite('coordinate:' . $ref['coordinate'], (array) $event, self::COORDINATE_CACHE_TTL);
-            }
+            $result += $matched;
         }
         return $result;
     }
@@ -625,14 +500,6 @@ final readonly class BookshelfReaderContents
             ? (object) $cached : null;
     }
 
-    private function rememberEvent(object $event): void
-    {
-        if (is_string($event->id ?? null) && preg_match('/^[0-9a-f]{64}$/D', $event->id) === 1
-            && $this->coordinate($event) !== null) {
-            $this->cacheWrite('event:' . $event->id, (array) $event, self::EXACT_CACHE_TTL);
-        }
-    }
-
     private function cacheRead(string $key): mixed
     {
         try {
@@ -644,24 +511,11 @@ final readonly class BookshelfReaderContents
         }
     }
 
-    private function cacheWrite(string $key, mixed $value, int $ttl): void
-    {
-        try {
-            $item = $this->cache->getItem('bookshelf_reader_v1_' . hash('sha256', $key));
-            $item->set($value)->expiresAfter($ttl);
-            if (!$this->cache->save($item)) {
-                $this->logger->warning('Bookshelf reader cache write failed.');
-            }
-        } catch (CacheException $exception) {
-            $this->logger->warning('Bookshelf reader cache write failed.', ['exception' => $exception]);
-        }
-    }
-
     /**
      * @param list<array<string, mixed>> $refs
      * @return list<object>
      */
-    private function apiTargets(MercuryApiClientInterface $client, array $refs, bool $orderedCoordinates, bool $wholeLevel): array
+    private function apiTargets(MercuryApiClientInterface $client, array $refs, bool $wholeLevel): array
     {
         $events = [];
         foreach ([30040, 30041] as $kind) {
@@ -671,17 +525,14 @@ final readonly class BookshelfReaderContents
                 $events = array_merge($events, $this->apiEvents(fn (): array => $kind === 30040
                     ? $client->getPublicationEventsByIds($ids) : $client->getEventsByIds($ids)));
             }
-            $unpinned = $orderedCoordinates
-                ? array_values(array_filter($matching, static fn (array $ref): bool => $ref['pin'] === null))
-                : [];
+            $unpinned = array_values(array_filter($matching, static fn (array $ref): bool => $ref['pin'] === null));
             if ($wholeLevel && $unpinned !== []) {
                 $events = array_merge($events, $this->fetchLevelCoordinates($client, $unpinned));
                 continue;
             }
             $seen = [];
             foreach ($unpinned as $ref) {
-                // Mercury strips blank identifiers and otherwise turns this
-                // into a broad author-only query. Let exact relay lookup handle it.
+                // Avoid turning a blank identifier into a broad author-only query.
                 if (trim($ref['identifier']) === '' || isset($seen[$ref['coordinate']])) {
                     continue;
                 }

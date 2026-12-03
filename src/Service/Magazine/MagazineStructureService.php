@@ -49,7 +49,7 @@ final readonly class MagazineStructureService
 
     public function findLatestIndexBySlug(string $slug): ?Event
     {
-        $conn = $this->eventRepository->getEntityManager()->getConnection();
+        $conn = $this->eventRepository->getConnection();
 
         $row = $conn->executeQuery(
             'SELECT * FROM event e WHERE e.kind = :kind AND e.d_tag = :slug ORDER BY e.created_at DESC LIMIT 1',

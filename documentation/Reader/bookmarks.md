@@ -19,8 +19,15 @@ Kind 10003 events were not being deduplicated in the bookmarks display. If a use
 1. **Display-time deduplication** in `BookmarksController::loadBookmarks()`: after querying bookmark events from the DB, the controller now deduplicates:
    - Kind 10003 (replaceable): keeps only the newest event per pubkey+kind
    - Kinds 30003–30006 (parameterized replaceable): keeps only the newest event per pubkey+kind+dTag
-2. **Automatic cleanup**: stale duplicate events detected during deduplication are deleted from the database in the same request.
+2. The page reads at most 50 local events in descending creation-time order before deduplication; it does not delete old revisions, dispatch synchronization, or poll for updates. A missing list means it is not available locally, not necessarily absent from relays.
 3. **Ingestion-time deduplication**: the `GenericEventProjector` already handles this for newly ingested events via `removeOlderReplaceableVersions()`.
+
+The authenticated `/api/bookmarks/current` GET also reads only the latest local
+kind 10003 event for that owner. Explicit signed publishing is unchanged.
+Individual bookmark previews have separate behavior: an unresolved `e` reference
+shows local unavailability without fetching, while an unresolved `a` preview may automatically
+request the deferred preview API. Those target-resolution behaviors are not
+part of the local bookmark-list read.
 
 ## Feature: Bookmark Button on Articles
 
@@ -75,9 +82,8 @@ Within `BookmarkItemResolver`, coordinate bookmarks use the same standalone
 signed list-removal control as event/profile/topic bookmarks: the compact
 preview has no article-card `Bookmarked` shortcut. Other article-card surfaces
 retain their existing shortcut.
-`BookmarkItemResolver` remains a Live Component only for lazy event fetching;
-bookmark removal is deliberately not a LiveAction because the server cannot
-sign on the user's behalf.
+`BookmarkItemResolver` is a static component. Bookmark removal uses the browser
+signer because the server cannot sign on the user's behalf.
 
 ### Bounded Step 5: BookmarkItemResolver previews
 
@@ -98,11 +104,10 @@ The initial slice migrated only
   public-kind allowlist before presentation. Longform additionally requires the
   exact matching Article projection and entitlement. Warnings produce a
   metadata-free notice; denied/failed targets fail closed.
-- A missing `e` reference **does not mount NostrEmbed**: its existing explicit
-  `fetchEvent` LiveAction button remains. Ordinary mount/render does not fetch
-  or persist it. The action still passes the stored relay hint, persists a
-  successful result, and keeps its existing missing/error messages. Newly
-  resolved events then pass through the same shared preview checks.
+- A missing `e` reference **does not mount NostrEmbed**: it displays the original
+  reference and a local-unavailability notice. The former synchronous relay
+  fetch and unverified persistence LiveAction has been removed; there is no
+  automatic or user-triggered fallback here.
 - Cold `a` references retain the shared deferred-placeholder behavior; this
   does not add synchronous relay work to rendering. Local coordinate selection
   and deferred API specialist parity retain the limitations documented in
@@ -126,8 +131,8 @@ relay hints, row layout, count, signed tags/content, removal controls, and
 signer/publish configuration are retained. The resolver explicitly accepts its
 reference inputs in `mount()`, because Twig invokes mount before assigning
 remaining public properties. Thus a local exact event enters the guarded shared
-preview immediately rather than incorrectly showing Fetch. Cold/missing and DB
-error rows keep their existing explicit Fetch/error behavior; rendering adds no
+preview immediately. Cold/missing and DB
+error rows retain their unavailable/error states; rendering adds no
 network or persistence and does not fall forward to a coordinate revision.
 
 The controller, owner inventory, routes, and signed publish endpoint are
@@ -135,16 +140,15 @@ unchanged. The page passes each local `e` target from the controller's existing
 `findByIds()` / `resolvedEvents` batch through the resolver into `NostrEmbed`.
 Both layers validate the target against the original exact ID; a mismatched
 target fails closed without a latest-revision fallback. These are mount-only
-server inputs, not LiveProps or serialized Event snapshots. Live actions still
-perform their own local lookup and do not accept a browser-supplied Event.
+server inputs, not serialized browser-supplied Event snapshots.
 
 Pre-resolved local occurrences, including duplicate IDs, perform **zero**
 additional Event lookups during page rendering. Non-batched/cold `e` rows retain
-their resolver lookup and explicit Fetch/error behavior. A resolver-found Event
+their resolver lookup and unavailable/error behavior. A resolver-found Event
 is also reused by the embed instead of being queried twice. Shared access,
 warning, and exact Article projection/entitlement checks still run per preview;
 this is Event lookup reuse, not an authorization cache. Policy and Article
-queries are not batched by this change. LiveAction redesign, other bookmark
+queries are not batched by this change. Other bookmark
 implementations, and global partial replacement remain outside this slice.
 
 #### Validation
@@ -153,36 +157,28 @@ implementations, and global partial replacement remain outside this slice.
 resolver, compiled Twig component tags, `NostrEmbed`, access policy, and shared
 preview templates with mocked local repositories/network/persistence. Only
 profile markup, icons, and the unrelated content filter are stubbed. Coverage
-includes exact local identity, explicit missing-event fetching and relay
-errors/success, DB errors, cold/local coordinates and relay hints, malformed
+includes exact local identity, missing-event local absence without an action,
+DB errors, cold/local coordinates and relay hints, malformed
 coordinates, unauthorized drafts, absent longform projections, suppression,
 warnings, and profile/topic/removal parity.
 
-Targeted Docker validation passes **230 PHPUnit tests / 1,610 assertions**
-across this suite and the existing shared preview, policy, filter,
-comment-context, deferred runtime, and API suites. PHP syntax, all four reused
-Twig templates, and `lint:container` pass. This is not a live-browser signer,
-Live Component HTTP hydration, live relay, worker, or end-to-end database test.
-The existing LiveAction implementation is intentionally not redesigned here.
+The targeted tests do not exercise a live-browser signer, live relay, worker,
+or end-to-end database.
 
 The follow-up also renders the actual compiled bookmarks-page body with real
 resolver mounting, shared previews, and policy (only the unrelated layout is
 replaced). It supplies the controller-shaped pre-resolved map and verifies that
 it cannot bypass policy, exact-ID navigation, mixed `e`/`a`/`p`/`t` order and
-duplicates, cold-event Fetch, DB errors, row/removal layout, original signed
+duplicates, cold-event absence, DB errors, row/removal layout, original signed
 tags/content and signer configuration, suppression, scoped events, missing
 longform projections, public versus exclusive exact Article projections, and
 metadata-free warnings. The component is registered
-as static in this harness to omit Live HTTP transport; its real PHP class,
+as static in this harness; its real PHP class,
 mount, and template are used. Existing shared component tests separately cover
 exact Article entitlement and the full preview policy.
 
-Follow-up Docker validation after restoring batch reuse passes
-**86 PHPUnit tests / 618 assertions**:
-28 resolver/page tests, 35 shared `NostrEmbed` tests, and 23 preview-access-policy
-tests. The page, resolver, and shared embed pass Twig lint; the changed PHP
-files pass syntax checks, and `lint:container` passes. Browser signer and Live
-HTTP hydration remain unverified.
+The page and resolver pass Twig lint and `lint:container`; browser signer
+integration remains unverified.
 
 Query-count expectations cover 20 local occurrences across distinct and
 duplicate IDs with no Event repository calls, mixed local/cold rows with only
@@ -198,8 +194,8 @@ cannot bypass exact identity checks.
 - `templates/components/Molecules/ArticleSocialActions.html.twig` — article-page bookmark button
 - `templates/pages/article.html.twig` — bookmark button placement
 - `templates/pages/my-bookmarks.html.twig` — ordered bookmark rows using the resolver, including formerly pre-resolved exact events
-- `templates/components/Organisms/BookmarkItemResolver.html.twig` — compact shared event/address previews with explicit missing-event Fetch and signed removal controls
-- `tests/Unit/Twig/Components/Organisms/BookmarkItemResolverTest.php` — resolver action and real shared-component template regression coverage
+- `templates/components/Organisms/BookmarkItemResolver.html.twig` — compact shared event/address previews, local absence, and signed removal controls
+- `tests/Unit/Twig/Components/Organisms/BookmarkItemResolverTest.php` — resolver and real shared-component template regression coverage
 - `translations/messages.{en,de,es,fr,it,sl}.yaml` — bookmark translations
 
 ## Card shortcuts and pending publication

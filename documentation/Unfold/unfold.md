@@ -49,13 +49,34 @@ Themes use Handlebars templates rendered by `HandlebarsRenderer`. Theme assets a
 
 ## Caching
 
-`StaleWhileRevalidateCache` serves cached content immediately while refreshing in the background. Warm-up runs every 30 minutes via cron.
+Hosted page and discovery reads use existing cache entries, including stale
+entries, without writing or scheduling a refresh. On a miss or placeholder,
+they compute from locally persisted events in memory; missing publications show
+the loading placeholder and missing references are omitted. Rendered HTML is
+sanitized in memory on a cache miss. Missing or outdated compiled themes are
+also compiled in memory rather than written on a request.
+
+Hosts must implement `LocalEventReadGatewayInterface` for event hydration during
+page reads. A host without it can serve already cached data and graph results,
+but cannot fall back to the potentially network-capable `EventReadGatewayInterface`.
+Host implementations of tree, profile, comment and markdown contracts used for
+rendering must likewise be local-only. Newsroom's adapters use local event and
+profile reads; explicit publishing and background refresh retain their own
+network-capable paths.
+
+Warm-up runs every 30 minutes via cron. The cache's passive `read` and explicit
+`refresh` APIs separate page reads from synchronous warming. Legacy `get` retains
+its original SWR behavior for non-page callers.
 
 The `SiteConfigCacheWarmer` performs the following steps when warming:
 
-1. **Network refresh**: Fetches the latest magazine and category events from relays and ingests them into the local DB + graph tables (`current_record`, `parsed_reference`). This ensures the graph layer has up-to-date references before cache population.
-2. **SiteConfig reload**: Invalidates and reloads the SiteConfig from the freshly updated DB.
-3. **Content cache warm**: Invalidates and repopulates the SWR cache for categories, category posts, and home posts using the graph layer (now guaranteed to be current).
+1. **Network refresh**: When the host supplies `PublicationRefreshInterface`, it can fetch and ingest available publication events into local storage and graph tables. Refresh can fail or be incomplete.
+2. **SiteConfig reload**: Explicitly refreshes the cached root config from local storage, or from the generic gateway when the host has no local gateway.
+3. **Content cache warm**: Invalidates and explicitly repopulates category, nested category, and root content caches. A generic host without a local gateway may use its network-capable gateway during this explicit operation.
+
+Local misses remain misses until events are ingested or a subsequent warm
+populates caches; no page read starts network work. Existing cached entries can
+remain stale until invalidation, expiry, or warming.
 
 ## Zaps on Unfold Pages
 
@@ -83,6 +104,7 @@ validation remain future work, separate from the completed internal Composer
 extraction. Package specs in `packages/unfold-bundle/Specs/` record planned
 extensions and remaining portability work.
 
-Hosts supply cache pools and writable compiled-template cache storage; themes
-remain read-only package resources. Cron scheduling and container configuration
-stay in the host application.
+Hosts supply cache pools; themes remain trusted, read-only package resources.
+Previously compiled templates may still be read from the configured cache
+directory, but page rendering does not populate it. Cron scheduling and container
+configuration stay in the host application.

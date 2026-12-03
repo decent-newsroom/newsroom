@@ -433,7 +433,7 @@ class RoleController extends AbstractController
 
         $metadataMap = [];
         if (!empty($hexPubkeys)) {
-            $metadataMap = $redisCacheService->getMultipleMetadata($hexPubkeys);
+            $metadataMap = $redisCacheService->getMultipleMetadata($hexPubkeys, refreshOnMiss: false);
         }
 
         $result = [];

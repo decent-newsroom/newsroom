@@ -55,6 +55,12 @@ Articles can be added via:
 - **naddr**: `nostr:naddr1...` or plain `naddr1...`
 - **coordinate**: `30023:pubkey:slug`
 
+The compose Live actions add coordinates to the session draft without contacting
+relays or checking whether an article is stored locally. Relay hints in an
+`naddr` are not used; an unresolved article remains a coordinate until it is
+available locally through another path. A successful add confirms only the
+draft change, not article availability. No asynchronous fetch is queued.
+
 ## Types
 
 - **standalone**: Independent reading list published to user's relays

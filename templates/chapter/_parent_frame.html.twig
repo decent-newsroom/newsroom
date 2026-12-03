@@ -4,9 +4,9 @@
             <span class="text-muted">{{ 'chapter.parent_book.label'|trans }}</span>
             {% if parentPublication.eventId %}
                 <a href="{{ path('bookshelf_read_native_fallback', {id: parentPublication.eventId}) }}"
-                   data-turbo-frame="_top">{{ parentPublication.title ?: 'relay_feed.untitled'|trans }}</a>
+                   data-turbo-frame="_top">{{ parentPublication.title ?: 'event_workspace.preview.untitled'|trans }}</a>
             {% else %}
-                <span>{{ parentPublication.title ?: 'relay_feed.untitled'|trans }}</span>
+                <span>{{ parentPublication.title ?: 'event_workspace.preview.untitled'|trans }}</span>
             {% endif %}
         </section>
     {% endif %}

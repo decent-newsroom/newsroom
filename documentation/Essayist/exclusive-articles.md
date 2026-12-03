@@ -109,11 +109,11 @@ Every public listing/search method on `ArticleRepository` takes an
 | `findArticlesWithComments`      | exclude exclusives                                 |
 
 A member-only feed that wants to *include* exclusives must pass `true`
-explicitly. The current Essayist surfaces (`/essayist/feed`, `/essayist/home`,
-the "Latest from Essayist" widget) read from `strfry-essayist` directly via
-`EssayistFeedService`, but DB-backed member feeds — and any future
-member-only search — can opt in via this parameter so their exclusives are
-not accidentally dropped.
+explicitly. The Essayist article surfaces are currently unavailable rather than
+reading `strfry-essayist` on page load. This flag controls access; it does not
+establish that an article was received from the Essayist relay, so it cannot
+alone define a replacement member feed. Any future member-only search can opt
+in via this parameter so exclusives are not accidentally dropped.
 
 `findOneBy(['slug' => …, 'pubkey' => …])` and the other Doctrine magic finders
 do **not** filter automatically: the single-article view in
@@ -169,4 +169,3 @@ should not yet receive exclusive content.
 - Outbound publishing is unaffected. If you want an event to never leave the
   Essayist relay, use the editor's "Publish ONLY to Essayist" toggle (it adds
   the NIP-70 `["-"]` tag and skips the local relay mirror).
-

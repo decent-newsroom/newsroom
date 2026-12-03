@@ -23,11 +23,14 @@ final class CoordinatePreviewTest extends TestCase
         $articleRepository->expects(self::never())->method('createQueryBuilder');
 
         $component = new ArticleFromCoordinate($articleRepository);
-        $component->mount('30041:' . str_repeat('a', 64) . ':intro');
+        $component->mount('30041:' . str_repeat('a', 64) . ':intro', true, ['wss://hint.example'], 'weekly');
 
         self::assertNull($component->article);
         self::assertNull($component->error);
         self::assertSame('30041', $component->parsedKind);
+        self::assertTrue($component->autoFetch);
+        self::assertSame(['wss://hint.example'], $component->relayHints);
+        self::assertSame('weekly', $component->mag);
     }
 
     public function testChapterPreviewKeepsRelayHintsAndResolvesStoredEvent(): void
@@ -102,7 +105,7 @@ final class CoordinatePreviewTest extends TestCase
             ->with(30041, $pubkey, 'intro')->willReturn(null);
         $booksLookup = $this->createMock(BooksChapterLookup::class);
         $booksLookup->expects(self::once())->method('find')
-            ->with($pubkey, 'intro')->willReturn($chapter);
+            ->with($pubkey, 'intro', false)->willReturn($chapter);
 
         $component = new ChapterFromCoordinate($eventRepository, $booksLookup, new NostrNip19Service(), new NullLogger());
         $component->mount('30041:' . $pubkey . ':intro');

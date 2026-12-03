@@ -19,23 +19,35 @@ update the local directory. Opening the page reads that copy. A directory
 published elsewhere appears after the instance syncs it.
 
 My Books resolves up to 10 references per page in signed order. The Decent
-Newsroom Books API receives the page lookup first. Mercury receives the
-remaining references, and the configured local strfry relay receives one
-subscription for any remaining IDs and coordinates. Each HTTP filter has a
-two-second budget and a single attempt. Successful matches survive a later
-provider failure.
+Newsroom Books API receives the page lookup first. Remaining references use
+one bounded local Event database lookup. This page never queries Mercury,
+strfry, relay hints, or a relay gateway, and never dispatches discovery or
+persists results. Only the read-only `/books/api` endpoint is permitted here;
+the separately configured Mercury `/api` service is not that endpoint.
+Each Books API HTTP filter has a two-second budget and a single attempt.
+Successful matches survive a later provider failure. A healthy miss remains a
+missing reference; API or database failures without any readable cards report
+the list as unavailable. Partial readable results remain available, with their
+missing count.
 
 Explicit `e` references and `a[3]` version pins stay bound to their exact event
 IDs. A pinned address result must also match its coordinate. Unpinned
 coordinates use the first provider that resolves them. When a provider returns
 multiple candidates, the newest timestamp wins, with the lowest event ID as
 the tiebreaker. This keeps refresh work off the page at the cost of seeing a
-newer unpinned revision only once an earlier provider indexes it or stops
-returning the older revision.
+newer unpinned revision only once the Books API indexes it or stops returning
+the older revision. A cold exact pin is missing even when the database holds a
+newer revision at that coordinate. Local candidates must retain a valid event
+shape and signed `d` tag; a derived database identifier cannot manufacture a
+book. Scoped indexes, suppressed authors, and hidden coordinates do not expose
+cards and count as missing. Existing card ordering, coordinate deduplication,
+and per-reference match counting are retained. Other API consumers are outside
+this My Books policy.
 
 
 When a reader opens a book, the continuous reader obtains its exact kind
-`30040` source from local storage, the Books API/Mercury or relays. The reader
+`30040` source from the exact-event cache, the local Event database or the
+read-only Books API. The reader
 displays direct kind `30040` and `30041` references in
 signed tag order. Nested indexes start collapsed, using their signed identifier
 as the label. Opening one loads its outline, introduction, and direct chapter
@@ -44,21 +56,15 @@ index has its own table of contents. Repeated references remain separate
 occurrences. Missing or invalid references stay visible as unavailable;
 version pins are resolved only by their exact event IDs and must match the
 referenced coordinate. Root and pinned event reads start with the exact-ID
-cache. Cold exact IDs and unpinned targets can use local storage, the Books API,
-Mercury and the reader's relay fallback. The chapter lookup batches exact IDs
-and groups nonblank chapter identifiers by author. The Books API orders
-revisions by newest timestamp and then lowest event ID. Unresolved chapters
-can use grouped Mercury lookups. A single nested-index miss uses its exact
-kind, author, and identifier in Mercury.
-It returns a bounded, timestamp-ordered set so the reader can choose the
-lowest event ID among equal-time revisions. A full set whose cutoff is tied
-for newest falls through to the local relay. Exact-ID lookups retain both APIs.
-Each HTTP operation has a two-second budget. Blank identifiers go to the local
-relay so API clients cannot turn them into broad author-only queries.
-Metadata-only indexes can still render a reader shell. The reader sends one
-short local strfry subscription per unresolved lookup, with at most 20 distinct
-author/kind groups, and skips relay discovery and signed relay hints. Additional
-unresolved references stay visible as unavailable.
+cache. Cold exact IDs and unpinned targets use the local Event database, then
+the read-only Books API for unresolved references. The chapter lookup batches
+exact IDs and groups nonblank chapter identifiers by author. The Books API
+orders revisions by newest timestamp and then lowest event ID. Each HTTP
+operation has a two-second budget. Blank identifiers can resolve locally but
+are not sent to the API, avoiding broad author-only queries. Misses and API
+outages leave references unavailable; they never fall through to Mercury,
+strfry, relay hints, or a relay gateway. Metadata-only indexes can still render
+a reader shell.
 
 Each reader index renders up to 500 direct occurrences. Nested index events
 load when their disclosures open. Traversal is limited to six levels. Cycles are detected on the current
@@ -84,7 +90,9 @@ previews, and Reading Nook retain their own access policies.
 1. An authenticated reader opens `/bookshelf/my-books`.
 2. `BookshelfDirectoryService` reads the signed directory from local storage and extracts book references.
 3. The controller slices the visible page before requesting publication metadata.
-4. The resolver tries the Books API, Mercury, and local strfry in order, passing unresolved references to each successive source.
+4. The resolver tries the read-only Books API, then resolves only remaining
+   exact IDs and unpinned coordinates from the local Event database. Missing
+   targets stay missing; no relay work or background job is started.
 
 ## Loading one index at a time
 
@@ -112,23 +120,24 @@ not load chapter bodies.
 These are separate HTTP requests, not a new Messenger ingestion pipeline.
 Every fragment still checks its source and traversal access independently.
 Signed order, duplicate occurrences, exact version pins, and unavailable entries
-are retained. Public index TOCs remain local-only; the continuous reader still
-acquires its exact source from local storage, the APIs, or relays.
+are retained. Public index TOCs remain local-only; the continuous reader also
+permits read-only Books API lookups. It does not dispatch acquisition, project
+events, repair data, or write shared read models on these GETs.
 
 ### Reader cache
 
-The continuous reader uses Symfony's persistent filesystem-backed `cache.app`
-pool, shared across requests and users, under versioned `bookshelf_reader_v1_`
-keys. Exact event snapshots, parsed references, and tag-only outlines are
-retained for one year. Successful chapter/index-body conversion is cached for one year by exact
-event ID and content hash, independently of the occurrence's position.
-Repeated or shared occurrences reuse that conversion without sharing DOM IDs.
+The continuous reader can read existing entries in Symfony's shared `cache.app`
+pool under versioned `bookshelf_reader_v1_` keys: exact event snapshots, parsed
+references, tag-only outlines, coordinate results, and converted bodies keyed
+by exact event ID and content hash. It does not populate or refresh these
+entries on a page or fragment read. On a miss it resolves from the local database
+and, where applicable, the read-only Books API, or parses and converts locally.
+Repeated cold bodies may therefore be converted more than once.
 
-Unpinned coordinate lookups reuse their successful resolved event for 30
-days so later revisions can be discovered. Local database revisions take
-precedence over cached coordinate results. Exact version pins use only their
-exact cached event, never the unpinned coordinate mapping. Missing targets and
-conversion failures are not cached, so a retry can recover immediately.
+Local database revisions take precedence over cached unpinned coordinate
+results. Exact version pins use only their exact cached event, never the
+unpinned coordinate mapping. Missing targets and conversion failures are not
+cached, so a retry can recover immediately.
 
 The cache stores data and rendered bodies, not authorization decisions or whole
 HTTP responses. Each request verifies signatures and ancestor relationships and
@@ -136,9 +145,9 @@ checks author suppression, hidden coordinates, scope, and sensitivity before
 using cached content. On a warm chapter traversal, author and coordinate checks
 run in one batch. A cold nested index can require checking the traversed path
 before looking up the next index. Fragment responses remain private/no-store so a
-browser cache cannot bypass those checks. Cache read/write failures are logged;
+browser cache cannot bypass those checks. Cache read failures are logged;
 normal resolution and rendering remain available. Clearing `cache.app` also
-clears the reader cache.
+clears the reader cache; cold reader requests do not rebuild it.
 
 ## Continuous reader layout
 
@@ -264,9 +273,7 @@ Nested-directory traversal and book-content rendering remain out of scope.
 
 ## Configuration
 
-| Parameter / environment variable | Default | Description |
-|---|---|---|
-| `NOSTR_DEFAULT_RELAY` | `ws://strfry:7777` in Docker | Local relay fallback for unresolved My Books publication references |
+The My Books and continuous-reader lookups do not use a relay fallback.
 
 ## Limitations
 

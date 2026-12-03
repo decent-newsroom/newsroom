@@ -66,7 +66,7 @@ Each page owns one feature or operational topic. Pages explicitly labeled as pro
 - [Quality of Life Improvements: Prev/Next Navigation & Back to Top](Reader/qol-prev-next-back-to-top.md)
 - [Reading Nook](Reader/reading-nook.md)
 - [Related Articles Suggestions](Reader/related-articles.md)
-- [Relay Feed](Reader/relay-feed.md)
+- [Raw relay feed retirement](Reader/relay-feed.md)
 - [Single Event Page Details](Reader/single-event-page.md)
 - [Local subscriptions and change feed](Reader/subscriptions.md)
 - [Sitemap](Reader/sitemap.md)

@@ -4,7 +4,7 @@ Background work is split across three Docker services. Each supervisor restarts 
 
 | Service | Supervisor | Work |
 |---|---|---|
-| `worker` | `app:run-workers` | Messenger consumers for content, background tasks, and relay feeds |
+| `worker` | `app:run-workers` | Messenger consumers for content and background tasks |
 | `worker-relay` | `app:run-relay-workers` | Local relay subscriptions for articles, media, magazines, user context, and the configured Essayist relay |
 | `worker-profiles` | `app:run-profile-workers` | Profile refresh daemon and `async_profiles` consumer |
 
@@ -18,10 +18,9 @@ The optional `relay-gateway` service owns persistent external relay connections.
 |---|---|---|
 | `async` | `worker` | Comments, author articles/content, individual event fetches |
 | `async_low_priority` | `worker` | Notification fan-out, media discovery, magazine projection, embed prefetch, highlights, gateway persistence, login sync, relay lists |
-| `async_relay_feeds` | `worker` (three consumers) | Long-running relay feed subscriptions |
 | `async_profiles` | `worker-profiles` | Individual/batch profile projection and cache revalidation |
 
-Consumers recycle after one hour and restart under their supervisor. Memory limits in `RunWorkersCommand` are 256 MB for `async`, 192 MB for background consumers, and 128 MB per relay feed consumer. The profile consumer has a 128 MB limit. Redis stream names are environment-prefixed; consumer names include the container hostname to distinguish replicas. Consult the transport configuration before changing stream limits, retry policy, or concurrency.
+Consumers recycle after one hour and restart under their supervisor. Memory limits in `RunWorkersCommand` are 256 MB for `async` and 192 MB for background consumers. The profile consumer has a 128 MB limit. Redis stream names are environment-prefixed; consumer names include the container hostname to distinguish replicas. Consult the transport configuration before changing stream limits, retry policy, or concurrency.
 
 ## Operation
 
@@ -46,7 +45,7 @@ Article QA/indexing also runs through `articles:post-process`; magazine projecti
 
 ## Troubleshooting
 
-- Check queue routing and the matching service when work stalls; adding an `async` consumer cannot drain `async_profiles` or `async_relay_feeds`.
+- Check queue routing and the matching service when work stalls; adding an `async` consumer cannot drain `async_profiles`.
 - Watch logs for repeated DB connection errors and closed EntityManager failures in long-running processes.
 - Keep local relay subscription IDs distinct to avoid subscriptions interfering with each other.
 - Inspect `src/Command/RunWorkersCommand.php`, `RunRelayWorkersCommand.php`, and `RunProfileWorkersCommand.php` alongside Compose overrides when changing resource limits.

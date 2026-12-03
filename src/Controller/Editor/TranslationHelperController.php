@@ -5,24 +5,29 @@ declare(strict_types=1);
 namespace App\Controller\Editor;
 
 use App\Entity\Article;
+use App\Enum\KindsEnum;
 use App\Service\Cache\RedisCacheService;
-use App\Service\Nostr\NostrClient;
-use Doctrine\ORM\EntityManagerInterface;
-use Psr\Log\LoggerInterface;
 use App\Service\Nostr\NostrKeyService;
 use App\Service\Nostr\NostrNip19Service;
+use App\Service\Reader\ArticleAccessService;
+use App\Service\Reader\ContentAuthorAccessPolicy;
+use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 class TranslationHelperController extends AbstractController
 {
     public function __construct(
-        private readonly NostrClient $nostrClient,
         private readonly RedisCacheService $redisCacheService,
+        private readonly ContentAuthorAccessPolicy $authorAccess,
+        private readonly ArticleAccessService $articleAccess,
+        private readonly TranslatorInterface $translator,
         private readonly LoggerInterface $logger,
     ) {}
 
@@ -37,7 +42,7 @@ class TranslationHelperController extends AbstractController
     }
 
     /**
-     * API: fetch the raw Nostr event for an article by naddr or coordinate.
+     * API: read the locally stored raw Nostr event for an article.
      * Returns the full raw event JSON so the frontend can clone and modify tags.
      */
     #[Route('/api/translation/fetch-article', name: 'api_translation_fetch_article', methods: ['POST'])]
@@ -47,7 +52,7 @@ class TranslationHelperController extends AbstractController
         EntityManagerInterface $em,
     ): JsonResponse {
         $data = json_decode($request->getContent(), true);
-        $input = trim($data['input'] ?? '');
+        $input = is_array($data) && is_string($data['input'] ?? null) ? trim($data['input']) : '';
 
         if (empty($input)) {
             return $this->json(['error' => 'No naddr or coordinate provided.'], 400);
@@ -69,59 +74,53 @@ class TranslationHelperController extends AbstractController
             return $this->json(['error' => 'Invalid coordinate format. Expected kind:pubkey:slug'], 400);
         }
 
-        // 1. Try local database first (fast path)
+        if (!in_array($parsed['kind'], [KindsEnum::LONGFORM->value, KindsEnum::LONGFORM_DRAFT->value], true)) {
+            return $this->json(['error' => $this->translator->trans('translation_helper.unsupported_kind')], 400);
+        }
+
+        if ($parsed['kind'] === KindsEnum::LONGFORM_DRAFT->value) {
+            try {
+                $viewer = $this->getUser();
+                if (!$viewer || (new NostrKeyService())->convertToHex($viewer->getUserIdentifier()) !== $parsed['pubkey']) {
+                    return $this->localUnavailable();
+                }
+            } catch (\Throwable) {
+                return $this->localUnavailable();
+            }
+        }
+
+        $this->authorAccess->assertReadable($parsed['pubkey']);
+        $coordinate = sprintf('%d:%s:%s', $parsed['kind'], $parsed['pubkey'], $parsed['slug']);
         $article = $em->getRepository(Article::class)->findOneBy([
             'pubkey' => $parsed['pubkey'],
             'slug'   => $parsed['slug'],
-        ]);
+            'kind'   => KindsEnum::from($parsed['kind']),
+        ], ['createdAt' => 'DESC', 'eventId' => 'ASC']);
 
         if ($article && $article->getRaw()) {
+            if ($article->isEssayistExclusive() && !$this->articleAccess->canViewEssayistExclusive($this->getUser(), $article)) {
+                return $this->localUnavailable();
+            }
             $raw = $article->getRaw();
 
-            return $this->json([
+            $response = $this->json([
                 'success'    => true,
                 'source'     => 'database',
                 'coordinate' => $coordinate,
                 'event'      => $raw,
                 'author'     => $this->resolveAuthorName($parsed['pubkey']),
             ]);
+            $response->headers->set('Cache-Control', 'private, no-store');
+
+            return $response;
         }
 
-        // 2. Fetch from relays
-        try {
-            $articlesMap = $this->nostrClient->getArticlesByCoordinates([$coordinate]);
+        return $this->localUnavailable();
+    }
 
-            if (empty($articlesMap)) {
-                return $this->json(['error' => 'Article not found on relays.'], 404);
-            }
-
-            $event = $articlesMap[$coordinate] ?? reset($articlesMap);
-
-            if (!$event) {
-                return $this->json(['error' => 'Article not found in relay response.'], 404);
-            }
-
-            // Convert event object to array
-            $raw = json_decode(json_encode($event), true);
-
-            return $this->json([
-                'success'    => true,
-                'source'     => 'relay',
-                'coordinate' => $coordinate,
-                'event'      => $raw,
-                'author'     => $this->resolveAuthorName($parsed['pubkey']),
-            ]);
-
-        } catch (\Throwable $e) {
-            $this->logger->error('Translation helper: failed to fetch article', [
-                'coordinate' => $coordinate,
-                'error'      => $e->getMessage(),
-            ]);
-
-            return $this->json([
-                'error' => 'Failed to fetch article: ' . $e->getMessage(),
-            ], 500);
-        }
+    private function localUnavailable(): JsonResponse
+    {
+        return $this->json(['error' => $this->translator->trans('translation_helper.local_unavailable')], 404);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -138,11 +137,11 @@ class TranslationHelperController extends AbstractController
             $helper = new NostrNip19Service();
             $decoded = $helper->decode($naddr);
 
-            if (!isset($decoded['kind'], $decoded['author'], $decoded['identifier'])) {
+            if (!isset($decoded['kind'], $decoded['pubkey'], $decoded['identifier'])) {
                 return null;
             }
 
-            return sprintf('%d:%s:%s', $decoded['kind'], $decoded['author'], $decoded['identifier']);
+            return sprintf('%d:%s:%s', $decoded['kind'], $decoded['pubkey'], $decoded['identifier']);
         } catch (\Throwable) {
             return null;
         }
@@ -155,7 +154,7 @@ class TranslationHelperController extends AbstractController
             return null;
         }
 
-        if (!is_numeric($parts[0])) {
+        if (!ctype_digit($parts[0])) {
             return null;
         }
 
@@ -165,7 +164,7 @@ class TranslationHelperController extends AbstractController
 
         return [
             'kind'   => (int) $parts[0],
-            'pubkey' => $parts[1],
+            'pubkey' => strtolower($parts[1]),
             'slug'   => $parts[2],
         ];
     }
@@ -173,12 +172,16 @@ class TranslationHelperController extends AbstractController
     private function resolveAuthorName(string $pubkey): string
     {
         try {
-            $metadata = $this->redisCacheService->getMetadata($pubkey);
+            $metadata = $this->redisCacheService->getMetadata($pubkey, false);
             $name = $metadata->displayName ?: $metadata->name;
             if ($name) {
                 return $name;
             }
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $this->logger->warning('Translation helper could not read local author metadata.', [
+                'pubkey' => $pubkey,
+                'exception' => $e,
+            ]);
         }
 
         try {

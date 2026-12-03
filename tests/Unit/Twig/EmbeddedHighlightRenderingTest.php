@@ -118,7 +118,8 @@ final class EmbeddedHighlightRenderingTest extends KernelTestCase
         $this->signedIn = true;
         $this->metadataRefreshes = [];
         self::assertStringContainsString('Unique outer excerpt', $this->render($cached));
-        self::assertContains(true, $this->metadataRefreshes);
+        self::assertNotEmpty($this->metadataRefreshes);
+        self::assertNotContains(true, $this->metadataRefreshes);
         $this->signedIn = false;
         $this->metadataRefreshes = [];
         self::assertStringNotContainsString('Unique outer excerpt', $this->render($cached));
@@ -194,7 +195,7 @@ final class EmbeddedHighlightRenderingTest extends KernelTestCase
         self::assertNotContains(true, $this->metadataRefreshes);
     }
 
-    public function testSignedInHighlightBodyKeepsNormalMetadataRefresh(): void
+    public function testSignedInHighlightBodyUsesLocalMetadata(): void
     {
         $this->events[self::HIGHLIGHT]->setContent(
             'Unique outer excerpt' . "\n\nnostr:" . (string) Bech32::npub(self::AUTHOR),
@@ -204,7 +205,8 @@ final class EmbeddedHighlightRenderingTest extends KernelTestCase
         $this->metadataRefreshes = [];
 
         self::assertStringContainsString('Unique outer excerpt', $this->render($cached));
-        self::assertContains(true, $this->metadataRefreshes);
+        self::assertNotEmpty($this->metadataRefreshes);
+        self::assertNotContains(true, $this->metadataRefreshes);
     }
 
     public function testLocalRenderingScopeIsRestoredAfterFailure(): void
@@ -225,6 +227,7 @@ final class EmbeddedHighlightRenderingTest extends KernelTestCase
 
     public function testUnfoldResolvesRealHostAdapterAfterSharedSanitizedCache(): void
     {
+        $this->metadataRefreshes = [];
         $adapter = new MarkdownConverterAdapter($this->converter, $this->runtime);
         $profiles = $this->createMock(ProfileMetadataProviderInterface::class);
         $profiles->method('getMetadata')->willReturn(new ProfileMetadata(name: 'Writer'));
@@ -251,6 +254,8 @@ final class EmbeddedHighlightRenderingTest extends KernelTestCase
         $this->signedIn = false;
         self::assertStringNotContainsString('Unique outer excerpt', $builder->buildPostContext($site, [], $post)['post']['html']);
         self::assertSame($lookupsAfterConversion, $this->bulkEventLookups);
+        self::assertNotEmpty($this->metadataRefreshes);
+        self::assertNotContains(true, $this->metadataRefreshes);
     }
 
     private function render(string $cached): string

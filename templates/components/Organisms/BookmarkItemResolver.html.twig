@@ -11,7 +11,6 @@
         <div class="bookmark-item-container d-flex justify-content-between align-items-start gap-2" data-bookmark-list-item>
             <div class="flex-grow-1">
                 {% if event %}
-                    {# Keep missing e references on the explicit LiveAction path below. #}
                     <twig:Molecules:NostrEmbed :bech="value|nEncode" type="note" :resolvedEvent="event" />
                 {% elseif error %}
                     <div class="bookmark-item-entry text-muted">
@@ -21,13 +20,7 @@
                     <div class="bookmark-item-entry">
                         <span class="tag">e</span>
                         <span class="text-muted">{{ value|slice(0, 16) }}...</span>
-                        <button
-                            class="btn btn-sm btn-outline-primary ms-2"
-                            data-action="live#action"
-                            data-live-action-param="fetchEvent"
-                        >
-                            Fetch
-                        </button>
+                        <span class="text-muted">{{ 'local_content.not_available'|trans }}</span>
                     </div>
                 {% endif %}
             </div>

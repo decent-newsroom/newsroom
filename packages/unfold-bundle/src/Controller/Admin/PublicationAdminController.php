@@ -10,6 +10,7 @@ use DecentNewsroom\UnfoldBundle\Config\AboutArticleReference;
 use DecentNewsroom\UnfoldBundle\Config\PublicationSettingsManager;
 use DecentNewsroom\UnfoldBundle\Config\SiteConfig;
 use DecentNewsroom\UnfoldBundle\Contract\EventReadGatewayInterface;
+use DecentNewsroom\UnfoldBundle\Contract\LocalEventReadGatewayInterface;
 use DecentNewsroom\UnfoldBundle\Contract\NostrEvent;
 use DecentNewsroom\UnfoldBundle\Theme\HandlebarsRenderer;
 use Psr\Log\LoggerInterface;
@@ -31,6 +32,7 @@ final readonly class PublicationAdminController
         private CsrfTokenManagerInterface $csrf,
         private LoggerInterface $logger,
         private SiteConfigCacheWarmer $cacheWarmer,
+        private ?LocalEventReadGatewayInterface $localEvents = null,
     ) {}
 
     public function overview(PublicationContext $publication): Response
@@ -38,7 +40,7 @@ final readonly class PublicationAdminController
         $title = $publication->dtag;
         $metadataAvailable = false;
         try {
-            $event = $this->events->findByCoordinate($publication->coordinate);
+            $event = $this->localEvents?->findLocalByCoordinate($publication->coordinate);
             $dtag = null;
             foreach ($event?->tags ?? [] as $tag) {
                 if (($tag[0] ?? null) === 'd') {
@@ -60,7 +62,8 @@ final readonly class PublicationAdminController
     {
         $selectedTheme = $publication->settings->theme;
         $footerLinks = $publication->settings->footerLinks;
-        $currentAboutArticle = $this->currentAboutArticle($publication);
+        $localOnly = !$request->isMethod('POST');
+        $currentAboutArticle = $this->currentAboutArticle($publication, $localOnly);
         $aboutArticle = $currentAboutArticle ?? '';
         $aboutRelayHints = $aboutArticle !== '' && $aboutArticle === $publication->settings->aboutArticleCoordinate
             ? $publication->settings->aboutRelayHints : [];
@@ -151,7 +154,7 @@ final readonly class PublicationAdminController
             'footerLinks' => $footerLinks,
             'aboutArticle' => $aboutArticle,
             'currentAboutArticle' => $currentAboutArticle ?? '',
-            'aboutArticleTitle' => $this->aboutArticleTitle($aboutArticle, $aboutRelayHints),
+            'aboutArticleTitle' => $this->aboutArticleTitle($aboutArticle, $aboutRelayHints, $localOnly),
             'error' => $error,
         ]), $status);
     }
@@ -160,7 +163,7 @@ final readonly class PublicationAdminController
     {
         $categories = [];
         try {
-            $root = $this->events->findByCoordinate($publication->coordinate);
+            $root = $this->localEvents?->findLocalByCoordinate($publication->coordinate);
             if ($root !== null) {
                 $categories = \DecentNewsroom\UnfoldBundle\Admin\CategoryIndexMutation::categories($root);
             }
@@ -197,14 +200,16 @@ final readonly class PublicationAdminController
         ]));
     }
 
-    private function currentAboutArticle(PublicationContext $publication): ?string
+    private function currentAboutArticle(PublicationContext $publication, bool $localOnly = true): ?string
     {
         if ($publication->settings->aboutArticleCoordinate !== null) {
             return $publication->settings->aboutArticleCoordinate;
         }
 
         try {
-            $event = $this->events->findByCoordinate($publication->coordinate);
+            $event = $localOnly
+                ? $this->localEvents?->findLocalByCoordinate($publication->coordinate)
+                : $this->events->findByCoordinate($publication->coordinate);
             if (!$this->matchesCoordinate($event, $publication->coordinate)) {
                 return null;
             }
@@ -223,13 +228,14 @@ final readonly class PublicationAdminController
     }
 
     /** @param list<string> $relayHints */
-    private function aboutArticleTitle(string $coordinate, array $relayHints): ?string
+    private function aboutArticleTitle(string $coordinate, array $relayHints, bool $localOnly = true): ?string
     {
         try {
             $reference = AboutArticleReference::fromInput($coordinate);
             return $this->referenceTitle(
                 $reference->coordinate,
                 $reference->relayHints !== [] ? $reference->relayHints : $relayHints,
+                $localOnly,
             );
         } catch (\InvalidArgumentException) {
             return null;
@@ -237,14 +243,16 @@ final readonly class PublicationAdminController
     }
 
     /** @param list<string> $relayHints */
-    private function referenceTitle(string $coordinate, array $relayHints): ?string
+    private function referenceTitle(string $coordinate, array $relayHints, bool $localOnly = true): ?string
     {
         if ($coordinate === '') {
             return null;
         }
 
         try {
-            $event = $this->events->findByCoordinate($coordinate, $relayHints);
+            $event = $localOnly
+                ? $this->localEvents?->findLocalByCoordinate($coordinate)
+                : $this->events->findByCoordinate($coordinate, $relayHints);
             if (!$this->matchesCoordinate($event, $coordinate)) {
                 return null;
             }

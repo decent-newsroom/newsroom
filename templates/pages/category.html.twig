@@ -14,7 +14,7 @@
     {% set breadcrumbItems = [
         {"name": "Home", "url": url('home')},
         {"name": "Newsstand", "url": url('newsstand')},
-        {"name": magazine.title, "url": url('magazine-index', {'mag': mag})},
+        {"name": magazine.title|default(mag), "url": url('magazine-index', {'mag': mag})},
         {"name": category.title, "url": app.request.uri}
     ] %}
     <script type="application/ld+json">
@@ -31,20 +31,19 @@
         "description": {{ category.summary|json_encode|raw }},
         {% endif %}
         "url": {{ app.request.uri|json_encode|raw }},
+        {% set jsonItems = list|filter(item => not (item.isMissingWiki|default(false)) and item.slug is not empty and item.title is not empty) %}
         "isPartOf": {
             "@type": "Periodical",
-            "name": {{ magazine.title|json_encode|raw }},
+            "name": {{ magazine.title|default(mag)|json_encode|raw }},
             "url": "{{ url('magazine-index', {'mag': mag}) }}"
-        },
-        {% if list is defined and list|length > 0 %}
+        }{% if jsonItems|length > 0 %},{% endif %}
+        {% if jsonItems|length > 0 %}
         "mainEntity": {
             "@type": "ItemList",
-            "numberOfItems": {{ list|length }},
+            "numberOfItems": {{ jsonItems|length }},
             "itemListElement": [
-                {% for item in list %}
-                {% if item.slug is not empty and item.title is not empty %}
+                {% for item in jsonItems %}
                 {{ jsonld.articleListItem(item, loop.index, true)|raw }}{% if not loop.last %},{% endif %}
-                {% endif %}
                 {% endfor %}
             ]
         }
@@ -56,6 +55,19 @@
 {% block body %}
     <twig:Organisms:MagazineHero :mag="mag" :magazine="magazine"  />
     <div class="w-container">
-        <twig:Organisms:CardList :list="list" :category="index" :mag="mag" class="article-list" />
+        <div class="article-list">
+            {% for item in list %}
+                {% if item.isMissingWiki|default(false) %}
+                    <div class="card card-placeholder">
+                        <div class="card-body">
+                            <p>{{ 'magazine.wiki.local_missing'|trans }}</p>
+                            <small>{{ item.coordinate }}</small>
+                        </div>
+                    </div>
+                {% elseif item.slug is not empty and item.title is not empty %}
+                    <twig:Molecules:Card :article="item" :is_author_profile="false" :category="index" :mag="mag" :authors_metadata="[]" />
+                {% endif %}
+            {% endfor %}
+        </div>
     </div>
 {% endblock %}

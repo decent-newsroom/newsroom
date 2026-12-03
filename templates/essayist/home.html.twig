@@ -64,11 +64,7 @@
         <a href="{{ path('app_essayist_members') }}" class="btn btn--sm">{{ 'essayist.members.heading'|trans }}</a>
     </nav>
 
-    {# ── Latest essays widget — live via Mercure SSE ── #}
-    <div class="essayist-latest-essays-widget"
-         data-controller="content--essayist-latest"
-         data-content--essayist-latest-topic-value="{{ mercure_topic }}"
-         data-content--essayist-latest-keepalive-url-value="{{ path('app_essayist_home_keepalive') }}">
+    <div class="essayist-latest-essays-widget">
         <twig:Atoms:LatestEssayistArticles :limit="2" />
     </div>
 

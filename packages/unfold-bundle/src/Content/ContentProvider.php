@@ -8,13 +8,14 @@ use DecentNewsroom\UnfoldBundle\Cache\StaleWhileRevalidateCache;
 use DecentNewsroom\UnfoldBundle\Config\ContentReference;
 use DecentNewsroom\UnfoldBundle\Config\SiteConfig;
 use DecentNewsroom\UnfoldBundle\Contract\EventReadGatewayInterface;
+use DecentNewsroom\UnfoldBundle\Contract\LocalEventReadGatewayInterface;
 use DecentNewsroom\UnfoldBundle\Contract\NostrEvent;
 use DecentNewsroom\UnfoldBundle\Contract\PublicationTreeLookupInterface;
 use Psr\Log\LoggerInterface;
 
 /**
  * Signed index references determine membership and order. The optional graph
- * supplies local events, while the gateway fills only missing exact identities.
+ * supplies local events, while the local gateway fills missing exact identities.
  */
 class ContentProvider
 {
@@ -33,23 +34,28 @@ class ContentProvider
     /** @return list<CategoryData> */
     public function getCategories(SiteConfig $site): array
     {
+        return $this->categories($site, false);
+    }
+
+    /** @return list<CategoryData> */
+    private function categories(SiteConfig $site, bool $warm): array
+    {
         if ($site->isScoped) {
             return [];
         }
-        return $this->swrCache->get(
+        return $this->cacheValue(
             $this->categoriesKey($site),
-            fn() => $this->fetchCategories($site),
-            self::FRESH_TTL,
-            self::STALE_TTL,
+            fn() => $this->fetchCategories($site, $warm),
+            $warm,
             [],
         );
     }
 
     /** @return list<CategoryData> */
-    private function fetchCategories(SiteConfig $site): array
+    private function fetchCategories(SiteConfig $site, bool $warm): array
     {
         $references = array_values(array_unique(array_map($this->normalizeCoordinate(...), $site->categories)));
-        $events = $this->resolveReferences($references, $site->naddr);
+        $events = $this->resolveReferences($references, $site->naddr, $warm);
         $categories = [];
         foreach ($references as $coordinate) {
             $event = $events[$coordinate] ?? null;
@@ -65,20 +71,19 @@ class ContentProvider
     public function getCategoryPosts(string $categoryCoordinate): array
     {
         $categoryCoordinate = $this->normalizeCoordinate($categoryCoordinate);
-        return $this->readCategoryPosts($categoryCoordinate, []);
+        return $this->readCategoryPosts($categoryCoordinate, [], false);
     }
 
     /** @param list<string> $ancestors @return list<PostData> */
-    private function readCategoryPosts(string $coordinate, array $ancestors): array
+    private function readCategoryPosts(string $coordinate, array $ancestors, bool $warm): array
     {
         if (count($ancestors) >= 3 || in_array($coordinate, $ancestors, true)) {
             return [];
         }
-        $entries = $this->swrCache->get(
+        $entries = $this->cacheValue(
             $this->categoryKey($coordinate),
-            fn() => $this->fetchCategoryEntries($coordinate),
-            self::FRESH_TTL,
-            self::STALE_TTL,
+            fn() => $this->fetchCategoryEntries($coordinate, $warm),
+            $warm,
             [],
         );
         $posts = [];
@@ -86,7 +91,7 @@ class ContentProvider
             if ($entry instanceof PostData && $entry->isPublic()) {
                 $posts[$entry->coordinate] ??= $entry;
             } elseif (is_string($entry)) {
-                foreach ($this->readCategoryPosts($entry, [...$ancestors, $coordinate]) as $post) {
+                foreach ($this->readCategoryPosts($entry, [...$ancestors, $coordinate], $warm) as $post) {
                     $posts[$post->coordinate] ??= $post;
                 }
             }
@@ -96,17 +101,17 @@ class ContentProvider
     }
 
     /** @return list<PostData|string> Direct leaves or child-index coordinates in signed order. */
-    private function fetchCategoryEntries(string $coordinate): array
+    private function fetchCategoryEntries(string $coordinate, bool $warm): array
     {
         // A graph child collection alone cannot establish the current signed
         // index's scope or membership, including when projection is incomplete.
-        $event = $this->lookup($coordinate);
+        $event = $this->lookup($coordinate, [], $warm);
         if ($event === null || $event->kind !== 30040 || ContentReference::isScoped($event)
             || $this->eventCoordinate($event) !== $coordinate) {
             return [];
         }
         $category = CategoryData::fromEvent($event, $coordinate);
-        $events = $this->resolveReferences($category->referenceCoordinates, $coordinate);
+        $events = $this->resolveReferences($category->referenceCoordinates, $coordinate, $warm);
         $entries = [];
         foreach ($category->referenceCoordinates as $reference) {
             $child = $events[$reference] ?? null;
@@ -138,7 +143,7 @@ class ContentProvider
      * @param list<string> $references
      * @return array<string, NostrEvent>
      */
-    private function resolveReferences(array $references, string $parent): array
+    private function resolveReferences(array $references, string $parent, bool $warm = false): array
     {
         if ($references === []) {
             return [];
@@ -157,7 +162,15 @@ class ContentProvider
         $missing = array_values(array_diff($references, array_keys($events)));
         if ($missing !== []) {
             try {
-                foreach ($this->eventGateway->findByCoordinates($missing) as $key => $event) {
+                if ($this->eventGateway instanceof LocalEventReadGatewayInterface) {
+                    $resolved = $this->eventGateway->findLocalByCoordinates($missing);
+                } elseif ($warm) {
+                    $resolved = $this->eventGateway->findByCoordinates($missing);
+                } else {
+                    $this->logger->warning('Unfold host has no local event read gateway');
+                    $resolved = [];
+                }
+                foreach ($resolved as $key => $event) {
                     if (!$event instanceof NostrEvent) {
                         continue;
                     }
@@ -244,18 +257,18 @@ class ContentProvider
     }
 
     /** @return list<PostData> */
-    private function getRootPosts(SiteConfig $site): array
+    private function getRootPosts(SiteConfig $site, bool $warm = false): array
     {
         $references = $site->rootContentCoordinates !== [] ? $site->rootContentCoordinates : $site->rootArticleCoordinates;
         if ($site->isScoped || $references === []) {
             return [];
         }
 
-        return $this->swrCache->get(
+        return $this->cacheValue(
             $this->rootPostsKey($site),
-            function () use ($site, $references): array {
+            function () use ($site, $references, $warm): array {
                 $references = array_values(array_unique(array_map($this->normalizeCoordinate(...), $references)));
-                $events = $this->resolveReferences($references, $site->naddr);
+                $events = $this->resolveReferences($references, $site->naddr, $warm);
                 $posts = [];
                 foreach ($references as $coordinate) {
                     $event = $events[$coordinate] ?? null;
@@ -273,8 +286,7 @@ class ContentProvider
 
                 return $posts;
             },
-            self::FRESH_TTL,
-            self::STALE_TTL,
+            $warm,
             [],
         );
     }
@@ -351,10 +363,17 @@ class ContentProvider
         return array_keys($authors);
     }
 
-    private function lookup(string $coordinate, array $relayHints = []): ?NostrEvent
+    private function lookup(string $coordinate, array $relayHints = [], bool $warm = false): ?NostrEvent
     {
         try {
-            return $this->eventGateway->findByCoordinate($coordinate, $relayHints);
+            if ($this->eventGateway instanceof LocalEventReadGatewayInterface) {
+                return $this->eventGateway->findLocalByCoordinate($coordinate);
+            }
+            if ($warm) {
+                return $this->eventGateway->findByCoordinate($coordinate, $relayHints);
+            }
+            $this->logger->warning('Unfold host has no local event read gateway');
+            return null;
         } catch (\Throwable $e) {
             $this->logger->warning('Publication event lookup failed', ['coordinate' => $coordinate, 'error' => $e->getMessage()]);
 
@@ -412,12 +431,29 @@ class ContentProvider
 
     private function categoryRevision(string $coordinate): string
     {
-        return $this->swrCache->get(
+        return $this->swrCache->read(
             self::CACHE_VERSION . 'category_revision_' . md5($coordinate),
-            static fn(): string => bin2hex(random_bytes(16)),
-            self::REVISION_TTL,
-            self::REVISION_TTL,
+            static fn(): string => '0',
         );
+    }
+
+    private function cacheValue(string $key, callable $fetch, bool $warm, mixed $default): mixed
+    {
+        return $warm
+            ? $this->swrCache->refresh($key, $fetch, self::FRESH_TTL, self::STALE_TTL)
+            : $this->swrCache->read($key, $fetch, $default);
+    }
+
+    /** Populate content caches explicitly after refreshing the publication. */
+    public function warmSite(SiteConfig $site): void
+    {
+        if ($site->isScoped) {
+            return;
+        }
+        foreach ($this->categories($site, true) as $category) {
+            $this->readCategoryPosts($category->coordinate, [], true);
+        }
+        $this->getRootPosts($site, true);
     }
 
     public function invalidateCategoryCache(string $coordinate): void
@@ -426,7 +462,12 @@ class ContentProvider
         $this->swrCache->invalidate($this->categoryKey($coordinate));
         // Every publication's category inventory key depends on this shared
         // revision. No registry/database lookup or host-specific coupling.
-        $this->swrCache->invalidate(self::CACHE_VERSION . 'category_revision_' . md5($coordinate));
+        $this->swrCache->refresh(
+            self::CACHE_VERSION . 'category_revision_' . md5($coordinate),
+            static fn(): string => bin2hex(random_bytes(16)),
+            self::REVISION_TTL,
+            self::REVISION_TTL,
+        );
     }
 
     public function invalidateSiteCache(SiteConfig $site): void

@@ -8,11 +8,14 @@ use DecentNewsroom\UnfoldBundle\Cache\StaleWhileRevalidateCache;
 use DecentNewsroom\UnfoldBundle\Config\SiteConfig;
 use DecentNewsroom\UnfoldBundle\Content\ContentProvider;
 use DecentNewsroom\UnfoldBundle\Contract\EventReadGatewayInterface;
+use DecentNewsroom\UnfoldBundle\Contract\LocalEventReadGatewayInterface;
 use DecentNewsroom\UnfoldBundle\Contract\NostrEvent;
 use DecentNewsroom\UnfoldBundle\Contract\PublicationTreeLookupInterface;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+
+interface PostsLocalGateway extends EventReadGatewayInterface, LocalEventReadGatewayInterface {}
 
 final class ContentProviderPublicationPostsTest extends TestCase
 {
@@ -36,8 +39,8 @@ final class ContentProviderPublicationPostsTest extends TestCase
                 }
             );
 
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
-        $gateway->method('findByCoordinate')->willReturnCallback(
+        $gateway = $this->createMock(PostsLocalGateway::class);
+        $gateway->method('findLocalByCoordinate')->willReturnCallback(
             fn(string $coordinate): NostrEvent => $this->categoryEvent(explode(':', $coordinate, 3)[2]),
         );
         $provider = new ContentProvider(

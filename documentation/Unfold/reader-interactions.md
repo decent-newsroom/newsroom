@@ -13,7 +13,14 @@ actions, comment editing/deletion, or gated-content interactions.
 
 Existing discussions load from local storage without synchronous relay requests.
 Further discussion pages are loaded explicitly. Missing profile information
-does not require an inline relay lookup.
+uses local defaults without scheduling profile refreshes. Discussion, own-state,
+and delivery-status GETs never schedule relay refreshes or delivery retries;
+discussion responses report `refresh_status: local`, not a queued refresh.
+Opening a hosted home, category, about, or post page also resolves publication
+events and referenced content locally, including cache misses and local cache
+revalidation. Missing content remains unavailable until independently ingested.
+Markdown rendering uses the host converter's local-only mode for embedded
+references and profiles.
 Pages contain at most 100 items. Historical revision matching is capped at 40
 revisions; discussions and interaction queries exceeding 10,000 candidates
 report unavailability instead of silently truncating counts or losing pages.
@@ -154,9 +161,12 @@ docker compose exec php bin/console app:dispatch-reader-interactions
 ```
 
 `PublishReaderInteractionMessage` uses `async_low_priority`;
-`RefreshReaderInteractionsMessage` uses `async`. Keep consumers for both
-transports running. Refresh dispatch is coordinated by a PostgreSQL advisory
-lock and a short cache reservation, released on queue-dispatch failure.
+`RefreshReaderInteractionsMessage` uses `async`, but ordinary page and API reads
+no longer dispatch it. The refresh adapter remains available to explicit
+background callers, coordinated by a PostgreSQL advisory lock and a short cache
+reservation released on queue-dispatch failure. Signed publish/retry and
+explicit publication mutations retain their existing relay delivery/refresh
+behavior; they are not made local-only.
 Restart the `worker` service for the new handler definitions and the `cron`
 service to install the updated crontab when deploying.
 
@@ -169,6 +179,12 @@ docker compose exec php bin/console asset-map:compile
 Relay selection uses existing cached/database user and content-author relay
 lists plus configured relay infrastructure, not a new global list or a
 speculative paid-content home relay.
+
+The hosted `EventReadGatewayAdapter` implements `LocalEventReadGatewayInterface`.
+`SiteConfigLoader` and `ContentProvider` prefer that contract for render-time
+lookups; legacy external hosts providing only `EventReadGatewayInterface` retain
+their own gateway behavior. The general gateway remains network-capable for
+explicit administrative mutations and is not changed by this read-only slice.
 
 The dependency-free JavaScript state regressions can be run in a read-only
 Docker Node runtime (no npm installation or application bundling):

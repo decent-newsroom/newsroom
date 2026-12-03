@@ -22,7 +22,25 @@ class BooksChapterLookup
         private readonly LoggerInterface $logger,
     ) {}
 
-    public function find(string $pubkey, string $identifier): ?Event
+    /** Read a previously cached Books chapter without network access or cache writes. */
+    public function findCached(string $pubkey, string $identifier): ?Event
+    {
+        if (!preg_match('/^[a-f0-9]{64}$/i', $pubkey) || $identifier === '') {
+            return null;
+        }
+
+        $pubkey = strtolower($pubkey);
+        try {
+            $item = $this->cache->getItem('books_chapter_' . hash('sha256', $pubkey . ':' . $identifier));
+            $cached = $item->isHit() ? $item->get() : null;
+            return is_array($cached) ? $this->hydrate($cached, $pubkey, $identifier) : null;
+        } catch (\Throwable $e) {
+            $this->logger->warning('Books chapter cache read failed.', ['error' => $e->getMessage()]);
+            return null;
+        }
+    }
+
+    public function find(string $pubkey, string $identifier, bool $memoize = true): ?Event
     {
         if (!preg_match('/^[a-f0-9]{64}$/i', $pubkey) || $identifier === '') {
             return null;
@@ -60,7 +78,9 @@ class BooksChapterLookup
             );
             if ($response->getStatusCode() >= 400) {
                 if ($response->getStatusCode() >= 500) {
-                    $this->markApiUnavailable();
+                    if ($memoize) {
+                        $this->markApiUnavailable();
+                    }
                 }
                 return null;
             }
@@ -75,7 +95,7 @@ class BooksChapterLookup
                 }
             }
 
-            if ($cacheItem !== null) {
+            if ($memoize && $cacheItem !== null) {
                 try {
                     $cacheItem->set($best ?? false);
                     $cacheItem->expiresAfter($best === null ? 60 : 300);
@@ -87,7 +107,9 @@ class BooksChapterLookup
 
             return $best === null ? null : $this->hydrate($best, $pubkey, $identifier);
         } catch (\Throwable $e) {
-            $this->markApiUnavailable();
+            if ($memoize) {
+                $this->markApiUnavailable();
+            }
             $this->logger->warning('Books API chapter lookup failed.', [
                 'coordinate' => KindsEnum::PUBLICATION_CONTENT->value . ':' . $pubkey . ':' . $identifier,
                 'error' => $e->getMessage(),

@@ -1,0 +1,6 @@
+relay_admin:
+    observation_notice: 'L’état actuel du conteneur et du port n’est pas vérifié. Les observations du relais sont historiques.'
+    last_success: 'Dernier succès du relais'
+    last_failure: 'Dernier échec du relais'
+    local_events: 'Articles et extraits récemment enregistrés localement'
+    no_local_events: 'Aucun article ou extrait enregistré localement.'

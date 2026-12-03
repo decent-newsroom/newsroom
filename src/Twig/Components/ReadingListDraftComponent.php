@@ -4,7 +4,6 @@ namespace App\Twig\Components;
 
 use App\Dto\CategoryDraft;
 use App\Enum\KindsEnum;
-use App\Service\Nostr\NostrClient;
 use App\Service\ReadingListWorkflowService;
 use nostriphant\NIP19\Bech32;
 use nostriphant\NIP19\Data\NAddr;
@@ -14,12 +13,14 @@ use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
 use Symfony\UX\LiveComponent\Attribute\LiveAction;
 use Symfony\UX\LiveComponent\Attribute\LiveListener;
 use Symfony\UX\LiveComponent\Attribute\LiveProp;
+use Symfony\UX\LiveComponent\ComponentToolsTrait;
 use Symfony\UX\LiveComponent\DefaultActionTrait;
 
 #[AsLiveComponent]
 final class ReadingListDraftComponent
 {
     use DefaultActionTrait;
+    use ComponentToolsTrait;
 
     public ?CategoryDraft $draft = null;
 
@@ -37,7 +38,6 @@ final class ReadingListDraftComponent
 
     public function __construct(
         private readonly RequestStack $requestStack,
-        private readonly NostrClient $nostrClient,
         private readonly LoggerInterface $logger,
         private readonly ReadingListWorkflowService $workflowService,
     ) {}
@@ -128,7 +128,6 @@ final class ReadingListDraftComponent
             $slug = $data->identifier;
             $pubkey = $data->pubkey;
             $kind = $data->kind;
-            $relays = $data->relays;
 
             if ($kind !== KindsEnum::LONGFORM->value) {
                 $this->naddrError = 'Not a long-form article (kind '.$kind.').';
@@ -147,16 +146,6 @@ final class ReadingListDraftComponent
                 $draft = new CategoryDraft();
             }
             if (!in_array($coordinate, $draft->articles, true)) {
-                // Attempt to fetch article so it exists locally (best-effort)
-                try {
-                    $this->nostrClient->getLongFormFromNaddr($slug, $relays, $pubkey, $kind);
-                } catch (\Throwable $e) {
-                    // Non-fatal; still add coordinate
-                    $this->logger->warning('Failed fetching article from naddr', [
-                        'error' => $e->getMessage(),
-                        'naddr' => $naddr
-                    ]);
-                }
                 $draft->articles[] = $coordinate;
 
                 // Update workflow state

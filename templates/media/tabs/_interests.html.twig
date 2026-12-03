@@ -1,7 +1,11 @@
 <turbo-frame id="media-tab-content">
-    {% if not isLoggedIn|default(true) %}
+    {% if isLoggedIn is defined and not isLoggedIn %}
         <div class="alert alert-info">
             <p>{{ 'media.interests.signInRequired'|trans }}</p>
+        </div>
+    {% elseif errorKey is defined and errorKey %}
+        <div class="alert alert-danger">
+            <p>{{ errorKey|trans }}</p>
         </div>
     {% elseif interestTags is defined and interestTags is empty %}
         <div class="alert alert-info">
@@ -20,4 +24,3 @@
         </div>
     {% endif %}
 </turbo-frame>
-

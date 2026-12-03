@@ -16,7 +16,6 @@ use Doctrine\ORM\EntityManagerInterface;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Cache\InvalidArgumentException;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\HttpFoundation\Response;
 use Symfony\Contracts\Cache\ItemInterface;
 
 class RedisCacheService
@@ -275,33 +274,45 @@ class RedisCacheService
      * @return object|null
      * @throws InvalidArgumentException
      */
-    public function getMagazineIndex(string $slug): ?object
+    public function getMagazineIndex(string $slug): ?Event
     {
         // redis cache lookup of magazine index by slug
         $key = 'magazine-index-' . $slug;
-        return $this->npubCache->get($key, function (ItemInterface $item) use ($slug) {
+        $index = $this->npubCache->get($key, function (ItemInterface $item) use ($slug) {
             $item->expiresAfter(3600); // 1 hour
-
-            $nzines = $this->entityManager->getRepository(Event::class)->findBy(['kind' => KindsEnum::PUBLICATION_INDEX]);
-            // filter, only keep type === magazine and slug === $mag
-            $nzines = array_filter($nzines, function ($index) use ($slug) {
-                // look for slug
-                return $index->getSlug() === $slug;
-            });
-
-            if (count($nzines) === 0) {
-                return new Response('Magazine not found', 404);
-            }
-            // sort by createdAt, keep newest
-            usort($nzines, function ($a, $b) {
-                return $b->getCreatedAt() <=> $a->getCreatedAt();
-            });
-            $nzine = array_shift($nzines);
-
-            $this->logger->info('Magazine lookup', ['mag' => $slug, 'found' => json_encode($nzine)]);
-
-            return $nzine;
+            return $this->findMagazineIndex($slug);
         });
+
+        return $index instanceof Event ? $index : null;
+    }
+
+    /**
+     * Read an existing index without populating the shared cache on a miss.
+     * Invalid legacy cached values are ignored and retried against the database.
+     */
+    public function getMagazineIndexLocally(string $slug): ?Event
+    {
+        try {
+            $item = $this->npubCache->getItem('magazine-index-' . $slug);
+            $cached = $item->isHit() ? $item->get() : null;
+            if ($cached instanceof Event && $cached->getKind() === KindsEnum::PUBLICATION_INDEX->value
+                && $cached->getSlug() === $slug) {
+                return $cached;
+            }
+        } catch (\Throwable $e) {
+            $this->logger->warning('Magazine cache read failed.', ['exception' => $e]);
+        }
+
+        return $this->findMagazineIndex($slug);
+    }
+
+    private function findMagazineIndex(string $slug): ?Event
+    {
+        $indices = $this->entityManager->getRepository(Event::class)->findBy(['kind' => KindsEnum::PUBLICATION_INDEX]);
+        $indices = array_filter($indices, static fn (Event $index): bool => $index->getSlug() === $slug);
+        usort($indices, static fn (Event $a, Event $b): int => $b->getCreatedAt() <=> $a->getCreatedAt());
+
+        return $indices[0] ?? null;
     }
 
     /**
@@ -380,47 +391,26 @@ class RedisCacheService
      * @param string $pubkey The author's pubkey
      * @param int $page Page number (1-based)
      * @param int $pageSize Number of items per page
+     * @param bool $memoize Store a database result in the shared media cache; page reads pass false
      * @return array ['events' => array, 'hasMore' => bool, 'total' => int]
      */
-    public function getMediaEventsPaginated(string $pubkey, int $page = 1, int $pageSize = 60): array
+    public function getMediaEventsPaginated(string $pubkey, int $page = 1, int $pageSize = 60, bool $memoize = true): array
     {
         // Cache key for all media events (not page-specific)
         $cacheKey = 'media_all_' . $pubkey;
 
         try {
-            // Fetch and cache all media events
-            $allMediaEvents = $this->npubCache->get($cacheKey, function (ItemInterface $item) use ($pubkey) {
-                $item->expiresAfter(600); // 10 minutes cache
+            if ($memoize) {
+                $allMediaEvents = $this->npubCache->get($cacheKey, function (ItemInterface $item) use ($pubkey) {
+                    $item->expiresAfter(600); // 10 minutes cache
 
-                try {
-                    // Fetch from database instead of Nostr relays for better reliability
-                    $eventRepo = $this->entityManager->getRepository(Event::class);
-                    $dbEvents = $eventRepo->findMediaEventsByPubkey($pubkey, [20, 21, 22, 34235, 34236], 200);
-
-                    // Convert Event entities to stdClass objects (same format as Nostr events)
-                    $mediaEvents = [];
-                    foreach ($dbEvents as $event) {
-                        $obj = new \stdClass();
-                        $obj->id = $event->getId();
-                        $obj->pubkey = $event->getPubkey();
-                        $obj->created_at = $event->getCreatedAt();
-                        $obj->kind = $event->getKind();
-                        $obj->tags = $event->getTags();
-                        $obj->content = $event->getContent();
-                        $obj->sig = $event->getSig();
-                        $mediaEvents[] = $obj;
-                    }
-
-                    // Already sorted by created_at DESC from the query
-                    return $mediaEvents;
-                } catch (\Exception $e) {
-                    $this->logger->error('Error getting media events from database.', [
-                        'exception' => $e,
-                        'pubkey' => $pubkey
-                    ]);
-                    return [];
-                }
-            });
+                    return $this->loadMediaEventsFromDatabase($pubkey);
+                });
+            } else {
+                $item = $this->npubCache->getItem($cacheKey);
+                $cached = $item->isHit() ? $item->get() : null;
+                $allMediaEvents = is_array($cached) ? $cached : $this->loadMediaEventsFromDatabase($pubkey);
+            }
 
             // Perform pagination on cached results
             $total = count($allMediaEvents);
@@ -449,6 +439,41 @@ class RedisCacheService
                 'page' => $page,
                 'pageSize' => $pageSize,
             ];
+        }
+    }
+
+    /**
+     * @return list<\stdClass>
+     */
+    private function loadMediaEventsFromDatabase(string $pubkey): array
+    {
+        try {
+            // Fetch from database instead of Nostr relays for better reliability
+            $eventRepo = $this->entityManager->getRepository(Event::class);
+            $dbEvents = $eventRepo->findMediaEventsByPubkey($pubkey, [20, 21, 22, 34235, 34236], 200);
+
+            // Convert Event entities to stdClass objects (same format as Nostr events)
+            $mediaEvents = [];
+            foreach ($dbEvents as $event) {
+                $obj = new \stdClass();
+                $obj->id = $event->getId();
+                $obj->pubkey = $event->getPubkey();
+                $obj->created_at = $event->getCreatedAt();
+                $obj->kind = $event->getKind();
+                $obj->tags = $event->getTags();
+                $obj->content = $event->getContent();
+                $obj->sig = $event->getSig();
+                $mediaEvents[] = $obj;
+            }
+
+            // Already sorted by created_at DESC from the query
+            return $mediaEvents;
+        } catch (\Exception $e) {
+            $this->logger->error('Error getting media events from database.', [
+                'exception' => $e,
+                'pubkey' => $pubkey
+            ]);
+            return [];
         }
     }
 

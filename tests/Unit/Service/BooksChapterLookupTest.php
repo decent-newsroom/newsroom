@@ -13,6 +13,29 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 
 final class BooksChapterLookupTest extends TestCase
 {
+    public function testCachedOnlyLookupNeverRequestsOrWritesAndValidatesIdentity(): void
+    {
+        $pubkey = str_repeat('a', 64);
+        $pool = new ArrayAdapter();
+        $httpClient = $this->createMock(HttpClientInterface::class);
+        $httpClient->expects(self::never())->method('request');
+        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', $pool, new NullLogger());
+        $key = 'books_chapter_' . hash('sha256', $pubkey . ':intro');
+        self::assertNull($lookup->findCached($pubkey, 'intro'));
+        self::assertFalse($pool->getItem($key)->isHit());
+
+        $item = $pool->getItem($key);
+        $item->set($this->event($pubkey, 'intro', 'Cached chapter'));
+        $pool->save($item);
+        self::assertSame('Cached chapter', $lookup->findCached(strtoupper($pubkey), 'intro')?->getTitle());
+
+        $item->set($this->event(str_repeat('b', 64), 'intro', 'Wrong author'));
+        $pool->save($item);
+        self::assertNull($lookup->findCached($pubkey, 'intro'));
+        self::assertSame(str_repeat('b', 64), $pool->getItem($key)->get()['pubkey']);
+        self::assertNull($lookup->findCached('invalid', 'intro'));
+    }
+
     public function testHydratesExactChapterAndCachesItWithoutPersisting(): void
     {
         $pubkey = str_repeat('a', 64);
@@ -64,6 +87,23 @@ final class BooksChapterLookupTest extends TestCase
 
         self::assertNull($lookup->find(str_repeat('d', 64), 'intro'));
         self::assertNull($lookup->find(str_repeat('c', 64), 'another-chapter'));
+    }
+
+    public function testPassiveApiReadDoesNotPopulateSharedCache(): void
+    {
+        $pubkey = str_repeat('a', 64);
+        $cache = new ArrayAdapter();
+        $httpClient = $this->createMock(HttpClientInterface::class);
+        $httpClient->expects(self::exactly(2))->method('request')->willReturnOnConsecutiveCalls(
+            $this->response(200, [$this->event($pubkey, 'intro', 'Chapter')]),
+            $this->response(503, []),
+        );
+        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', $cache, new NullLogger());
+
+        self::assertSame('Chapter', $lookup->find($pubkey, 'intro', false)?->getTitle());
+        self::assertFalse($cache->getItem('books_chapter_' . hash('sha256', $pubkey . ':intro'))->isHit());
+        self::assertNull($lookup->find($pubkey, 'missing', false));
+        self::assertFalse($cache->getItem('books_chapter_api_unavailable')->isHit());
     }
 
     /** @return array<string, mixed> */

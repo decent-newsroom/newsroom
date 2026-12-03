@@ -18,7 +18,12 @@
         {% elseif error is defined %}
             <div class="alert alert-danger">
                 <h4>{{ 'follows.error'|trans }}</h4>
-                <p class="mb-0">{{ error }}</p>
+                <p class="mb-0">{{ error|trans }}</p>
+            </div>
+        {% elseif followListMissing|default(false) %}
+            <div class="alert alert-info">
+                <p class="mb-0">{{ 'follows.list_missing'|trans }}</p>
+                <a href="{{ path('settings') }}#events">{{ 'follows.sync_settings'|trans }}</a>
             </div>
         {% elseif followCount is defined and followCount == 0 %}
             <div class="alert alert-info">

@@ -70,6 +70,6 @@ database lookup is needed. All `p` tag lists are de-duplicated.
 
 - `MagazineProjector` is deprecated (superseded by the graph layer); new logic lives in
   the controller/query and creation paths, not in the projector.
-- Overview data is cached (24h TTL, stale-while-revalidate). New fields are part of the
+- Overview data is cached (24h TTL; stale entries are still served, and page loads do not trigger a rebuild). New fields are part of the
   cached payload and the empty-payload guard, so a profile with only reading lists is no
   longer treated as an empty (poisoned) cache entry.

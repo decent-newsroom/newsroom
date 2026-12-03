@@ -2,8 +2,35 @@
 
 ## v0.1.1
 
+- [Improvement] Render hosted publications without page-triggered cache refreshes, shared cache writes, or network-capable event gateway fallbacks.
+- [Improvement] Render shared note, comment, and caption bodies without automatic metadata refreshes or relay-backed embeds.
+- [Improvement] Read continuous Bookshelf pages without populating shared event, reference, or body caches during rendering.
+- [Improvement] Render standalone chapters without relay-backed embeds or request-time Books cache writes.
+- [Improvement] Render magazine pages and manifests from existing caches and local data without rebuilding shared caches on page loads.
+- [Improvement] Enter the blog setup wizard without automatically scheduling an article relay sync.
+- [Improvement] Add reading-list article coordinates without synchronously fetching them from relays.
+- [Improvement] Load hosted publication administration previews from local events and profile metadata.
+- [Improvement] Disable relay-backed media-manager post browsing until a safe local visibility model is available.
+- [Improvement] Read bookmarks locally without automatic sync or deleting older events; disable the unsafe synchronous bookmark fetch action.
+- [Improvement] Load follows, settings, and follow packs from local user events without relay backfills on page loads.
+- [Improvement] Render follow-pack and magazine metadata and uncached bodies without scheduling profile refreshes.
+- [Improvement] Avoid profile refreshes during passive administration, follows, and follow-pack metadata reads.
+- [Improvement] Render profile pages and tabs from local data and existing cached views without scheduling refreshes or rebuilding shared views.
+- [Improvement] Load editor articles, drafts, and relay settings locally without refresh jobs or read-time persistence.
+- [Improvement] Make relay administration reads local-only, showing historical health observations instead of live probes.
+- [Improvement] Keep hosted publication pages and reader interaction GETs local without relay or profile refresh jobs, preserving signed publish and retry delivery.
+- [Improvement] Resolve My Books entries from the Books API and local database without Mercury or relay fallback on page loads.
+- [Improvement] Resolve continuous Bookshelf reader references without Mercury or relay fallback on page loads.
+- [Improvement] Render bylines, embedded highlights, search results, featured writers, and follow packs from local metadata without scheduling profile refreshes.
+- [Improvement] Read home article-tab author metadata locally without scheduling profile refreshes.
+- [Removed] Retire raw relay feeds and return HTTP 410 for their URLs; Essayist article feeds remain unavailable pending verified local data, while membership and ingestion remain.
+- [Improvement] Import translation source articles from authorized local data without a relay lookup.
+- [Improvement] Read multimedia follows and interests from locally stored lists instead of contacting relays on tab loads.
+- [Improvement] Disable the unsafe synchronous article-fetch endpoint and show locally unavailable placeholders without a fetch button.
+- [Improvement] Keep article-coordinate previews local even when a legacy caller requests automatic fetching.
+- [Improvement] Show missing magazine chapters and wiki entries without queuing relay fetches when those pages load.
+- [Improvement] Select home feed follows from locally stored lists without a relay fallback on page loads.
 - [Fix] Report relay lookup and article projection failures accurately, and retry projection of locally stored article events.
-- [Improvement] Make relay feed viewing and status checks read-only; starting or resuming a feed requires an explicit signed-in action.
 - [Improvement] Read comments and highlights locally without scheduling refreshes when those views load.
 - [Improvement] Resolve author curation sets and their members locally without starting a relay fetch when the set page opens.
 - [Improvement] Read article pages from local projections without acquiring missing articles during page loads.

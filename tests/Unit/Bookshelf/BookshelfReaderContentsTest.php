@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Bookshelf;
 
-use App\Bookshelf\BookshelfMercuryCoordinates;
 use App\Bookshelf\BookshelfReaderContents;
 use App\Bookshelf\BookshelfRelayBookLoader;
 use App\Bookshelf\BookshelfReaderTraversalSigner;
@@ -22,8 +21,6 @@ use DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryApiClientInterface;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryEvent;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\HttpClient\MockHttpClient;
-use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\DomCrawler\Crawler;
@@ -59,11 +56,12 @@ final class BookshelfReaderContentsTest extends TestCase
         $api->expects(self::never())->method('getChaptersByAuthors');
         $api->expects(self::never())->method('getPublicationsByAuthors');
         $nostr = $this->createMock(NostrClient::class);
+        $nostr->expects(self::never())->method('getLocalEvents');
         $nostr->expects(self::never())->method('getEventsByCoordinates');
         $nostr->expects(self::never())->method('getEventsByIds');
         $logger = $this->createStub(LoggerInterface::class);
         $contents = new BookshelfReaderContents(
-            $api, $nostr, $events, $this->createStub(ContentAuthorAccessPolicy::class),
+            $events, $this->createStub(ContentAuthorAccessPolicy::class),
             $this->createStub(HiddenCoordinateRepository::class),
             $logger, $this->createStub(MercuryApiClientInterface::class),
         );
@@ -133,7 +131,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $nostr->expects(self::never())->method('getEventsByIds');
         $logger = $this->createStub(LoggerInterface::class);
         $reader = new BookshelfReaderContents(
-            $api, $nostr, $events, $this->createStub(ContentAuthorAccessPolicy::class),
+            $events, $this->createStub(ContentAuthorAccessPolicy::class),
             $this->createStub(HiddenCoordinateRepository::class),
             $logger, $api, new ArrayAdapter(),
         );
@@ -159,7 +157,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $controller = new BookshelfReadController();
         $controller->setContainer($container);
         $converter = $this->createMock(AsciiDocConverter::class);
-        $converter->expects(self::exactly(3))->method('convert')->willReturnCallback(static fn (string $text): string => match ($text) {
+        $converter->expects(self::exactly(4))->method('convert')->willReturnCallback(static fn (string $text): string => match ($text) {
             'Pinned chapter' => throw new \RuntimeException('Conversion failed'),
             default => '<p>' . $text . '</p>',
         });
@@ -167,7 +165,7 @@ final class BookshelfReaderContentsTest extends TestCase
         self::assertSame('complete level', $response->getContent());
     }
 
-    public function testDirectChapterMissesShareOneMercuryBatch(): void
+    public function testDirectChapterMissesNeverQueryMercuryOrRelay(): void
     {
         $pubkey = str_repeat('a', 64);
         $source = $this->event('b', $pubkey, 30040, 'book', [
@@ -176,29 +174,19 @@ final class BookshelfReaderContentsTest extends TestCase
         $books = $this->createMock(MercuryApiClientInterface::class);
         $books->expects(self::once())->method('getChaptersByAuthors')->with([$pubkey], 2, ['first', 'last'])->willReturn([]);
         $books->expects(self::never())->method('getPublicationsByAuthors');
-        $http = new MockHttpClient(function (string $method, string $url, array $options) use ($pubkey): MockResponse {
-            self::assertSame('POST', $method);
-            self::assertSame(['kinds' => [30041], 'authors' => [$pubkey], '#d' => ['first', 'last'], 'limit' => 16], json_decode($options['body'], true));
-
-            return new MockResponse(json_encode([
-                $this->event('c', $pubkey, 30041, 'first', [], 'One')->toArray(),
-                $this->event('d', $pubkey, 30041, 'last', [], 'Two')->toArray(),
-            ], JSON_THROW_ON_ERROR));
-        });
         $nostr = $this->createMock(NostrClient::class);
         $nostr->expects(self::never())->method('getLocalEvents');
         $logger = $this->createStub(LoggerInterface::class);
         $reader = new BookshelfReaderContents(
-            $this->createStub(MercuryApiClientInterface::class), $nostr, $this->events(),
+            $this->events(),
             $this->createStub(ContentAuthorAccessPolicy::class), $this->createStub(HiddenCoordinateRepository::class),
-            $logger, $books, mercuryCoordinates: new BookshelfMercuryCoordinates($http, $logger, 'https://mercury.example'),
+            $logger, $books,
         );
 
-        self::assertSame(['One', null, 'Two'], array_column($reader->level((object) $source->toArray())['entries'], 'content'));
-        self::assertSame(1, $http->getRequestsCount());
+        self::assertSame([null, null, null], array_column($reader->level((object) $source->toArray())['entries'], 'content'));
     }
 
-    public function testLargeLevelSplitsFiltersWithinOneLocalSubscription(): void
+    public function testLargeMissingLevelRemainsVisibleWithoutRelay(): void
     {
         $pubkey = str_repeat('a', 64);
         $identifiers = array_map(static fn (int $i): string => 'chapter-' . $i, range(1, 201));
@@ -207,16 +195,13 @@ final class BookshelfReaderContentsTest extends TestCase
             $identifiers,
         ));
         $nostr = $this->createMock(NostrClient::class);
-        $nostr->expects(self::once())->method('getLocalEvents')->with([
-            ['kinds' => [30041], 'authors' => [$pubkey], '#d' => array_slice($identifiers, 0, 200), 'limit' => 200],
-            ['kinds' => [30041], 'authors' => [$pubkey], '#d' => ['chapter-201'], 'limit' => 1],
-        ])->willReturn([(object) $this->event('c', $pubkey, 30041, 'chapter-201', [], 'Last chapter')->toArray()]);
+        $nostr->expects(self::never())->method('getLocalEvents');
         $reader = $this->service($this->createStub(MercuryApiClientInterface::class), $nostr);
 
         $entries = $reader->level((object) $source->toArray())['entries'];
 
         self::assertCount(201, $entries);
-        self::assertSame('Last chapter', $entries[200]['content']);
+        self::assertNull($entries[200]['content']);
     }
 
     public function testChapterRequestResolvesAndConvertsOnlyItsOwnOccurrence(): void
@@ -239,7 +224,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $nostr->expects(self::never())->method('getEventsByCoordinates');
         $logger = $this->createStub(LoggerInterface::class);
         $reader = new BookshelfReaderContents(
-            $api, $nostr, $events, $this->createStub(ContentAuthorAccessPolicy::class),
+            $events, $this->createStub(ContentAuthorAccessPolicy::class),
             $this->createStub(HiddenCoordinateRepository::class),
             $logger, $this->createStub(MercuryApiClientInterface::class),
         );
@@ -276,7 +261,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $events->expects(self::never())->method('findByIds');
         $events->expects(self::never())->method('findBookshelfReaderTargets');
         $reader = new BookshelfReaderContents(
-            $this->createStub(MercuryApiClientInterface::class), $this->createStub(NostrClient::class), $events,
+            $events,
             $this->createStub(ContentAuthorAccessPolicy::class),
             $this->createStub(HiddenCoordinateRepository::class), $this->createStub(LoggerInterface::class),
             $this->createStub(MercuryApiClientInterface::class),
@@ -301,7 +286,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $authors = $this->createStub(ContentAuthorAccessPolicy::class);
         $authors->method('suppressedPubkeys')->willReturn([$pubkey]);
         $reader = new BookshelfReaderContents(
-            $this->createStub(MercuryApiClientInterface::class), $this->createStub(NostrClient::class), $events,
+            $events,
             $authors, $this->createStub(HiddenCoordinateRepository::class),
             $this->createStub(LoggerInterface::class), $this->createStub(MercuryApiClientInterface::class),
         );
@@ -354,17 +339,16 @@ final class BookshelfReaderContentsTest extends TestCase
         $events->method('findByIds')->willReturn([]);
         $events->method('findBookshelfReaderTargets')->willReturn(['coordinates' => [], 'eventIds' => []]);
         $api = $this->createMock(MercuryApiClientInterface::class);
-        $api->expects(self::once())->method('getEvent')->with($id)->willReturn(null);
+        $api->expects(self::never())->method('getEvent');
         $api->expects(self::never())->method('getEventsByIds');
         $api->expects(self::never())->method('getChaptersByAuthors');
         $nostr = $this->createMock(NostrClient::class);
-        $nostr->expects(self::once())->method('getLocalEvents')
-            ->with([['kinds' => [30040], 'ids' => [$id], 'limit' => 1]])->willReturn([]);
+        $nostr->expects(self::never())->method('getLocalEvents');
         $nostr->expects(self::never())->method('getEventsByCoordinates');
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects(self::once())->method('warning')->with('Bookshelf index unavailable; reader can be retried.', ['event_id' => $id]);
         $reader = new BookshelfReaderContents(
-            $api, $nostr, $events, $this->createStub(ContentAuthorAccessPolicy::class),
+            $events, $this->createStub(ContentAuthorAccessPolicy::class),
             $this->createStub(HiddenCoordinateRepository::class),
             $logger, $this->createStub(MercuryApiClientInterface::class),
         );
@@ -396,26 +380,28 @@ final class BookshelfReaderContentsTest extends TestCase
         $new = $this->entity($this->event('d', $pubkey, 30040, 'part', [['a', "30040:$pubkey:new"]]));
         $chapter = $this->entity($this->event('e', $pubkey, 30041, 'section', [], 'Section body'));
         $events = $this->createMock(EventRepository::class);
-        $events->expects(self::once())->method('findByIds')->with([$root->getId()])->willReturn([$root->getId() => $root]);
-        $events->expects(self::exactly(3))->method('findBookshelfReaderTargets')
-            ->withConsecutive([["30040:$pubkey:part"], []], [["30041:$pubkey:section"], []], [["30041:$pubkey:section"], []])
+        $events->expects(self::exactly(2))->method('findByIds')->with([$root->getId()])->willReturn([$root->getId() => $root]);
+        $events->expects(self::exactly(4))->method('findBookshelfReaderTargets')
+            ->withConsecutive([["30040:$pubkey:part"], []], [["30041:$pubkey:section"], []], [[], [$old->getId()]], [["30041:$pubkey:section"], []])
             ->willReturnOnConsecutiveCalls(
                 ['coordinates' => ["30040:$pubkey:part" => $old], 'eventIds' => []],
                 ['coordinates' => ["30041:$pubkey:section" => $chapter], 'eventIds' => []],
+                ['coordinates' => [], 'eventIds' => [$old->getId() => $old]],
                 ['coordinates' => ["30041:$pubkey:section" => $chapter], 'eventIds' => []],
             );
         $authors = $this->createMock(ContentAuthorAccessPolicy::class);
-        $authors->expects(self::exactly(3))->method('suppressedPubkeys')->with([$pubkey])->willReturn([]);
+        $authors->expects(self::exactly(4))->method('suppressedPubkeys')->with([$pubkey])->willReturn([]);
         $hidden = $this->createMock(HiddenCoordinateRepository::class);
-        $hidden->expects(self::exactly(3))->method('findHiddenCoordinates')
+        $hidden->expects(self::exactly(4))->method('findHiddenCoordinates')
             ->withConsecutive(
                 [["30040:$pubkey:book", "30040:$pubkey:part"]],
                 [["30041:$pubkey:section"]],
-                [["30040:$pubkey:book", "30040:$pubkey:part", "30041:$pubkey:section"]],
+                [["30040:$pubkey:book", "30040:$pubkey:part"]],
+                [["30041:$pubkey:section"]],
             )->willReturn([]);
         $logger = $this->createStub(LoggerInterface::class);
         $reader = new BookshelfReaderContents(
-            $this->createStub(MercuryApiClientInterface::class), $this->createStub(NostrClient::class), $events,
+            $events,
             $authors, $hidden, $logger, $this->createStub(MercuryApiClientInterface::class), new ArrayAdapter(),
         );
         $captured = [];
@@ -431,8 +417,11 @@ final class BookshelfReaderContentsTest extends TestCase
         $controller->setContainer($container);
         $signer = new BookshelfReaderTraversalSigner('test-secret');
         $converter = $this->createMock(AsciiDocConverter::class);
-        $converter->expects(self::exactly(2))->method('convert')
-            ->withConsecutive(['Section body'], ['Index introduction'])->willReturnOnConsecutiveCalls('<p>Section</p>', '<p>Introduction</p>');
+        $converter->expects(self::exactly(8))->method('convert')
+            ->willReturnCallback(static fn (string $content): string => match ($content) {
+                'Section body' => '<p>Section</p>',
+                'Index introduction' => '<p>Introduction</p>',
+            });
         $controller->contents($root->getId(), new Request([
             'path' => '1', 'signature' => $signer->sign($root->getId(), [1], []),
         ]), $reader, $signer, $converter, $logger);
@@ -468,12 +457,7 @@ final class BookshelfReaderContentsTest extends TestCase
             },
         );
         $nostr = $this->createMock(NostrClient::class);
-        $nostr->expects(self::once())->method('getLocalEvents')->willReturnCallback(
-            static function (array $filters) use ($authors): array {
-                self::assertContains(['kinds' => [30041], 'authors' => [$authors[4]], '#d' => [''], 'limit' => 1], $filters);
-                return [];
-            },
-        );
+        $nostr->expects(self::never())->method('getLocalEvents');
         $page = $this->service($api, $nostr)->childrenPage($root, 1);
         self::assertCount(5, $page['entries']);
         foreach ($calls as $i => [$pubkeys, $limit, $identifiers]) {
@@ -530,7 +514,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $nostr = $this->createMock(NostrClient::class);
         $nostr->expects(self::never())->method('getEventsByCoordinates');
         $reader = new BookshelfReaderContents(
-            $mercury, $nostr, $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
             $this->createStub(HiddenCoordinateRepository::class),
             $this->createStub(LoggerInterface::class), $books,
         );
@@ -542,35 +526,27 @@ final class BookshelfReaderContentsTest extends TestCase
     }
 
     /** @dataProvider coordinateKinds */
-    public function testTruncatedMercuryTieFallsBackToLocalRelay(int $kind): void
+    public function testBooksApiMissDoesNotQueryMercuryOrRelay(int $kind): void
     {
         $pubkey = str_repeat('a', 64);
         $coordinate = "$kind:$pubkey:section";
         $root = (object) $this->event('b', $pubkey, 30040, 'book', [['a', $coordinate]])->toArray();
-        $low = $this->event('c', $pubkey, $kind, 'section', [], 'Relay winner');
-        $high = $this->event('e', $pubkey, $kind, 'section', [], 'Mercury tie');
         $books = $this->createMock(MercuryApiClientInterface::class);
         $method = $kind === 30040 ? 'getPublicationsByAuthors' : 'getChaptersByAuthors';
         $books->expects(self::once())->method($method)->willReturn([]);
-        $mercury = $this->createMock(MercuryApiClientInterface::class);
-        $mercury->expects(self::never())->method($method)->willReturn([$high]);
-        $http = new MockHttpClient(new MockResponse(json_encode(array_fill(0, 16, $high->toArray()), JSON_THROW_ON_ERROR)));
         $logger = $this->createStub(LoggerInterface::class);
         $nostr = $this->createMock(NostrClient::class);
-        $nostr->expects(self::once())->method('getLocalEvents')
-            ->with([['kinds' => [$kind], 'authors' => [$pubkey], '#d' => ['section'], 'limit' => 1]])
-            ->willReturn([(object) $low->toArray()]);
+        $nostr->expects(self::never())->method('getLocalEvents');
         $reader = new BookshelfReaderContents(
-            $mercury, $nostr, $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
             $this->createStub(HiddenCoordinateRepository::class),
-            $logger, $books, mercuryCoordinates: new BookshelfMercuryCoordinates($http, $logger, 'https://mercury.example'),
+            $logger, $books,
         );
         if ($kind === 30040) {
-            self::assertSame($low->id, $reader->indexAtPath($root, [1])->id);
+            self::assertNull($reader->indexAtPath($root, [1]));
         } else {
-            self::assertSame($low->id, $reader->childrenPage($root, 1)['entries'][0]['id']);
+            self::assertNull($reader->childrenPage($root, 1)['entries'][0]['id']);
         }
-        self::assertSame(1, $http->getRequestsCount());
     }
 
     public static function coordinateKinds(): iterable
@@ -675,7 +651,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $hidden->method('findHiddenCoordinates')->willReturnCallback(static fn (array $coordinates): array =>
             in_array("30040:$other:part", $coordinates, true) ? ["30040:$other:part"] : []);
         $service = new BookshelfReaderContents(
-            $api, $this->createStub(NostrClient::class), $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
             $hidden, $this->createStub(LoggerInterface::class),
             $this->createStub(MercuryApiClientInterface::class),
         );
@@ -855,8 +831,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $api = $this->createStub(MercuryApiClientInterface::class);
         $api->method('getPublicationEventsByIds')->willReturn([$wrong]);
         $nostr = $this->createMock(NostrClient::class);
-        $nostr->expects(self::once())->method('getLocalEvents')
-            ->with([['kinds' => [30040, 30041], 'ids' => [$pin], 'limit' => 1]])->willReturn([]);
+        $nostr->expects(self::never())->method('getLocalEvents');
         $nostr->expects(self::never())->method('getEventsByCoordinates');
 
         $source = (object) $root->toArray();
@@ -886,70 +861,45 @@ final class BookshelfReaderContentsTest extends TestCase
         self::assertSame('Public title', $result['chapters'][1]['title']);
     }
 
-    public function testNestedIndexesAndChaptersFallBackToLocalRelay(): void
+    public function testNestedIndexMissDoesNotFollowRelayHint(): void
     {
         $pubkey = str_repeat('a', 64);
         $root = $this->event('b', $pubkey, 30040, 'book', [['a', "30040:$pubkey:part", 'wss://books.example']]);
-        $part = $this->event('c', $pubkey, 30040, 'part', [['a', "30041:$pubkey:section", 'wss://books.example']]);
-        $section = $this->event('d', $pubkey, 30041, 'section', [], 'Relay text');
         $api = $this->createStub(MercuryApiClientInterface::class);
         $nostr = $this->createMock(NostrClient::class);
         $nostr->expects(self::never())->method('getEventsByCoordinates');
-        $nostr->expects(self::exactly(2))->method('getLocalEvents')->willReturnCallback(
-            static function (array $filters) use ($pubkey, $part, $section): array {
-                return match ($filters) {
-                    [['kinds' => [30040], 'authors' => [$pubkey], '#d' => ['part'], 'limit' => 1]] => [(object) $part->toArray()],
-                    [['kinds' => [30041], 'authors' => [$pubkey], '#d' => ['section'], 'limit' => 1]] => [(object) $section->toArray()],
-                    default => self::fail('Unexpected local filters'),
-                };
-            },
-        );
+        $nostr->expects(self::never())->method('getLocalEvents');
 
         $result = $this->service($api, $nostr)->expand([], (object) $root->toArray());
 
-        self::assertSame(['part', 'section'], array_column($result['chapters'], 'identifier'));
-        self::assertSame('Relay text', $result['chapters'][1]['content']);
+        self::assertSame(['part'], array_column($result['chapters'], 'identifier'));
+        self::assertFalse($result['chapters'][0]['available']);
     }
 
-    public function testColdSeventhOccurrenceUsesExactMercuryFilterWhenBooksApiTimesOut(): void
+    public function testColdSeventhOccurrenceRemainsUnavailableWhenBooksApiTimesOut(): void
     {
         $pubkey = str_repeat('a', 64);
         $root = $this->event('b', $pubkey, 30040, 'book', [
             ...array_fill(0, 6, ['t', 'topic']),
             ['a', "30040:$pubkey:part", 'wss://public.example'],
         ]);
-        $higherId = $this->event('e', $pubkey, 30040, 'part', [['title', 'Higher ID']]);
-        $winner = $this->event('c', $pubkey, 30040, 'part', [['a', "30041:$pubkey:section"]]);
         $books = $this->createMock(MercuryApiClientInterface::class);
         $books->expects(self::once())->method('getPublicationsByAuthors')->with([$pubkey], 1, ['part'])
             ->willThrowException(new MercuryApiException('Books API timed out'));
         $logger = $this->createStub(LoggerInterface::class);
-        $http = new MockHttpClient(
-            static function (string $method, string $url, array $options) use ($pubkey, $higherId, $winner): MockResponse {
-                self::assertSame('POST', $method);
-                self::assertSame('https://mercury.example/api/events/filter', $url);
-                self::assertSame(['kinds' => [30040], 'authors' => [$pubkey], '#d' => ['part'], 'limit' => 16], json_decode($options['body'], true));
-                self::assertSame(2.0, $options['max_duration']);
-
-                return new MockResponse(json_encode([
-                    'data' => [$higherId->toArray(), $winner->toArray()],
-                ], JSON_THROW_ON_ERROR));
-            },
-        );
         $nostr = $this->createMock(NostrClient::class);
         $nostr->expects(self::never())->method('getLocalEvents');
         $reader = new BookshelfReaderContents(
-            $this->createStub(MercuryApiClientInterface::class), $nostr, $this->events(),
+            $this->events(),
             $this->createStub(ContentAuthorAccessPolicy::class), $this->createStub(HiddenCoordinateRepository::class),
-            $logger, $books, mercuryCoordinates: new BookshelfMercuryCoordinates($http, $logger, 'https://mercury.example'),
+            $logger, $books,
         );
 
         $revisions = [];
         $source = $reader->indexAtPath((object) $root->toArray(), [7], [], $revisions);
 
-        self::assertSame($winner->id, $source?->id);
-        self::assertSame([$winner->id], $revisions);
-        self::assertSame('section', $reader->outline($source)['entries'][0]['title']);
+        self::assertNull($source);
+        self::assertSame([], $revisions);
     }
 
     public function testBooksApiResolvesRootAndNestedContentsBeforeMercuryOrRelays(): void
@@ -972,7 +922,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $nostr->expects(self::never())->method('getEventsByIds');
         $nostr->expects(self::never())->method('getEventsByCoordinates');
         $service = new BookshelfReaderContents(
-            $mercury, $nostr, $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
             $this->createStub(HiddenCoordinateRepository::class),
             $this->createStub(LoggerInterface::class), $books,
         );
@@ -982,6 +932,106 @@ final class BookshelfReaderContentsTest extends TestCase
         $result = $service->expand([], $source);
         self::assertSame(['part', 'section'], array_column($result['chapters'], 'identifier'));
         self::assertSame('Section text', $result['chapters'][1]['content']);
+    }
+
+    /** @dataProvider rootMisses */
+    public function testColdRootMissOrOutageIsUnavailableWithoutRelay(bool $outage): void
+    {
+        $id = str_repeat('b', 64);
+        $books = $this->createMock(MercuryApiClientInterface::class);
+        $lookup = $books->expects(self::once())->method('getEvent')->with($id);
+        if ($outage) {
+            $lookup->willThrowException(new MercuryApiException('Books API unavailable'));
+        } else {
+            $lookup->willReturn(null);
+        }
+        $nostr = $this->createMock(NostrClient::class);
+        $nostr->expects(self::never())->method('getLocalEvents');
+        $nostr->expects(self::never())->method('getEventsByIds');
+        $logger = $this->createStub(LoggerInterface::class);
+        $reader = new BookshelfReaderContents(
+            $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->createStub(HiddenCoordinateRepository::class), $logger, $books,
+        );
+        $container = new Container();
+        $container->set('security.token_storage', new TokenStorage());
+        $twig = $this->createMock(Environment::class);
+        $twig->expects(self::once())->method('render')->willReturnCallback(static function (string $template, array $parameters): string {
+            self::assertSame('bookshelf/read_unavailable.html.twig', $template);
+            self::assertFalse($parameters['available']);
+            return 'unavailable';
+        });
+        $container->set('twig', $twig);
+        $controller = new BookshelfReadController();
+        $controller->setContainer($container);
+        $response = $controller->read(
+            $id, new Request(), new BookshelfRelayBookLoader($nostr, $logger), $reader,
+            new BookshelfDirectoryService($this->createStub(DirectoryEventStoreInterface::class)),
+            $logger, new BookshelfReaderTraversalSigner('test-secret'), $this->createStub(AsciiDocConverter::class),
+        );
+        self::assertSame(503, $response->getStatusCode());
+    }
+
+    public static function rootMisses(): iterable
+    {
+        yield 'miss' => [false];
+        yield 'outage' => [true];
+    }
+
+    public function testRootRejectsMismatchedLocalAndBooksApiEventIds(): void
+    {
+        $id = str_repeat('b', 64);
+        $wrong = $this->event('c', str_repeat('a', 64), 30040, 'other');
+        $events = $this->createStub(EventRepository::class);
+        $events->method('findByIds')->willReturn([$id => $this->entity($wrong)]);
+        $books = $this->createMock(MercuryApiClientInterface::class);
+        $books->expects(self::once())->method('getEvent')->with($id)->willReturn($wrong);
+        $reader = new BookshelfReaderContents(
+            $events, $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->createStub(HiddenCoordinateRepository::class), $this->createStub(LoggerInterface::class), $books,
+        );
+        self::assertNull($reader->source($id));
+    }
+
+    public function testPartialNestedLevelPreservesOccurrencesAndExactPinsDuringOutage(): void
+    {
+        $pubkey = str_repeat('a', 64);
+        $pin = str_repeat('f', 64);
+        $root = (object) $this->event('b', $pubkey, 30040, 'book', [
+            ['a', "30040:$pubkey:part"],
+        ])->toArray();
+        $part = $this->event('c', $pubkey, 30040, 'part', [
+            ['a', "30041:$pubkey:local"],
+            ['a', "30041:$pubkey:missing", '', $pin],
+            ['a', "30041:$pubkey:local"],
+        ]);
+        $local = $this->event('d', $pubkey, 30041, 'local', [], 'Local text');
+        $wrongPin = $this->event('f', $pubkey, 30041, 'wrong', [], 'Must not appear');
+        $events = $this->createStub(EventRepository::class);
+        $events->method('findBookshelfReaderTargets')->willReturnCallback(function (array $coordinates, array $ids) use ($pubkey, $part, $local, $wrongPin): array {
+            return [
+                'coordinates' => array_intersect_key([
+                    "30040:$pubkey:part" => $this->entity($part),
+                    "30041:$pubkey:local" => $this->entity($local),
+                ], array_fill_keys($coordinates, true)),
+                'eventIds' => array_intersect_key([$wrongPin->id => $this->entity($wrongPin)], array_fill_keys($ids, true)),
+            ];
+        });
+        $books = $this->createMock(MercuryApiClientInterface::class);
+        $books->expects(self::once())->method('getEventsByIds')->with([$pin])
+            ->willThrowException(new MercuryApiException('Books API unavailable'));
+        $reader = new BookshelfReaderContents(
+            $events, $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->createStub(HiddenCoordinateRepository::class), $this->createStub(LoggerInterface::class), $books,
+        );
+        $revisions = [];
+        $nested = $reader->indexAtPath($root, [1], [], $revisions);
+        self::assertSame([$part->id], $revisions);
+        $entries = $reader->level($nested)['entries'];
+        self::assertSame([1, 2, 3], array_column($entries, 'position'));
+        self::assertSame([true, false, true], array_column($entries, 'available'));
+        self::assertSame(['Local text', null, 'Local text'], array_column($entries, 'content'));
+        self::assertStringNotContainsString('Must not appear', serialize($entries));
     }
 
     public function testBooksApiRetriesMissingCoordinatesWhenBatchContainsRevisions(): void
@@ -1013,7 +1063,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $nostr = $this->createMock(NostrClient::class);
         $nostr->expects(self::never())->method('getEventsByCoordinates');
         $service = new BookshelfReaderContents(
-            $mercury, $nostr, $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
             $this->createStub(HiddenCoordinateRepository::class),
             $this->createStub(LoggerInterface::class), $books,
         );
@@ -1044,7 +1094,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $nostr = $this->createMock(NostrClient::class);
         $nostr->expects(self::never())->method('getEventsByCoordinates');
         $service = new BookshelfReaderContents(
-            $api, $nostr, $events, $this->createStub(ContentAuthorAccessPolicy::class),
+            $events, $this->createStub(ContentAuthorAccessPolicy::class),
             $this->createStub(HiddenCoordinateRepository::class),
             $this->createStub(LoggerInterface::class), $api,
         );
@@ -1075,7 +1125,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $nostr = $this->createMock(NostrClient::class);
         $nostr->expects(self::never())->method('getEventsByCoordinates');
         $service = new BookshelfReaderContents(
-            $this->createStub(MercuryApiClientInterface::class), $nostr, $events, $this->createStub(ContentAuthorAccessPolicy::class),
+            $events, $this->createStub(ContentAuthorAccessPolicy::class),
             $this->createStub(HiddenCoordinateRepository::class),
             $this->createStub(LoggerInterface::class), $api,
         );
@@ -1137,7 +1187,7 @@ final class BookshelfReaderContentsTest extends TestCase
         self::assertTrue($result['truncated']);
     }
 
-    public function testLocalRelayFallbackLimitsGroupsWithoutHidingReferences(): void
+    public function testManyMissingReferencesRemainVisibleWithoutRelay(): void
     {
         $pubkey = str_repeat('a', 64);
         $tags = [];
@@ -1146,18 +1196,10 @@ final class BookshelfReaderContentsTest extends TestCase
         }
         $root = $this->event('b', $pubkey, 30040, 'book', $tags);
         $nostr = $this->createMock(NostrClient::class);
-        $nostr->expects(self::once())->method('getLocalEvents')->willReturnCallback(
-            static function (array $filters): array {
-                self::assertCount(20, $filters);
-                return [];
-            },
-        );
+        $nostr->expects(self::never())->method('getLocalEvents');
         $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects(self::once())->method('warning')->with(
-            'Bookshelf relay lookup reached its author and kind limit.', ['remaining_coordinates' => 1],
-        );
         $service = new BookshelfReaderContents(
-            $this->createStub(MercuryApiClientInterface::class), $nostr, $this->events(),
+            $this->events(),
             $this->createStub(ContentAuthorAccessPolicy::class),
             $this->createStub(HiddenCoordinateRepository::class), $logger, $this->createStub(MercuryApiClientInterface::class),
         );
@@ -1180,7 +1222,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $hiddenRepository = $this->createStub(HiddenCoordinateRepository::class);
         $hiddenRepository->method('findHiddenCoordinates')->willReturn(["30040:$pubkey:hidden"]);
         $service = new BookshelfReaderContents(
-            $api, $this->createStub(NostrClient::class), $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
             $hiddenRepository, $this->createStub(LoggerInterface::class), $this->createStub(MercuryApiClientInterface::class),
         );
 
@@ -1193,7 +1235,7 @@ final class BookshelfReaderContentsTest extends TestCase
     private function service(MercuryApiClientInterface $api, NostrClient $nostr): BookshelfReaderContents
     {
         return new BookshelfReaderContents(
-            $this->createStub(MercuryApiClientInterface::class), $nostr, $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->events(), $this->createStub(ContentAuthorAccessPolicy::class),
             $this->createStub(HiddenCoordinateRepository::class),
             $this->createStub(LoggerInterface::class), $api,
         );

@@ -32,7 +32,7 @@ final class ReadingListContentPreviewProviderTest extends TestCase
         $events->expects(self::never())->method('findByCoordinates');
         $events->expects(self::never())->method('findByNaddr');
         $metadata = $this->createMock(RedisCacheService::class);
-        $metadata->expects(self::once())->method('getMultipleMetadata')->with([self::PUBKEY])
+        $metadata->expects(self::once())->method('getMultipleMetadata')->with([self::PUBKEY], false)
             ->willReturn([self::PUBKEY => new UserMetadata(name: 'Name', displayName: 'Display name')]);
 
         self::assertSame([
@@ -54,7 +54,7 @@ final class ReadingListContentPreviewProviderTest extends TestCase
         $events->expects(self::once())->method('findByCoordinates')->with(array_keys($map))->willReturn($map);
         $events->expects(self::never())->method('findByNaddr');
         $metadata = $this->createMock(RedisCacheService::class);
-        $metadata->expects(self::once())->method('getMultipleMetadata')->with([self::PUBKEY])
+        $metadata->expects(self::once())->method('getMultipleMetadata')->with([self::PUBKEY], false)
             ->willReturn([self::PUBKEY => new UserMetadata(name: 'Author')]);
 
         $result = $this->provider($articles, $events, $metadata)->findByCoordinates(array_keys($map));

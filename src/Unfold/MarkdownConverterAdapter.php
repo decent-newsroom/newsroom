@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Unfold;
 
-use App\Util\CommonMark\MarkdownConverterInterface as HostMarkdownConverter;
+use App\Util\CommonMark\Converter;
 use App\Twig\NostrEmbedRuntime;
 use DecentNewsroom\UnfoldBundle\Contract\ContentHtmlResolverInterface;
 use DecentNewsroom\UnfoldBundle\Contract\MarkdownConverterInterface;
@@ -12,7 +12,7 @@ use DecentNewsroom\UnfoldBundle\Contract\MarkdownConverterInterface;
 final readonly class MarkdownConverterAdapter implements MarkdownConverterInterface, ContentHtmlResolverInterface
 {
     public function __construct(
-        private HostMarkdownConverter $converter,
+        private Converter $converter,
         private NostrEmbedRuntime $embeds,
     )
     {
@@ -25,7 +25,9 @@ final readonly class MarkdownConverterAdapter implements MarkdownConverterInterf
         ?int $kind = null,
         ?array $tags = null,
     ): string {
-        return $this->converter->convertToHTML($content, $format, $kind, $tags);
+        return $this->converter->withLocalRendering(
+            fn(): string => $this->converter->convertToHTML($content, $format, $kind, $tags),
+        );
     }
 
     public function resolveContentHtml(string $html): string

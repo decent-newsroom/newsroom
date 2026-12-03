@@ -10,11 +10,14 @@ use DecentNewsroom\UnfoldBundle\Content\AmbiguousContentException;
 use DecentNewsroom\UnfoldBundle\Content\CategoryData;
 use DecentNewsroom\UnfoldBundle\Content\ContentProvider;
 use DecentNewsroom\UnfoldBundle\Contract\EventReadGatewayInterface;
+use DecentNewsroom\UnfoldBundle\Contract\LocalEventReadGatewayInterface;
 use DecentNewsroom\UnfoldBundle\Contract\NostrEvent;
 use DecentNewsroom\UnfoldBundle\Contract\PublicationTreeLookupInterface;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+
+interface MultiKindLocalGateway extends EventReadGatewayInterface, LocalEventReadGatewayInterface {}
 
 final class MultiKindPublicContentTest extends TestCase
 {
@@ -36,9 +39,9 @@ final class MultiKindPublicContentTest extends TestCase
         $category = $this->category([...$coordinates, $coordinates[0], '30024:' . self::AUTHOR . ':draft', '1:' . self::AUTHOR . ':note']);
         $data = CategoryData::fromEvent($category, self::CATEGORY);
         self::assertSame($coordinates, $data->articleCoordinates);
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
-        $gateway->method('findByCoordinate')->with(self::CATEGORY, [])->willReturn($category);
-        $gateway->expects(self::once())->method('findByCoordinates')
+        $gateway = $this->createMock(MultiKindLocalGateway::class);
+        $gateway->method('findLocalByCoordinate')->with(self::CATEGORY)->willReturn($category);
+        $gateway->method('findLocalByCoordinates')
             ->with(array_slice($coordinates, 1))
             ->willReturn(array_combine(array_slice($coordinates, 1), array_slice($posts, 1)));
         $tree = $this->createMock(PublicationTreeLookupInterface::class);
@@ -58,9 +61,9 @@ final class MultiKindPublicContentTest extends TestCase
         $scoped = $this->event(30818, 'secret', [['s', 'members']]);
         $wanted = '30023:' . self::AUTHOR . ':exact';
         $category = $this->category([$this->coordinate($scoped), $wanted]);
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
-        $gateway->method('findByCoordinate')->willReturn($category);
-        $gateway->expects(self::once())->method('findByCoordinates')->with([$wanted])
+        $gateway = $this->createMock(MultiKindLocalGateway::class);
+        $gateway->method('findLocalByCoordinate')->willReturn($category);
+        $gateway->method('findLocalByCoordinates')->with([$wanted])
             ->willReturn([$wanted => $this->event(30023, 'exact', [], self::OTHER)]);
         $tree = $this->createMock(PublicationTreeLookupInterface::class);
         $tree->method('findChildren')->willReturnCallback(
@@ -76,9 +79,9 @@ final class MultiKindPublicContentTest extends TestCase
     public function testScopedCategoryAndScopedRootStopBeforeBodiesAndGraphFallback(): void
     {
         $category = $this->category(['30023:' . self::AUTHOR . ':body'], [['s', 'private']]);
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
-        $gateway->method('findByCoordinate')->willReturn($category);
-        $gateway->expects(self::never())->method('findByCoordinates');
+        $gateway = $this->createMock(MultiKindLocalGateway::class);
+        $gateway->method('findLocalByCoordinate')->willReturn($category);
+        $gateway->expects(self::never())->method('findLocalByCoordinates');
         $tree = $this->createMock(PublicationTreeLookupInterface::class);
         $tree->expects(self::never())->method('findChildren');
         $provider = $this->provider($gateway, $tree);
@@ -97,8 +100,8 @@ final class MultiKindPublicContentTest extends TestCase
         $wiki = $this->event(30818, 'same');
         $posts = [$first, $second, $wiki];
         $category = $this->category(array_map($this->coordinate(...), $posts));
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
-        $gateway->method('findByCoordinate')->willReturn($category);
+        $gateway = $this->createMock(MultiKindLocalGateway::class);
+        $gateway->method('findLocalByCoordinate')->willReturn($category);
         $tree = $this->createMock(PublicationTreeLookupInterface::class);
         $tree->method('findChildren')->willReturnCallback(
             static fn(string $parent): array => $parent === self::ROOT ? [$category] : $posts,
@@ -116,8 +119,8 @@ final class MultiKindPublicContentTest extends TestCase
         $post = $this->event(30023, 'revision');
         $category = $this->category([$this->coordinate($post)]);
         $revision = 1;
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
-        $gateway->method('findByCoordinate')->willReturnCallback(static function () use (&$category): NostrEvent {
+        $gateway = $this->createMock(MultiKindLocalGateway::class);
+        $gateway->method('findLocalByCoordinate')->willReturnCallback(static function () use (&$category): NostrEvent {
             return $category;
         });
         $tree = $this->createMock(PublicationTreeLookupInterface::class);
@@ -130,6 +133,8 @@ final class MultiKindPublicContentTest extends TestCase
         $provider = new ContentProvider($gateway, new StaleWhileRevalidateCache($cache, new NullLogger()), new NullLogger(), $tree);
         $otherProvider = new ContentProvider($gateway, new StaleWhileRevalidateCache($cache, new NullLogger()), new NullLogger(), $tree);
         $second = new SiteConfig('30040:' . self::OTHER . ':other-root', 'Other', '', null, [self::CATEGORY], self::OTHER);
+        $provider->warmSite($this->site());
+        $otherProvider->warmSite($second);
         self::assertSame('body-1', $provider->getHomePosts($this->site())[0]->content);
         self::assertSame('body-1', $otherProvider->getPublicationPosts($second)[0]->content);
         self::assertSame('category', $otherProvider->getCategories($second)[0]->title);
@@ -146,7 +151,7 @@ final class MultiKindPublicContentTest extends TestCase
 
     public function testMissingCategorySourceDoesNotTrustGraphBody(): void
     {
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
+        $gateway = $this->createMock(MultiKindLocalGateway::class);
         $tree = $this->createMock(PublicationTreeLookupInterface::class);
         $tree->expects(self::never())->method('findChildren');
         self::assertSame([], $this->provider($gateway, $tree)->getCategoryPosts(self::CATEGORY));
@@ -160,11 +165,11 @@ final class MultiKindPublicContentTest extends TestCase
         $post = $this->event(30817, 'specification');
         $category = $this->category([$this->coordinate($post)]);
         $revision = 1;
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
-        $gateway->method('findByCoordinate')->willReturnCallback(
+        $gateway = $this->createMock(MultiKindLocalGateway::class);
+        $gateway->method('findLocalByCoordinate')->willReturnCallback(
             static fn(string $coordinate): NostrEvent => $coordinate === $branchCoordinate ? $branch : $category,
         );
-        $gateway->expects(self::never())->method('findByCoordinates');
+        $gateway->expects(self::never())->method('findLocalByCoordinates');
         $tree = $this->createMock(PublicationTreeLookupInterface::class);
         $tree->method('findChildren')->willReturnCallback(function (string $parent) use ($branchCoordinate, $rootCoordinate, $category, $branch, &$revision): array {
             return match ($parent) {
@@ -176,6 +181,8 @@ final class MultiKindPublicContentTest extends TestCase
         });
         $provider = $this->provider($gateway, $tree);
         $nestedSite = new SiteConfig($rootCoordinate, 'Nested publication', '', null, [$branchCoordinate], self::OTHER);
+        $provider->warmSite($this->site());
+        $provider->warmSite($nestedSite);
         self::assertSame('revision-1', $provider->getHomePosts($this->site())[0]->content);
         self::assertSame('revision-1', $provider->getPublicationPosts($nestedSite)[0]->content);
         $revision = 2;
@@ -208,12 +215,12 @@ final class MultiKindPublicContentTest extends TestCase
         foreach ([$root, $category, $wiki, $spec, $article, $chapter, $descendant, $scoped, $draft] as $event) {
             $events[$this->coordinate($event)] = $event;
         }
-        $gateway = $this->createMock(EventReadGatewayInterface::class);
-        $gateway->method('findByCoordinate')->willReturnCallback(static fn(string $coordinate): ?NostrEvent => $events[$coordinate] ?? null);
+        $gateway = $this->createMock(MultiKindLocalGateway::class);
+        $gateway->method('findLocalByCoordinate')->willReturnCallback(static fn(string $coordinate): ?NostrEvent => $events[$coordinate] ?? null);
         if ($mode === 'full') {
-            $gateway->expects(self::never())->method('findByCoordinates');
+            $gateway->expects(self::never())->method('findLocalByCoordinates');
         } else {
-            $gateway->method('findByCoordinates')->willReturnCallback(
+            $gateway->method('findLocalByCoordinates')->willReturnCallback(
                 static fn(array $coordinates): array => array_intersect_key($events, array_flip($coordinates)),
             );
         }

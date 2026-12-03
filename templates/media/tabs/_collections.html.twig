@@ -28,11 +28,10 @@
                     </div>
 
                     <div class="media-collection-card__author">
-                        {{ 'text.by'|trans }} <twig:Molecules:UserFromNpub :ident="collection.pubkey" />
+                        {{ 'text.by'|trans }} <twig:Molecules:UserFromNpub :ident="collection.pubkey" :refreshOnMiss="false" />
                     </div>
                 </article>
             {% endfor %}
         </div>
     {% endif %}
 </turbo-frame>
-

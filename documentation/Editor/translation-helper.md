@@ -72,7 +72,12 @@ or
 }
 ```
 
-The endpoint first checks the local database, then falls back to fetching from Nostr relays.
+The endpoint reads the latest locally stored article projection and its raw
+event; it does not contact relays or queue a fetch on a miss. It accepts
+long-form articles and drafts, but drafts are available only to their author.
+Suppressed authors and Essayist-exclusive articles remain subject to the
+normal access checks. A local miss does not mean that an article is absent
+from relays; no explicit relay fetch is currently offered here.
 
 ## Files
 
@@ -82,4 +87,3 @@ The endpoint first checks the local database, then falls back to fetching from N
 | `templates/editor/translation_helper.html.twig` | Twig template with side-by-side layout |
 | `assets/controllers/editor/translation_helper_controller.js` | Stimulus controller handling import, event construction, signing, publishing |
 | `assets/styles/04-pages/translation-helper.css` | Page-specific CSS |
-
