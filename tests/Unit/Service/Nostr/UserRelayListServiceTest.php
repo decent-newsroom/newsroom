@@ -63,6 +63,19 @@ class UserRelayListServiceTest extends TestCase
     // getRelaysForUser — follows relay pool integration
     // ------------------------------------------------------------------
 
+    public function testMissingStoredRelayListDoesNotQueryRelays(): void
+    {
+        $hex = str_repeat('a', 64);
+        $cacheItem = $this->createStub(CacheItemInterface::class);
+        $cacheItem->method('isHit')->willReturn(false);
+        $this->cache->expects(self::once())->method('getItem')->willReturn($cacheItem);
+        $this->cache->expects(self::never())->method('save');
+        $this->relayListRepository->expects(self::once())->method('findByPubkey')->with($hex)->willReturn(null);
+        $this->relayPool->expects(self::never())->method('executeRequest');
+
+        self::assertNull($this->service->getStoredRelayListForDisplay($hex));
+    }
+
     public function testGetRelaysForUserContentIncludesFollowsPool(): void
     {
         $hex = str_repeat('a', 64);

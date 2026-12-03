@@ -5,11 +5,9 @@ declare(strict_types=1);
 namespace DecentNewsroom\UnfoldBundle\Controller\Admin;
 
 use DecentNewsroom\UnfoldBundle\Admin\PublicationContext;
-use DecentNewsroom\UnfoldBundle\Cache\SiteConfigCacheWarmer;
 use DecentNewsroom\UnfoldBundle\Config\AboutArticleReference;
 use DecentNewsroom\UnfoldBundle\Config\PublicationSettingsManager;
 use DecentNewsroom\UnfoldBundle\Config\SiteConfig;
-use DecentNewsroom\UnfoldBundle\Contract\EventReadGatewayInterface;
 use DecentNewsroom\UnfoldBundle\Contract\LocalEventReadGatewayInterface;
 use DecentNewsroom\UnfoldBundle\Contract\NostrEvent;
 use DecentNewsroom\UnfoldBundle\Theme\HandlebarsRenderer;
@@ -28,10 +26,8 @@ final readonly class PublicationAdminController
         private Environment $twig,
         private PublicationSettingsManager $settings,
         private HandlebarsRenderer $renderer,
-        private EventReadGatewayInterface $events,
         private CsrfTokenManagerInterface $csrf,
         private LoggerInterface $logger,
-        private SiteConfigCacheWarmer $cacheWarmer,
         private ?LocalEventReadGatewayInterface $localEvents = null,
     ) {}
 
@@ -62,11 +58,8 @@ final readonly class PublicationAdminController
     {
         $selectedTheme = $publication->settings->theme;
         $footerLinks = $publication->settings->footerLinks;
-        $localOnly = !$request->isMethod('POST');
-        $currentAboutArticle = $this->currentAboutArticle($publication, $localOnly);
+        $currentAboutArticle = $this->currentAboutArticle($publication);
         $aboutArticle = $currentAboutArticle ?? '';
-        $aboutRelayHints = $aboutArticle !== '' && $aboutArticle === $publication->settings->aboutArticleCoordinate
-            ? $publication->settings->aboutRelayHints : [];
 
         // Preserve signed-handoff links from older hosted-admin sessions.
         // The selector now renders on Content, but this keeps a Settings URL
@@ -76,12 +69,10 @@ final readonly class PublicationAdminController
             if (is_string($draft)) {
                 if (trim($draft) === '') {
                     $aboutArticle = '';
-                    $aboutRelayHints = [];
                 } else {
                     try {
-                        $reference = AboutArticleReference::fromInput($draft);
+                        AboutArticleReference::fromInput($draft);
                         $aboutArticle = trim($draft);
-                        $aboutRelayHints = $reference->relayHints;
                     } catch (\InvalidArgumentException) {
                         // Retain the persisted selection when a handoff draft is invalid.
                     }
@@ -114,8 +105,6 @@ final readonly class PublicationAdminController
                     }
                     if ($reference !== null) {
                         $aboutArticle = $reference->coordinate;
-                        $aboutRelayHints = $reference->relayHints !== []
-                            ? $reference->relayHints : $publication->settings->aboutRelayHints;
                         if ($reference->relayHints !== []) {
                             $aboutCoordinateToSave = $reference->coordinate;
                             $aboutHintsToSave = $reference->relayHints;
@@ -134,7 +123,6 @@ final readonly class PublicationAdminController
                     $aboutHintsToSave,
                     $updateAboutRelayHints,
                 );
-                $this->cacheWarmer->warmPublication($publication->coordinate);
                 $request->getSession()->getFlashBag()->add('unfold_success', 'unfold_admin.saved');
                 return new RedirectResponse($publication->adminPathPrefix . '/settings', 303);
             } catch (\InvalidArgumentException $e) {
@@ -154,7 +142,7 @@ final readonly class PublicationAdminController
             'footerLinks' => $footerLinks,
             'aboutArticle' => $aboutArticle,
             'currentAboutArticle' => $currentAboutArticle ?? '',
-            'aboutArticleTitle' => $this->aboutArticleTitle($aboutArticle, $aboutRelayHints, $localOnly),
+            'aboutArticleTitle' => $this->aboutArticleTitle($aboutArticle),
             'error' => $error,
         ]), $status);
     }
@@ -173,12 +161,9 @@ final readonly class PublicationAdminController
         $aboutArticle = $this->currentAboutArticle($publication);
         $aboutArticleTitle = $aboutArticle === null
             ? null
-            : $this->referenceTitle($aboutArticle, $publication->settings->aboutRelayHints);
+            : $this->referenceTitle($aboutArticle);
         foreach ($categories as $index => $category) {
-            $categories[$index]['title'] = $this->referenceTitle(
-                $category['coordinate'],
-                $category['relayHint'] === null ? [] : [$category['relayHint']],
-            );
+            $categories[$index]['title'] = $this->referenceTitle($category['coordinate']);
         }
         $counts = [
             'all' => count($categories) + ($aboutArticle === null ? 0 : 1),
@@ -200,16 +185,14 @@ final readonly class PublicationAdminController
         ]));
     }
 
-    private function currentAboutArticle(PublicationContext $publication, bool $localOnly = true): ?string
+    private function currentAboutArticle(PublicationContext $publication): ?string
     {
         if ($publication->settings->aboutArticleCoordinate !== null) {
             return $publication->settings->aboutArticleCoordinate;
         }
 
         try {
-            $event = $localOnly
-                ? $this->localEvents?->findLocalByCoordinate($publication->coordinate)
-                : $this->events->findByCoordinate($publication->coordinate);
+            $event = $this->localEvents?->findLocalByCoordinate($publication->coordinate);
             if (!$this->matchesCoordinate($event, $publication->coordinate)) {
                 return null;
             }
@@ -227,32 +210,24 @@ final readonly class PublicationAdminController
         }
     }
 
-    /** @param list<string> $relayHints */
-    private function aboutArticleTitle(string $coordinate, array $relayHints, bool $localOnly = true): ?string
+    private function aboutArticleTitle(string $coordinate): ?string
     {
         try {
             $reference = AboutArticleReference::fromInput($coordinate);
-            return $this->referenceTitle(
-                $reference->coordinate,
-                $reference->relayHints !== [] ? $reference->relayHints : $relayHints,
-                $localOnly,
-            );
+            return $this->referenceTitle($reference->coordinate);
         } catch (\InvalidArgumentException) {
             return null;
         }
     }
 
-    /** @param list<string> $relayHints */
-    private function referenceTitle(string $coordinate, array $relayHints, bool $localOnly = true): ?string
+    private function referenceTitle(string $coordinate): ?string
     {
         if ($coordinate === '') {
             return null;
         }
 
         try {
-            $event = $localOnly
-                ? $this->localEvents?->findLocalByCoordinate($coordinate)
-                : $this->events->findByCoordinate($coordinate, $relayHints);
+            $event = $this->localEvents?->findLocalByCoordinate($coordinate);
             if (!$this->matchesCoordinate($event, $coordinate)) {
                 return null;
             }

@@ -9,10 +9,8 @@ use App\Repository\HiddenCoordinateRepository;
 use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryApiException;
-use DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryApiClientInterface;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryEvent;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 /**
  * @phpstan-type BookReference array{type: 'a'|'e', coordinate: ?string, relay: ?string, eventId: ?string, pubkey: ?string}
@@ -24,10 +22,9 @@ final readonly class BookshelfDirectoryBooks
     private const KIND = 30040;
 
     public function __construct(
-        #[Autowire(service: 'bookshelf.publication_lookup.books_client')]
-        private MercuryApiClientInterface $booksApi,
+        private BookshelfIndex $booksIndex,
         private EventRepository $events,
-        private BookshelfRelayBookLoader $bookLoader,
+        private BookshelfBookPresentation $bookPresentation,
         private LoggerInterface $logger,
         private ContentAuthorAccessPolicy $authors,
         private HiddenCoordinateRepository $hidden,
@@ -57,18 +54,18 @@ final readonly class BookshelfDirectoryBooks
             try {
                 if ($exact !== []) {
                     $ids = array_values(array_unique(array_column($exact, 'eventId')));
-                    $resolved += $this->match($exact, $this->booksApi->getPublicationEventsByIds($ids));
+                    $resolved += $this->match($exact, $this->booksIndex->getPublicationEventsByIds($ids));
                 }
                 if ($identifiers !== []) {
                     $authors = array_keys($identifiersByAuthor);
-                    $resolved += $this->match($current, $this->booksApi->getPublicationsByAuthors(
+                    $resolved += $this->match($current, $this->booksIndex->getPublicationsByAuthors(
                         $authors, count($authors) * count($identifiers), $identifiers,
                     ));
                 }
             } catch (MercuryApiException $exception) {
                 $failed = true;
                 $this->logger->warning('My Books publication lookup failed.', [
-                    'source' => 'Books API', 'error' => $exception->getMessage(),
+                    'source' => 'Elasticsearch', 'error' => $exception->getMessage(),
                 ]);
             }
         }
@@ -101,7 +98,7 @@ final readonly class BookshelfDirectoryBooks
                 || isset($hidden[$this->coordinate($event) ?? ''])) {
                 continue;
             }
-            $card = $this->bookLoader->cardFromEvent((object) $event->toArray(), $reference['relay']);
+            $card = $this->bookPresentation->cardFromEvent((object) $event->toArray(), $reference['relay']);
             if ($card !== null) {
                 $books[$card['coordinate']] ??= $card;
                 ++$matched;

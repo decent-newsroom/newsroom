@@ -1,3 +1,13 @@
-# BookshelfBundle Routes — Nostr-based bookshelf and e-reader (Mercury-backed)
-bookshelf_bundle:
-    resource: '@BookshelfBundle/Resources/config/routes.yaml'
+bookshelf:
+    alias: bookshelf_landing
+
+bookshelf_read:
+    alias: bookshelf_read_native_fallback
+
+bookshelf_my_books:
+    alias: bookshelf_my_books_local_fallback
+
+bookshelf_directory_publish:
+    path: /api/bookshelf/directory
+    controller: DecentNewsroom\BookshelfBundle\Controller\BookshelfDirectoryController::publish
+    methods: [POST]

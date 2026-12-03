@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Controller\Bookshelf;
 
 use App\Bookshelf\FeaturedBookshelf;
+use App\Bookshelf\BookshelfSearch;
 use DecentNewsroom\BookshelfBundle\Navigation\BookshelfNavigationTrait;
 use DecentNewsroom\BookshelfBundle\Service\Bookshelf\BookshelfDirectoryService;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryApiException;
-use DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryBookService;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -30,7 +30,7 @@ final class LandingController extends AbstractController
     #[Route('/bookshelf', name: 'bookshelf_landing', methods: ['GET'], priority: 20)]
     public function index(
         Request $request,
-        MercuryBookService $bookService,
+        BookshelfSearch $bookSearch,
         BookshelfDirectoryService $directoryService,
         LoggerInterface $logger,
     ): Response {
@@ -41,7 +41,7 @@ final class LandingController extends AbstractController
         $queryTooShort = $searched && mb_strlen($query) < 2;
         if ($searched && !$queryTooShort) {
             try {
-                $books = $bookService->search($query);
+                $books = $bookSearch->search($query);
             } catch (MercuryApiException $exception) {
                 $available = false;
                 $logger->warning('Bookshelf search failed.', ['exception' => $exception]);

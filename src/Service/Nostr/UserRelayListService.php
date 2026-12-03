@@ -149,6 +149,19 @@ class UserRelayListService
     }
 
     /**
+     * Read recorded relay preferences for frontend use.
+     *
+     * @return array{read: string[], write: string[], all: string[], created_at: ?int}|null
+     */
+    public function getStoredRelayListForDisplay(string $pubkeyOrNpub): ?array
+    {
+        $hex = $this->toHex($pubkeyOrNpub);
+        $data = $this->fromCache($hex) ?? $this->fromDatabase($hex);
+
+        return $data === null ? null : $this->normalizeRelayListForDisplay($data);
+    }
+
+    /**
      * Normalize a relay list for UI/frontend use by replacing internal local relay
      * URLs with the public project relay URL.
      *

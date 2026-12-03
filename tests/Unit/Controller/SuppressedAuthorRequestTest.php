@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Controller;
 
+use App\Bookshelf\BookshelfIndex;
 use App\Controller\AuthorController;
 use App\Controller\DefaultController;
 use App\Controller\EventController;
@@ -278,9 +279,9 @@ final class SuppressedAuthorRequestTest extends TestCase
     {
         $repository = $this->createMock(EventRepository::class);
         $repository->expects(self::never())->method('findReferencingEvents');
-        $http = $this->createMock(HttpClientInterface::class);
-        $http->expects(self::never())->method('request');
-        $resolver = new ChapterParentPublicationResolver($repository, $http, 'https://books.example', new NullLogger());
+        $index = $this->createMock(BookshelfIndex::class);
+        $index->expects(self::never())->method('findParentIndexes');
+        $resolver = new ChapterParentPublicationResolver($repository, $index, new NullLogger());
         $controller = new ChapterController($this->policy(), $this->unusedChapterAccess());
 
         $this->expectException(NotFoundHttpException::class);

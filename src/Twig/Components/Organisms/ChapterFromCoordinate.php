@@ -81,7 +81,7 @@ final class ChapterFromCoordinate
                 }
             }
         } else {
-            $this->chapter = $this->booksChapterLookup->find($pubkey, $slug, false);
+            $this->chapter = $this->booksChapterLookup->findLocally($pubkey, $slug);
         }
 
         if (!$this->chapter instanceof Event) {

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller\Bookshelf;
 
-use App\Bookshelf\BookshelfRelayBookLoader;
+use App\Bookshelf\BookshelfBookPresentation;
 use App\Bookshelf\BookshelfReaderContents;
 use App\Bookshelf\BookshelfReaderTraversalSigner;
 use AsciiDocConverter;
@@ -25,7 +25,7 @@ final class BookshelfReadController extends AbstractController
     public function read(
         string $id,
         Request $request,
-        BookshelfRelayBookLoader $relayBookLoader,
+        BookshelfBookPresentation $bookPresentation,
         BookshelfReaderContents $readerContents,
         BookshelfDirectoryService $directoryService,
         LoggerInterface $logger,
@@ -38,7 +38,7 @@ final class BookshelfReadController extends AbstractController
         if ($source !== null && $readerContents->indexAtPath($source, []) === null) {
             throw $this->createNotFoundException();
         }
-        $book = $source === null ? null : $relayBookLoader->bookFromEvent($source, loadChapters: false);
+        $book = $source === null ? null : $bookPresentation->readerBookFromEvent($source);
         if ($source === null) {
             $logger->warning('Bookshelf index unavailable; reader can be retried.', ['event_id' => $id]);
         }

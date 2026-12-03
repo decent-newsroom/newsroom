@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Bookshelf;
 
+use App\Bookshelf\BookshelfIndex;
 use App\Bookshelf\FeaturedBookshelf;
 use App\Entity\Event;
 use App\Repository\EventRepository;
@@ -13,7 +14,6 @@ use App\Service\Graph\RecordIdentityService;
 use App\Service\Nostr\NostrNip19Service;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryUnavailableException;
-use DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryApiClientInterface;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryEvent;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -26,7 +26,7 @@ final class FeaturedBookshelfTest extends TestCase
     private const SOURCE = 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
     private const BOOK = 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd';
     private EventRepository&MockObject $events;
-    private MercuryApiClientInterface&MockObject $api;
+    private BookshelfIndex&MockObject $api;
     private ContentAuthorAccessPolicy&MockObject $authors;
     private HiddenCoordinateRepository&MockObject $hidden;
     private LoggerInterface&MockObject $logger;
@@ -45,7 +45,7 @@ final class FeaturedBookshelfTest extends TestCase
 
             return $this->source;
         });
-        $this->api = $this->createMock(MercuryApiClientInterface::class);
+        $this->api = $this->createMock(BookshelfIndex::class);
         $this->api->expects(self::never())->method('getEventsByIds');
         $this->api->expects(self::never())->method('getChaptersByAuthors');
         $this->api->expects(self::never())->method('searchPublications');

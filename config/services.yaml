@@ -504,32 +504,6 @@ services:
             $excludeBotProfiles: '%newsroom.latest_articles.exclude_bot_profiles%'
 
     # BookshelfBundle host integration
-    App\Bookshelf\BookshelfReaderContents:
-        arguments:
-            $booksApi: '@bookshelf.publication_lookup.books_client'
-
-    bookshelf.publication_lookup.http_options:
-        class: DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryHttpOptions
-        arguments:
-            $timeout: 2.0
-            $maxDuration: 2.0
-            $filterTimeout: 2.0
-            $filterMaxDuration: 2.0
-            $maxAttempts: 1
-
-    bookshelf.publication_lookup.books_client:
-        class: DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryApiClient
-        arguments:
-            $mercuryApiBaseUrl: '%bookshelf.books_api_base_url%'
-            $options: '@bookshelf.publication_lookup.http_options'
-            $apiPathPrefix: '/books/api'
-
-    bookshelf.publication_lookup.mercury_client:
-        class: DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryApiClient
-        arguments:
-            $mercuryApiBaseUrl: '%bookshelf.mercury_api_base_url%'
-            $options: '@bookshelf.publication_lookup.http_options'
-
     DecentNewsroom\BookshelfBundle\Contract\DirectoryEventStoreInterface:
         alias: App\Bookshelf\BookshelfEventStore
 

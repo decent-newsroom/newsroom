@@ -56,7 +56,7 @@ class ChapterController extends AbstractController
 
         $chapter = $eventRepository->findByNaddr(KindsEnum::PUBLICATION_CONTENT->value, $pubkey, $identifier);
         if (!$chapter instanceof Event) {
-            $chapter = $booksChapterLookup->find($pubkey, $identifier, false);
+            $chapter = $booksChapterLookup->findLocally($pubkey, $identifier);
         }
         if (!$chapter instanceof Event) {
             return $this->render('chapter/loading.html.twig', [

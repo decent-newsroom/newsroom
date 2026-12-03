@@ -262,7 +262,7 @@ final class TipButton
         }
 
         try {
-            $targets = $this->paymentTargetService->getFreshForPubkey($pubkeyHex);
+            $targets = $this->paymentTargetService->getForPubkey($pubkeyHex);
         } catch (
             \Throwable $e
         ) {

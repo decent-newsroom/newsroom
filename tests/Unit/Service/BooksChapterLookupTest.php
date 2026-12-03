@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Service;
 
+use App\Bookshelf\BookshelfIndex;
 use App\Service\BooksChapterLookup;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -19,7 +20,7 @@ final class BooksChapterLookupTest extends TestCase
         $pool = new ArrayAdapter();
         $httpClient = $this->createMock(HttpClientInterface::class);
         $httpClient->expects(self::never())->method('request');
-        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', $pool, new NullLogger());
+        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', $pool, new NullLogger(), $this->createStub(BookshelfIndex::class));
         $key = 'books_chapter_' . hash('sha256', $pubkey . ':intro');
         self::assertNull($lookup->findCached($pubkey, 'intro'));
         self::assertFalse($pool->getItem($key)->isHit());
@@ -54,7 +55,7 @@ final class BooksChapterLookupTest extends TestCase
             ))
             ->willReturn($response);
 
-        $lookup = new BooksChapterLookup($httpClient, 'https://books.example/', new ArrayAdapter(), new NullLogger());
+        $lookup = new BooksChapterLookup($httpClient, 'https://books.example/', new ArrayAdapter(), new NullLogger(), $this->createStub(BookshelfIndex::class));
         $first = $lookup->find($pubkey, 'intro');
         $second = $lookup->find($pubkey, 'intro');
 
@@ -75,7 +76,7 @@ final class BooksChapterLookupTest extends TestCase
             $this->event($pubkey, 'other', 'Wrong chapter'),
         ]));
 
-        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', new ArrayAdapter(), new NullLogger());
+        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', new ArrayAdapter(), new NullLogger(), $this->createStub(BookshelfIndex::class));
         self::assertNull($lookup->find($pubkey, 'intro'));
     }
 
@@ -83,7 +84,7 @@ final class BooksChapterLookupTest extends TestCase
     {
         $httpClient = $this->createMock(HttpClientInterface::class);
         $httpClient->expects(self::once())->method('request')->willReturn($this->response(503, []));
-        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', new ArrayAdapter(), new NullLogger());
+        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', new ArrayAdapter(), new NullLogger(), $this->createStub(BookshelfIndex::class));
 
         self::assertNull($lookup->find(str_repeat('d', 64), 'intro'));
         self::assertNull($lookup->find(str_repeat('c', 64), 'another-chapter'));
@@ -98,7 +99,7 @@ final class BooksChapterLookupTest extends TestCase
             $this->response(200, [$this->event($pubkey, 'intro', 'Chapter')]),
             $this->response(503, []),
         );
-        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', $cache, new NullLogger());
+        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', $cache, new NullLogger(), $this->createStub(BookshelfIndex::class));
 
         self::assertSame('Chapter', $lookup->find($pubkey, 'intro', false)?->getTitle());
         self::assertFalse($cache->getItem('books_chapter_' . hash('sha256', $pubkey . ':intro'))->isHit());

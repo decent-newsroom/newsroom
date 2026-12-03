@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Bookshelf;
 
+use App\Bookshelf\BookshelfIndex;
 use App\Bookshelf\BookshelfReaderContents;
 use App\Entity\Event;
 use App\Repository\EventRepository;
 use App\Repository\HiddenCoordinateRepository;
 use App\Service\Nostr\NostrClient;
 use App\Service\Reader\ContentAuthorAccessPolicy;
-use DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryApiClientInterface;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryEvent;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemPoolInterface;
@@ -31,7 +31,7 @@ final class BookshelfReaderCacheTest extends TestCase
             ['a', "30041:$pubkey:chapter"],
             ['a', "30041:$pubkey:missing"],
         ], 'Introduction');
-        $api = $this->createMock(MercuryApiClientInterface::class);
+        $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::once())->method('getEvent')->with($root->id)->willReturn($root);
         $api->expects(self::once())->method('getEventsByIds')->with([$pinned->id])->willReturn([$pinned]);
         $api->expects(self::once())->method('getChaptersByAuthors')
@@ -60,7 +60,7 @@ final class BookshelfReaderCacheTest extends TestCase
         $events->expects(self::once())->method('findByIds')->with([$root->id])->willReturn([$root->id => $rootEntity]);
         $events->expects(self::once())->method('findBookshelfReaderTargets')
             ->with([], [$chapter->id])->willReturn(['coordinates' => [], 'eventIds' => [$chapter->id => $chapterEntity]]);
-        $api = $this->createMock(MercuryApiClientInterface::class);
+        $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::never())->method('getEvent');
         $api->expects(self::never())->method('getEventsByIds');
         $reader = $this->reader($pool, $api, events: $events);
@@ -77,7 +77,7 @@ final class BookshelfReaderCacheTest extends TestCase
         $this->seed($cache, 'event:' . $root->id, $root->toArray());
         $this->seed($cache, 'outline:' . $root->id, $outline);
         $this->seed($cache, 'references:' . $root->id, [['kind' => 30040]]);
-        $api = $this->createMock(MercuryApiClientInterface::class);
+        $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::never())->method('getEvent');
         $events = $this->createMock(EventRepository::class);
         $events->expects(self::never())->method('findByIds');
@@ -99,7 +99,7 @@ final class BookshelfReaderCacheTest extends TestCase
         ])->toArray();
         $this->seed($cache, "coordinate:30041:$pubkey:chapter", $chapter->toArray());
         $this->seed($cache, 'event:' . $chapter->id, $chapter->toArray());
-        $api = $this->createMock(MercuryApiClientInterface::class);
+        $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::never())->method('getChaptersByAuthors');
         $api->expects(self::never())->method('getEventsByIds');
         $hidden = $this->createMock(HiddenCoordinateRepository::class);
@@ -128,7 +128,7 @@ final class BookshelfReaderCacheTest extends TestCase
         $coordinate = '30041:' . str_repeat('a', 64) . ':chapter';
         $root = (object) $this->event('b', 30040, 'book', [['a', $coordinate]])->toArray();
         $this->seed($cache, 'coordinate:' . $coordinate, $chapter->toArray());
-        $api = $this->createMock(MercuryApiClientInterface::class);
+        $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::never())->method('getChaptersByAuthors');
 
         $new = new Event();
@@ -154,7 +154,7 @@ final class BookshelfReaderCacheTest extends TestCase
         ])->toArray();
         $this->seed($cache, "coordinate:30041:$pubkey:chapter", $latest->toArray());
         $this->seed($cache, 'event:' . $wrongCoordinate->id, $wrongCoordinate->toArray());
-        $api = $this->createMock(MercuryApiClientInterface::class);
+        $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::never())->method('getChaptersByAuthors');
         $api->expects(self::once())->method('getEventsByIds')->with([$wrongCoordinate->id])->willReturn([]);
         self::assertNull($this->reader($cache, $api)->chapter($root, 1));
@@ -165,7 +165,7 @@ final class BookshelfReaderCacheTest extends TestCase
         $cache = new ArrayAdapter();
         $root = $this->event('b', 30040, 'book');
         $this->seed($cache, 'event:' . $root->id, $root->toArray());
-        $api = $this->createMock(MercuryApiClientInterface::class);
+        $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::never())->method('getEvent');
         $warm = $this->reader($cache, $api);
         $source = $warm->source($root->id);
@@ -185,7 +185,7 @@ final class BookshelfReaderCacheTest extends TestCase
         $chapter = $this->event('c', 30041, 'chapter', [], 'Arrived later');
         $coordinate = '30041:' . str_repeat('a', 64) . ':chapter';
         $root = (object) $this->event('b', 30040, 'book', [['a', $coordinate]])->toArray();
-        $api = $this->createMock(MercuryApiClientInterface::class);
+        $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::exactly(2))->method('getChaptersByAuthors')->willReturnOnConsecutiveCalls([], [$chapter]);
         $nostr = $this->createMock(NostrClient::class);
         $nostr->expects(self::never())->method('getLocalEvents');
@@ -203,7 +203,7 @@ final class BookshelfReaderCacheTest extends TestCase
     public function testWarmRenderedBodyIsKeyedByExactEventAndContent(): void
     {
         $cache = new ArrayAdapter();
-        $api = $this->createStub(MercuryApiClientInterface::class);
+        $api = $this->createStub(BookshelfIndex::class);
         $id = str_repeat('c', 64);
         $this->seed($cache, 'html:' . $id . ':' . hash('sha256', 'Body'), '<p>Cached body</p>');
         $calls = 0;
@@ -222,7 +222,7 @@ final class BookshelfReaderCacheTest extends TestCase
 
     public function testConversionFailuresAreNotCached(): void
     {
-        $reader = $this->reader(new ArrayAdapter(), $this->createStub(MercuryApiClientInterface::class));
+        $reader = $this->reader(new ArrayAdapter(), $this->createStub(BookshelfIndex::class));
         try {
             $reader->renderedBody(str_repeat('c', 64), 'Body', static fn (): string => throw new \RuntimeException('failed'));
             self::fail('Conversion error was swallowed.');
@@ -234,7 +234,7 @@ final class BookshelfReaderCacheTest extends TestCase
 
     private function reader(
         CacheItemPoolInterface $cache,
-        MercuryApiClientInterface $api,
+        BookshelfIndex $api,
         ?EventRepository $events = null,
         ?HiddenCoordinateRepository $hidden = null,
     ): BookshelfReaderContents {

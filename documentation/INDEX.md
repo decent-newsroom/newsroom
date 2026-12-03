@@ -7,6 +7,7 @@ Start here for reader, writer, and developer guides. Detailed feature documentat
 - [Getting started](Guides/getting-started.md) — reading, signing in, writing, publishing, and common questions.
 - [Nostr publishing](Guides/nostr-cms.md) — identities, event kinds, revisions, relay publication, and deletion.
 - [Architecture](Guides/architecture.md) — application services, Composer packages, data flow, and workers.
+- [Local page reads](Nostr/local-page-reads.md) — local content sources and behavior when an event is missing.
 - [Development guide](Guides/development.md) — code layout, working conventions, and validation.
 - [Setup and operations](../docs/INDEX.md) — environment setup, deployment, and troubleshooting.
 - [Agent skills](../AGENTS.md#skills) — repeatable development workflows in `.agents/skills/<name>/SKILL.md`.
@@ -42,7 +43,7 @@ Each page owns one feature or operational topic. Pages explicitly labeled as pro
 - [Event fetching and browser index enrichment](Reader/async-event-fetch.md)
 - [Bookmarks Feature](Reader/bookmarks.md) — signed removal, bounded `BookmarkItemResolver` shared previews, and bookmarks-page exact-event convergence
 - [Bookshelf Android Product Page](Reader/bookshelf-android-app.md) — app downloads, directory-curated books and web search
-- [Bookshelf Local Relay and API Fallback](Reader/bookshelf-local-fallback.md)
+- [Bookshelf Reader and Directory Resolution](Reader/bookshelf-local-fallback.md)
 - [Bot Traffic Detection & Analytics Differentiation](Reader/bot-detection.md)
 - [Chapter previews (kind 30041)](Reader/chapter-previews.md)
 - [Web Preview for NIP-22 Comment External References](Reader/comment-web-preview.md)

@@ -4,18 +4,19 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Service;
 
+use App\Bookshelf\BookshelfIndex;
 use App\Entity\Event;
 use App\Enum\KindsEnum;
 use App\Repository\EventRepository;
 use App\Service\ChapterParentPublicationResolver;
+use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryUnavailableException;
+use DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryEvent;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
-use Symfony\Contracts\HttpClient\HttpClientInterface;
-use Symfony\Contracts\HttpClient\ResponseInterface;
 
 final class ChapterParentPublicationResolverTest extends TestCase
 {
-    public function testReturnsLocalPublicationWithoutCallingBooksApi(): void
+    public function testReturnsLocalPublicationWithoutCallingBooksIndex(): void
     {
         $coordinate = $this->chapterCoordinate();
         $parent = $this->makeEvent([
@@ -30,10 +31,10 @@ final class ChapterParentPublicationResolverTest extends TestCase
             ->with('a', $coordinate, [KindsEnum::PUBLICATION_INDEX->value], 1)
             ->willReturn([$parent]);
 
-        $httpClient = $this->createMock(HttpClientInterface::class);
-        $httpClient->expects(self::never())->method('request');
+        $index = $this->createMock(BookshelfIndex::class);
+        $index->expects(self::never())->method('findParentIndexes');
 
-        $result = $this->resolver($repository, $httpClient)->resolve($coordinate);
+        $result = $this->resolver($repository, $index)->resolve($coordinate);
 
         self::assertSame([
             'title' => 'Weekly publication',
@@ -41,7 +42,7 @@ final class ChapterParentPublicationResolverTest extends TestCase
         ], $result);
     }
 
-    public function testFallsBackToBooksApiAndAcceptsOnlyAnExactChapterReference(): void
+    public function testFallsBackToBooksIndexAndAcceptsOnlyAnExactChapterReference(): void
     {
         $coordinate = $this->chapterCoordinate();
         $response = $this->response([
@@ -53,47 +54,38 @@ final class ChapterParentPublicationResolverTest extends TestCase
             [
                 'kind' => KindsEnum::PUBLICATION_INDEX->value,
                 'id' => str_repeat('d', 64),
-                'tags' => [['d', 'weekly'], ['title', 'Books API publication'], ['a', $coordinate]],
+                'tags' => [['d', 'weekly'], ['title', 'Indexed publication'], ['a', $coordinate]],
             ],
         ]);
 
         $repository = $this->createMock(EventRepository::class);
         $repository->expects(self::once())->method('findReferencingEvents')->willReturn([]);
-        $httpClient = $this->createMock(HttpClientInterface::class);
-        $httpClient->expects(self::once())
-            ->method('request')
-            ->with('POST', 'https://books.example/books/api/events/filter', self::callback(
-                static fn (array $options): bool => $options['json'] === [
-                    'kinds' => [KindsEnum::PUBLICATION_INDEX->value],
-                    '#a' => [$coordinate],
-                    'limit' => 10,
-                ],
-            ))
+        $index = $this->createMock(BookshelfIndex::class);
+        $index->expects(self::once())
+            ->method('findParentIndexes')
+            ->with($coordinate)
             ->willReturn($response);
 
-        $result = $this->resolver($repository, $httpClient)->resolve($coordinate);
+        $result = $this->resolver($repository, $index)->resolve($coordinate);
 
         self::assertSame([
-            'title' => 'Books API publication',
+            'title' => 'Indexed publication',
             'eventId' => str_repeat('d', 64),
         ], $result);
     }
 
-    public function testReturnsNullWhenBooksApiFails(): void
+    public function testReturnsNullWhenBooksIndexFails(): void
     {
         $coordinate = $this->chapterCoordinate();
-        $response = $this->createMock(ResponseInterface::class);
-        $response->method('getStatusCode')->willReturn(503);
-
         $repository = $this->createMock(EventRepository::class);
         $repository->expects(self::once())->method('findReferencingEvents')->willReturn([]);
-        $httpClient = $this->createMock(HttpClientInterface::class);
-        $httpClient->expects(self::once())->method('request')->willReturn($response);
+        $index = $this->createMock(BookshelfIndex::class);
+        $index->expects(self::once())->method('findParentIndexes')->willThrowException(new MercuryUnavailableException('offline'));
 
-        self::assertNull($this->resolver($repository, $httpClient)->resolve($coordinate));
+        self::assertNull($this->resolver($repository, $index)->resolve($coordinate));
     }
 
-    public function testReturnsNullWhenBooksApiHasNoMatchingEvents(): void
+    public function testReturnsNullWhenBooksIndexHasNoMatchingEvents(): void
     {
         $coordinate = $this->chapterCoordinate();
         $response = $this->response([
@@ -106,25 +98,23 @@ final class ChapterParentPublicationResolverTest extends TestCase
 
         $repository = $this->createMock(EventRepository::class);
         $repository->expects(self::once())->method('findReferencingEvents')->willReturn([]);
-        $httpClient = $this->createMock(HttpClientInterface::class);
-        $httpClient->expects(self::once())->method('request')->willReturn($response);
+        $index = $this->createMock(BookshelfIndex::class);
+        $index->expects(self::once())->method('findParentIndexes')->willReturn($response);
 
-        self::assertNull($this->resolver($repository, $httpClient)->resolve($coordinate));
+        self::assertNull($this->resolver($repository, $index)->resolve($coordinate));
     }
 
-    private function resolver(EventRepository $repository, HttpClientInterface $httpClient): ChapterParentPublicationResolver
+    private function resolver(EventRepository $repository, BookshelfIndex $index): ChapterParentPublicationResolver
     {
-        return new ChapterParentPublicationResolver($repository, $httpClient, 'https://books.example', new NullLogger());
+        return new ChapterParentPublicationResolver($repository, $index, new NullLogger());
     }
 
-    /** @param list<array<string, mixed>> $events */
-    private function response(array $events): ResponseInterface
+    /** @param list<array<string, mixed>> $events @return list<MercuryEvent> */
+    private function response(array $events): array
     {
-        $response = $this->createMock(ResponseInterface::class);
-        $response->method('getStatusCode')->willReturn(200);
-        $response->method('toArray')->with(false)->willReturn($events);
-
-        return $response;
+        return array_map(static fn (array $event): MercuryEvent => MercuryEvent::fromArray($event + [
+            'pubkey' => str_repeat('c', 64), 'created_at' => 100,
+        ]), $events);
     }
 
     private function chapterCoordinate(): string

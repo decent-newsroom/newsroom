@@ -7,9 +7,7 @@ namespace App\Service\Nostr;
 use App\Dto\PaymentTarget;
 use App\Entity\Event;
 use App\Enum\KindsEnum;
-use App\Enum\RelayPurpose;
 use App\Repository\EventRepository;
-use Psr\Log\LoggerInterface;
 
 /**
  * NIP-A3 (kind 10133) — `payto:` Payment Targets.
@@ -52,74 +50,7 @@ final class PaymentTargetService
 
     public function __construct(
         private readonly EventRepository $eventRepository,
-        private readonly ?NostrRequestExecutor $requestExecutor = null,
-        private readonly ?RelaySetFactory $relaySetFactory = null,
-        private readonly ?UserRelayListService $userRelayListService = null,
-        private readonly ?LoggerInterface $logger = null,
     ) {}
-
-    /**
-     * Fetch the freshest kind 10133 event via a targeted relay lookup.
-     *
-     * Falls back to the persisted DB snapshot when relay lookup is unavailable
-     * or fails.
-     */
-    public function getFreshEventForPubkey(string $pubkeyHex): Event|\stdClass|null
-    {
-        if ($this->requestExecutor === null || $this->relaySetFactory === null || $this->userRelayListService === null) {
-            return $this->getLatestEventForPubkey($pubkeyHex);
-        }
-
-        try {
-            $relayUrls = $this->userRelayListService->getRelaysForUser($pubkeyHex, RelayPurpose::USER);
-            $relaySet = $this->relaySetFactory->fromUrls($relayUrls);
-
-            $events = $this->requestExecutor->fetch(
-                kinds: [KindsEnum::PAYMENT_TARGETS->value],
-                filters: [
-                    'authors' => [$pubkeyHex],
-                    'limit' => 1,
-                ],
-                relaySet: $relaySet,
-                pubkey: $pubkeyHex,
-                gatewayTimeout: 10,
-            );
-
-            if (!empty($events)) {
-                return $events[0];
-            }
-        } catch (\Throwable $e) {
-            $this->logger?->debug('PaymentTargetService: targeted kind 10133 lookup failed, using DB snapshot', [
-                'pubkey' => substr($pubkeyHex, 0, 8) . '...',
-                'error' => $e->getMessage(),
-            ]);
-        }
-
-        return $this->getLatestEventForPubkey($pubkeyHex);
-    }
-
-    /**
-     * Fetch payment targets via a targeted kind 10133 relay lookup.
-     *
-     * Falls back to the persisted DB snapshot when relay lookup is unavailable
-     * or fails.
-     *
-     * @return PaymentTarget[]
-     */
-    public function getFreshForPubkey(string $pubkeyHex): array
-    {
-        $event = $this->getFreshEventForPubkey($pubkeyHex);
-
-        if ($event === null) {
-            return [];
-        }
-
-        if ($event instanceof Event) {
-            return $this->parseEvent($event);
-        }
-
-        return $this->parseRelayEvent($event);
-    }
 
     /**
      * Fetch and parse the latest kind 10133 event for a user.
@@ -156,17 +87,6 @@ final class PaymentTargetService
     public function parseEvent(Event $event): array
     {
         return $this->parseTags($event->getTags());
-    }
-
-    /**
-     * Parse a relay event object into PaymentTarget DTOs.
-     *
-     * @return PaymentTarget[]
-     */
-    public function parseRelayEvent(object $event): array
-    {
-        $tags = is_array($event->tags ?? null) ? $event->tags : [];
-        return $this->parseTags($this->normalizeTags($tags));
     }
 
     /**
@@ -238,30 +158,4 @@ final class PaymentTargetService
         return $out;
     }
 
-    /**
-     * @param array<int, mixed> $tags
-     * @return array<int, array<int, string>>
-     */
-    private function normalizeTags(array $tags): array
-    {
-        $normalized = [];
-
-        foreach ($tags as $tag) {
-            if ($tag instanceof \stdClass) {
-                $tag = (array) $tag;
-            }
-            if (!is_array($tag)) {
-                continue;
-            }
-
-            $normalizedTag = [];
-            foreach ($tag as $value) {
-                $normalizedTag[] = (string) $value;
-            }
-
-            $normalized[] = $normalizedTag;
-        }
-
-        return $normalized;
-    }
 }

@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Bookshelf;
 
+use App\Bookshelf\BookshelfIndex;
 use App\Bookshelf\BookshelfDirectoryBooks;
-use App\Bookshelf\BookshelfRelayBookLoader;
+use App\Bookshelf\BookshelfBookPresentation;
 use App\Controller\Bookshelf\MyBooksController;
 use App\Entity\Event;
 use App\Entity\User;
@@ -17,7 +18,6 @@ use App\Service\Reader\ContentAuthorAccessPolicy;
 use DecentNewsroom\BookshelfBundle\Contract\DirectoryEventStoreInterface;
 use DecentNewsroom\BookshelfBundle\Service\Bookshelf\BookshelfDirectoryService;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryUnavailableException;
-use DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryApiClientInterface;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryEvent;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -42,7 +42,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
             ['a', '30040:' . $secondAuthor . ':local:book', 'wss://hint.example'],
             ['e', $exactId, 'wss://hint.example'],
         ]);
-        $booksApi = $this->createMock(MercuryApiClientInterface::class);
+        $booksApi = $this->createMock(BookshelfIndex::class);
         $booksApi->expects(self::once())->method('getPublicationEventsByIds')->with([$pin, $exactId])
             ->willReturn([$this->event('e', $secondAuthor, 'wrong-coordinate')]);
         $booksApi->expects(self::once())->method('getPublicationsByAuthors')
@@ -79,7 +79,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
     {
         $author = str_repeat('a', 64);
         $event = $this->event('b', $author, 'indexed');
-        $booksApi = $this->createMock(MercuryApiClientInterface::class);
+        $booksApi = $this->createMock(BookshelfIndex::class);
         $booksApi->expects(self::once())->method('getPublicationEventsByIds')->with([$event->id])->willReturn([$event]);
         $booksApi->expects(self::once())->method('getPublicationsByAuthors')->willThrowException(new MercuryUnavailableException('offline'));
         $events = $this->createMock(EventRepository::class);
@@ -100,7 +100,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
     {
         $author = str_repeat('a', 64);
         $coordinate = '30040:' . $author . ':local';
-        $api = $this->createMock(MercuryApiClientInterface::class);
+        $api = $this->createMock(BookshelfIndex::class);
         $lookup = $api->expects(self::once())->method('getPublicationsByAuthors')->with([$author], 1, ['local']);
         if ($apiFails) {
             $lookup->willThrowException(new MercuryUnavailableException('offline'));
@@ -143,7 +143,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
         $new = new MercuryEvent(str_repeat('c', 64), $author, 30040, 30, '', '', $old->tags);
         $other = $this->event('d', $author, 'other');
         $coldPin = str_repeat('f', 64);
-        $api = $this->createStub(MercuryApiClientInterface::class);
+        $api = $this->createStub(BookshelfIndex::class);
         $events = $this->createMock(EventRepository::class);
         $events->expects(self::once())->method('findPublicationIndexTargets')
             ->with(['30040:' . $author . ':other', $coordinate], [$old->id, $coldPin])
@@ -183,7 +183,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
             'eventIds' => array_map($this->localEvent(...), [$valid, $scoped, $wrongKind, $invalid, $empty, $missingIdentifier]),
         ]);
 
-        $result = $this->service($this->createStub(MercuryApiClientInterface::class), $events)->resolve($this->references([
+        $result = $this->service($this->createStub(BookshelfIndex::class), $events)->resolve($this->references([
             ['e', $valid->id], ['e', $scoped->id], ['e', $wrongKind->id], ['e', $empty->id], ['e', $missingIdentifier->id],
         ]));
 
@@ -199,7 +199,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
         $public = $this->event('1', $author, 'public');
         $hiddenBook = $this->event('2', $author, ' hidden ');
         $suppressed = $this->event('3', $suppressedAuthor, 'suppressed');
-        $api = $this->createStub(MercuryApiClientInterface::class);
+        $api = $this->createStub(BookshelfIndex::class);
         $api->method('getPublicationEventsByIds')->willReturn([$public, $hiddenBook]);
         $events = $this->createStub(EventRepository::class);
         $events->method('findPublicationIndexTargets')->willReturn([
@@ -222,7 +222,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
 
     public function testEmptyPageDoesNotReadProvidersOrDatabase(): void
     {
-        $api = $this->createMock(MercuryApiClientInterface::class);
+        $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::never())->method('getPublicationEventsByIds');
         $api->expects(self::never())->method('getPublicationsByAuthors');
         $events = $this->createMock(EventRepository::class);
@@ -242,7 +242,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
         $directory->setTags($tags);
         $store = $this->createMock(DirectoryEventStoreInterface::class);
         $store->expects(self::once())->method('findAllByPubkeyAndKind')->with($owner, 30045, 50)->willReturn([$directory]);
-        $booksApi = $this->createMock(MercuryApiClientInterface::class);
+        $booksApi = $this->createMock(BookshelfIndex::class);
         $booksApi->expects(self::once())->method('getPublicationEventsByIds')->with(array_slice($ids, 10))->willReturn([]);
         $booksApi->expects(self::never())->method('getPublicationsByAuthors');
         $user = new User();
@@ -275,7 +275,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
     }
 
     private function service(
-        MercuryApiClientInterface $primary,
+        BookshelfIndex $primary,
         ?EventRepository $events = null,
         ?ContentAuthorAccessPolicy $authors = null,
         ?HiddenCoordinateRepository $hidden = null,
@@ -291,7 +291,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
         $nostr->expects(self::never())->method('getLocalEvents');
 
         return new BookshelfDirectoryBooks(
-            $primary, $events, new BookshelfRelayBookLoader($nostr, $logger), $logger,
+            $primary, $events, new BookshelfBookPresentation(), $logger,
             $authors ?? $this->createStub(ContentAuthorAccessPolicy::class),
             $hidden ?? $this->createStub(HiddenCoordinateRepository::class),
         );
@@ -314,7 +314,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
     /** @param list<list<string>> $tags @return list<array{type: 'a'|'e', coordinate: ?string, relay: ?string, eventId: ?string, pubkey: ?string}> */
     private function references(array $tags): array
     {
-        return new BookshelfDirectoryService($this->createStub(DirectoryEventStoreInterface::class))->extractBookReferences($tags);
+        return (new BookshelfDirectoryService($this->createStub(DirectoryEventStoreInterface::class)))->extractBookReferences($tags);
     }
 
     private function event(string $id, string $author, string $identifier): MercuryEvent

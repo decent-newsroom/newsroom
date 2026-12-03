@@ -16,7 +16,6 @@ use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
 use App\Service\Nostr\NostrNip19Service;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryApiException;
-use DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryApiClientInterface;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryEvent;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -32,7 +31,7 @@ final readonly class FeaturedBookshelf
         private NostrNip19Service $nip19,
         private EventRepository $events,
         private EventPresentationFactory $presentations,
-        private MercuryApiClientInterface $api,
+        private BookshelfIndex $booksIndex,
         private ContentAuthorAccessPolicy $authors,
         private HiddenCoordinateRepository $hidden,
         private LoggerInterface $logger,
@@ -117,11 +116,11 @@ final readonly class FeaturedBookshelf
         $byId = [];
         $byCoordinate = [];
         try {
-            $candidates = $ids === [] ? [] : $this->api->getPublicationEventsByIds(array_values(array_unique($ids)));
+            $candidates = $ids === [] ? [] : $this->booksIndex->getPublicationEventsByIds(array_values(array_unique($ids)));
             // Query each exact coordinate, avoiding a cross-product of authors
             // and identifiers that can crowd the intended book out of a batch.
             foreach ($coordinates as [$pubkey, $identifier]) {
-                array_push($candidates, ...$this->api->getPublicationsByAuthors([$pubkey], 50, [$identifier]));
+                array_push($candidates, ...$this->booksIndex->getPublicationsByAuthors([$pubkey], 50, [$identifier]));
             }
             foreach ($candidates as $event) {
                 if ($event->kind !== 30040) {
@@ -140,7 +139,7 @@ final readonly class FeaturedBookshelf
                 }
             }
         } catch (MercuryApiException $exception) {
-            $this->logger->warning('Featured Bookshelf metadata request failed.', ['exception' => $exception]);
+            $this->logger->warning('Featured Bookshelf index lookup failed.', ['exception' => $exception]);
             $result['state'] = 'failed';
 
             return $result;

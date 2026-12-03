@@ -54,6 +54,7 @@ final class ChapterControllerTest extends TestCase
 
         $booksLookup = $this->createMock(BooksChapterLookup::class);
         $booksLookup->expects(self::never())->method('find');
+        $booksLookup->expects(self::never())->method('findLocally');
 
         $controller = $this->makeController();
         $response = $controller->show(
@@ -85,8 +86,8 @@ final class ChapterControllerTest extends TestCase
         $converter = $this->createMock(Converter::class);
         $converter->expects(self::never())->method('convertAsciiDocToHTML');
         $booksLookup = $this->createMock(BooksChapterLookup::class);
-        $booksLookup->expects(self::once())->method('find')
-            ->with($pubkey, 'missing', false)->willReturn(null);
+        $booksLookup->expects(self::once())->method('findLocally')
+            ->with($pubkey, 'missing')->willReturn(null);
 
         $controller = $this->makeController();
         $response = $controller->show(
@@ -102,7 +103,7 @@ final class ChapterControllerTest extends TestCase
         self::assertSame('30041:' . $pubkey . ':missing', $controller->renderedParameters['coordinate']);
     }
 
-    public function testDbMissRendersBooksApiChapterWithoutDispatchingFetch(): void
+    public function testDbMissRendersBooksIndexChapterWithoutDispatchingFetch(): void
     {
         $pubkey = str_repeat('b', 64);
         $chapter = $this->makeEvent(KindsEnum::PUBLICATION_CONTENT->value, $pubkey, 'intro', [
@@ -112,8 +113,8 @@ final class ChapterControllerTest extends TestCase
         $repository = $this->createMock(EventRepository::class);
         $repository->expects(self::once())->method('findByNaddr')->willReturn(null);
         $booksLookup = $this->createMock(BooksChapterLookup::class);
-        $booksLookup->expects(self::once())->method('find')
-            ->with($pubkey, 'intro', false)->willReturn($chapter);
+        $booksLookup->expects(self::once())->method('findLocally')
+            ->with($pubkey, 'intro')->willReturn($chapter);
         $converter = $this->createMock(Converter::class);
         $converter->expects(self::once())->method('withLocalRendering')
             ->willReturnCallback(static fn (callable $render): mixed => $render());

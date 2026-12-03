@@ -47,6 +47,7 @@ final class CoordinatePreviewTest extends TestCase
 
         $booksLookup = $this->createMock(BooksChapterLookup::class);
         $booksLookup->expects(self::never())->method('find');
+        $booksLookup->expects(self::never())->method('findLocally');
         $component = new ChapterFromCoordinate($eventRepository, $booksLookup, new NostrNip19Service(), new NullLogger());
         $component->mount(
             '30041:' . str_repeat('a', 64) . ':intro',
@@ -77,6 +78,7 @@ final class CoordinatePreviewTest extends TestCase
             ->with(30041, $pubkey, 'intro')->willReturn($chapter);
         $booksLookup = $this->createMock(BooksChapterLookup::class);
         $booksLookup->expects(self::never())->method('find');
+        $booksLookup->expects(self::never())->method('findLocally');
 
         $component = new ChapterFromCoordinate($eventRepository, $booksLookup, new NostrNip19Service(), new NullLogger());
         $component->mount('30041:' . $pubkey . ':intro', ['wss://publication.example/']);
@@ -91,7 +93,7 @@ final class CoordinatePreviewTest extends TestCase
         self::assertSame(['wss://publication.example/'], $decoded->relays);
     }
 
-    public function testChapterPreviewUsesBooksApiWithoutLocalCopy(): void
+    public function testChapterPreviewUsesBooksIndexWithoutDatabaseCopy(): void
     {
         $pubkey = str_repeat('b', 64);
         $chapter = new Event();
@@ -104,8 +106,8 @@ final class CoordinatePreviewTest extends TestCase
         $eventRepository->expects(self::once())->method('findByNaddr')
             ->with(30041, $pubkey, 'intro')->willReturn(null);
         $booksLookup = $this->createMock(BooksChapterLookup::class);
-        $booksLookup->expects(self::once())->method('find')
-            ->with($pubkey, 'intro', false)->willReturn($chapter);
+        $booksLookup->expects(self::once())->method('findLocally')
+            ->with($pubkey, 'intro')->willReturn($chapter);
 
         $component = new ChapterFromCoordinate($eventRepository, $booksLookup, new NostrNip19Service(), new NullLogger());
         $component->mount('30041:' . $pubkey . ':intro');

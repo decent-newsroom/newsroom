@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Controller;
 
+use App\Bookshelf\BookshelfBookPresentation;
+use App\Bookshelf\BookshelfIndex;
+use App\Bookshelf\BookshelfSearch;
 use App\Bookshelf\FeaturedBookshelf;
 use App\Controller\Bookshelf\LandingController;
 use App\Entity\Event;
@@ -17,8 +20,6 @@ use App\Service\Reader\ContentAuthorAccessPolicy;
 use DecentNewsroom\BookshelfBundle\Contract\DirectoryEventStoreInterface;
 use DecentNewsroom\BookshelfBundle\Service\Bookshelf\BookshelfDirectoryService;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryUnavailableException;
-use DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryApiClientInterface;
-use DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryBookService;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\Container;
@@ -38,7 +39,7 @@ final class BookshelfLandingControllerTest extends TestCase
     /** @dataProvider queries */
     public function testSearchBehaviorIsPreservedBelowThePromo(string $query, bool $searched, bool $tooShort, bool $fails): void
     {
-        $api = $this->createMock(MercuryApiClientInterface::class);
+        $api = $this->createMock(BookshelfIndex::class);
         $search = $api->expects($searched && !$tooShort ? self::once() : self::never())->method('searchPublications');
         if ($searched && !$tooShort) {
             $search->with(trim($query));
@@ -51,7 +52,7 @@ final class BookshelfLandingControllerTest extends TestCase
         $store = $this->createMock(DirectoryEventStoreInterface::class);
         $store->expects(self::never())->method('findAllByPubkeyAndKind');
         $response = $this->controller(featuredDirectoryNaddr: 'naddr-configured')->index(
-            new Request(['q' => $query]), new MercuryBookService($api),
+            new Request(['q' => $query]), $this->search($api),
             new BookshelfDirectoryService($store), new NullLogger(),
         );
         self::assertSame('@Bookshelf/pages/bookshelf.html.twig', $this->template);
@@ -88,7 +89,7 @@ final class BookshelfLandingControllerTest extends TestCase
         $store = $this->createMock(DirectoryEventStoreInterface::class);
         $store->expects(self::once())->method('findAllByPubkeyAndKind')->with($pubkey, 30045, 50)->willReturn([$source]);
         $this->controller($user)->index(
-            new Request(), new MercuryBookService($this->createStub(MercuryApiClientInterface::class)),
+            new Request(), $this->search($this->createStub(BookshelfIndex::class)),
             new BookshelfDirectoryService($store), new NullLogger(),
         );
         self::assertSame(['30040:' . $pubkey . ':book'], $this->captured['directoryCoordinates']);
@@ -151,9 +152,18 @@ final class BookshelfLandingControllerTest extends TestCase
         return $controller;
     }
 
+    private function search(BookshelfIndex $index): BookshelfSearch
+    {
+        return new BookshelfSearch(
+            $index, new BookshelfBookPresentation(),
+            $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->createStub(HiddenCoordinateRepository::class),
+        );
+    }
+
     private function featured(): FeaturedBookshelf
     {
-        $api = $this->createMock(MercuryApiClientInterface::class);
+        $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::never())->method('getPublicationEventsByIds');
         $api->expects(self::never())->method('getPublicationsByAuthors');
         $nip19 = new NostrNip19Service();

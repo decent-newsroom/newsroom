@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Bookshelf\BookshelfIndex;
 use App\Entity\Event;
 use App\Enum\KindsEnum;
+use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryApiException;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -20,7 +22,30 @@ class BooksChapterLookup
         private readonly string $booksApiBaseUrl,
         private readonly CacheItemPoolInterface $cache,
         private readonly LoggerInterface $logger,
+        private readonly BookshelfIndex $booksIndex,
     ) {}
+
+    public function findLocally(string $pubkey, string $identifier): ?Event
+    {
+        $cached = $this->findCached($pubkey, $identifier);
+        if ($cached !== null || !preg_match('/^[a-f0-9]{64}$/i', $pubkey) || $identifier === '') {
+            return $cached;
+        }
+
+        $pubkey = strtolower($pubkey);
+        try {
+            foreach ($this->booksIndex->getChaptersByAuthors([$pubkey], 10, [$identifier]) as $candidate) {
+                $event = $this->hydrate($candidate->toArray(), $pubkey, $identifier);
+                if ($event !== null) {
+                    return $event;
+                }
+            }
+        } catch (MercuryApiException $exception) {
+            $this->logger->warning('Books index chapter lookup failed.', ['exception' => $exception]);
+        }
+
+        return null;
+    }
 
     /** Read a previously cached Books chapter without network access or cache writes. */
     public function findCached(string $pubkey, string $identifier): ?Event

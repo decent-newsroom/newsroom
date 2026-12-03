@@ -6,7 +6,6 @@ namespace DecentNewsroom\UnfoldBundle\Tests\UnfoldBundle\Admin;
 
 use DecentNewsroom\UnfoldBundle\Admin\PublicationContext;
 use DecentNewsroom\UnfoldBundle\Admin\PublicationMount;
-use DecentNewsroom\UnfoldBundle\Cache\SiteConfigCacheWarmer;
 use DecentNewsroom\UnfoldBundle\Config\PublicationSettings;
 use DecentNewsroom\UnfoldBundle\Config\PublicationSettingsManager;
 use DecentNewsroom\UnfoldBundle\Contract\EventReadGatewayInterface;
@@ -30,11 +29,9 @@ final class PublicationAdminControllerTest extends TestCase
 {
     private const COORDINATE = '30040:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:edition';
 
-    public function testGetWithoutLocalGatewayDoesNotUseLegacyNetworkGateway(): void
+    public function testOverviewWithoutLocalGatewayShowsMetadataUnavailable(): void
     {
-        $events = $this->createMock(EventReadGatewayInterface::class);
-        $events->expects(self::never())->method('findByCoordinate');
-        $events->expects(self::never())->method('findByCoordinates');
+
         $twig = $this->createMock(Environment::class);
         $twig->expects(self::once())->method('render')->with(
             '@Unfold/admin/overview.html.twig',
@@ -43,7 +40,7 @@ final class PublicationAdminControllerTest extends TestCase
         )->willReturn('Metadata unavailable');
 
         $response = $this->controller($twig, $this->createMock(PublicationSettingsManager::class),
-            $this->createMock(CsrfTokenManagerInterface::class), $events)
+            $this->createMock(CsrfTokenManagerInterface::class))
             ->overview($this->publication(PublicationMount::SUBDOMAIN, '/admin'));
 
         self::assertSame(200, $response->getStatusCode());
@@ -62,8 +59,6 @@ final class PublicationAdminControllerTest extends TestCase
                 ['label' => 'Contact', 'url' => 'https://example.test/contact'],
             ],
         );
-        $cacheWarmer = $this->createMock(SiteConfigCacheWarmer::class);
-        $cacheWarmer->expects(self::once())->method('warmPublication')->with(self::COORDINATE);
         $twig = $this->createMock(Environment::class);
         $twig->expects(self::never())->method('render');
         $csrf = $this->validCsrf();
@@ -75,7 +70,7 @@ final class PublicationAdminControllerTest extends TestCase
             ['label' => '', 'url' => ''],
         ]);
 
-        $response = $this->controller($twig, $settings, $csrf, cacheWarmer: $cacheWarmer)->settings($request, $this->publication($mount, $prefix));
+        $response = $this->controller($twig, $settings, $csrf)->settings($request, $this->publication($mount, $prefix));
 
         self::assertInstanceOf(RedirectResponse::class, $response);
         self::assertSame(303, $response->getStatusCode());
@@ -387,8 +382,8 @@ final class PublicationAdminControllerTest extends TestCase
     public function testConventionalAboutDoesNotCreateLocalSettingOnThemeSave(): void
     {
         $article = '30023:' . str_repeat('b', 64) . ':about';
-        $events = $this->createMock(EventReadGatewayInterface::class);
-        $events->expects(self::once())->method('findByCoordinate')->with(self::COORDINATE)
+        $events = $this->createMock(LocalEventReadGatewayInterface::class);
+        $events->expects(self::once())->method('findLocalByCoordinate')->with(self::COORDINATE)
             ->willReturn(new NostrEvent(str_repeat('1', 64), str_repeat('a', 64), 30040, '', [
                 ['d', 'edition'], ['a', $article],
             ], 123, ''));
@@ -450,24 +445,16 @@ final class PublicationAdminControllerTest extends TestCase
         PublicationSettingsManager $settings,
         CsrfTokenManagerInterface $csrf,
         EventReadGatewayInterface|LocalEventReadGatewayInterface|null $events = null,
-        ?SiteConfigCacheWarmer $cacheWarmer = null,
     ): PublicationAdminController {
         $renderer = $this->createMock(HandlebarsRenderer::class);
         $renderer->method('getAvailableThemes')->willReturn(['default']);
 
-        $network = $events instanceof EventReadGatewayInterface ? $events : $this->createMock(EventReadGatewayInterface::class);
-        if ($events instanceof LocalEventReadGatewayInterface) {
-            $network->expects(self::never())->method('findByCoordinate');
-            $network->expects(self::never())->method('findByCoordinates');
-        }
         return new PublicationAdminController(
             $twig,
             $settings,
             $renderer,
-            $network,
             $csrf,
             $this->createMock(LoggerInterface::class),
-            $cacheWarmer ?? $this->createMock(SiteConfigCacheWarmer::class),
             $events instanceof LocalEventReadGatewayInterface ? $events : null,
         );
     }

@@ -10,7 +10,6 @@ use App\Repository\HiddenCoordinateRepository;
 use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryApiException;
-use DecentNewsroom\BookshelfBundle\Service\Mercury\MercuryApiClientInterface;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryEvent;
 use Psr\Cache\CacheException;
 use Psr\Cache\CacheItemPoolInterface;
@@ -25,14 +24,14 @@ final readonly class BookshelfReaderContents
     public const PAGE_SIZE = 5;
     public const MAX_PAGES = self::MAX_ENTRIES / self::PAGE_SIZE;
     private const MAX_DEPTH = 6;
-    private const MAX_API_PASSES = 3;
+    private const MAX_INDEX_PASSES = 3;
 
     public function __construct(
         private EventRepository $events,
         private ContentAuthorAccessPolicy $authors,
         private HiddenCoordinateRepository $hidden,
         private LoggerInterface $logger,
-        private MercuryApiClientInterface $booksApi,
+        private BookshelfIndex $booksIndex,
         #[Autowire(service: 'cache.app')]
         private CacheItemPoolInterface $cache = new NullAdapter(),
     ) {}
@@ -48,12 +47,12 @@ final readonly class BookshelfReaderContents
             return $this->wireEvent($local);
         }
         try {
-            $event = $this->booksApi->getEvent($id);
+            $event = $this->booksIndex->getEvent($id);
             if ($event !== null && $event->id === $id && $event->kind === 30040) {
                 return (object) $event->toArray();
             }
         } catch (MercuryApiException $exception) {
-            $this->logger->warning('Could not read the bookshelf index from the Books API.', ['exception' => $exception]);
+            $this->logger->warning('Could not read the bookshelf index from Elasticsearch.', ['exception' => $exception]);
         }
 
         return null;
@@ -463,19 +462,13 @@ final readonly class BookshelfReaderContents
                 $result[$ref['key']] = $cached;
             }
         }
-        $missing = array_values(array_filter($uncached, static fn (array $ref): bool =>
-            !isset($result[$ref['key']])
-        ));
-        if ($missing === []) {
-            return $result;
-        }
-        $passes = $wholeLevel ? 1 : self::MAX_API_PASSES;
+        $passes = $wholeLevel ? 1 : self::MAX_INDEX_PASSES;
         for ($pass = 0; $pass < $passes; ++$pass) {
-            $unresolved = array_values(array_filter($missing, static fn (array $ref): bool => !isset($result[$ref['key']])));
-            if ($unresolved === []) {
+            $missing = array_values(array_filter($uncached, static fn (array $ref): bool => !isset($result[$ref['key']])));
+            if ($missing === []) {
                 break;
             }
-            $matched = $this->matchTargets($unresolved, $this->apiTargets($this->booksApi, $unresolved, $wholeLevel));
+            $matched = $this->matchTargets($missing, $this->indexedTargets($missing, $wholeLevel));
             if ($matched === []) {
                 break;
             }
@@ -515,79 +508,41 @@ final readonly class BookshelfReaderContents
      * @param list<array<string, mixed>> $refs
      * @return list<object>
      */
-    private function apiTargets(MercuryApiClientInterface $client, array $refs, bool $wholeLevel): array
+    private function indexedTargets(array $refs, bool $wholeLevel): array
     {
         $events = [];
         foreach ([30040, 30041] as $kind) {
             $matching = array_values(array_filter($refs, static fn (array $ref): bool => $ref['kind'] === $kind));
             $ids = array_values(array_unique(array_filter(array_column($matching, 'pin'), 'is_string')));
             if ($ids !== []) {
-                $events = array_merge($events, $this->apiEvents(fn (): array => $kind === 30040
-                    ? $client->getPublicationEventsByIds($ids) : $client->getEventsByIds($ids)));
+                array_push($events, ...$this->indexEvents(fn (): array => $kind === 30040
+                    ? $this->booksIndex->getPublicationEventsByIds($ids) : $this->booksIndex->getEventsByIds($ids)));
             }
-            $unpinned = array_values(array_filter($matching, static fn (array $ref): bool => $ref['pin'] === null));
-            if ($wholeLevel && $unpinned !== []) {
-                $events = array_merge($events, $this->fetchLevelCoordinates($client, $unpinned));
-                continue;
-            }
-            $seen = [];
-            foreach ($unpinned as $ref) {
-                // Avoid turning a blank identifier into a broad author-only query.
-                if (trim($ref['identifier']) === '' || isset($seen[$ref['coordinate']])) {
-                    continue;
-                }
-                $seen[$ref['coordinate']] = true;
-                $events = array_merge($events, $this->apiEvents(fn (): array => $kind === 30040
-                    ? $client->getPublicationsByAuthors([$ref['pubkey']], 1, [$ref['identifier']])
-                    : $client->getChaptersByAuthors([$ref['pubkey']], 1, [$ref['identifier']])));
-            }
-        }
-        return $events;
-    }
-
-    /** @param list<array<string, mixed>> $references @return list<object> */
-    private function fetchLevelCoordinates(MercuryApiClientInterface $client, array $references): array
-    {
-        $events = [];
-        try {
-            foreach ($this->levelCoordinateBatches($references, 100) as [$author, $batch]) {
-                foreach ($client->getChaptersByAuthors([$author], count($batch), $batch) as $event) {
-                    $events[] = (object) $event->toArray();
+            $byAuthor = [];
+            foreach ($matching as $ref) {
+                if ($ref['pin'] === null && trim($ref['identifier']) !== '') {
+                    $byAuthor[$ref['pubkey']][] = $ref['identifier'];
                 }
             }
-        } catch (MercuryApiException $exception) {
-            $this->logger->warning('Could not fetch the complete Bookshelf chapter batch.', ['exception' => $exception]);
+            foreach ($byAuthor as $author => $identifiers) {
+                foreach (array_chunk(array_values(array_unique($identifiers)), $wholeLevel ? 100 : 1) as $batch) {
+                    array_push($events, ...$this->indexEvents(fn (): array => $kind === 30040
+                        ? $this->booksIndex->getPublicationsByAuthors([$author], count($batch), $batch)
+                        : $this->booksIndex->getChaptersByAuthors([$author], count($batch), $batch)));
+                }
+            }
         }
 
         return $events;
     }
 
-    /** @param list<array<string, mixed>> $references @return iterable<array{string, list<string>}> */
-    private function levelCoordinateBatches(array $references, int $batchSize): iterable
-    {
-        $byAuthor = [];
-        foreach ($references as $reference) {
-            if (trim($reference['identifier']) !== '') {
-                $byAuthor[$reference['pubkey']][] = $reference['identifier'];
-            }
-        }
-        foreach ($byAuthor as $author => $identifiers) {
-            foreach (array_chunk(array_values(array_unique($identifiers)), $batchSize) as $batch) {
-                yield [$author, $batch];
-            }
-        }
-    }
-
-    /**
-     * @param callable(): list<MercuryEvent> $fetch
-     * @return list<object>
-     */
-    private function apiEvents(callable $fetch): array
+    /** @param callable(): list<MercuryEvent> $read @return list<object> */
+    private function indexEvents(callable $read): array
     {
         try {
-            return array_map(static fn (MercuryEvent $event): object => (object) $event->toArray(), $fetch());
+            return array_map(static fn (MercuryEvent $event): object => (object) $event->toArray(), $read());
         } catch (MercuryApiException $exception) {
-            $this->logger->warning('Could not resolve bookshelf contents from an API.', ['exception' => $exception]);
+            $this->logger->warning('Could not read bookshelf contents from Elasticsearch.', ['exception' => $exception]);
             return [];
         }
     }

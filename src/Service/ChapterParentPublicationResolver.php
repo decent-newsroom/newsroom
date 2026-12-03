@@ -4,20 +4,18 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Bookshelf\BookshelfIndex;
 use App\Entity\Event;
 use App\Enum\KindsEnum;
 use App\Repository\EventRepository;
+use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryApiException;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 final class ChapterParentPublicationResolver
 {
     public function __construct(
         private readonly EventRepository $eventRepository,
-        private readonly HttpClientInterface $httpClient,
-        #[Autowire(param: 'bookshelf.books_api_base_url')]
-        private readonly string $booksApiBaseUrl,
+        private readonly BookshelfIndex $booksIndex,
         private readonly LoggerInterface $logger,
     ) {
     }
@@ -46,101 +44,28 @@ final class ChapterParentPublicationResolver
             ]);
         }
 
-        return $this->resolveFromBooksApi($chapterCoordinate);
-    }
-
-    /**
-     * @return array{title: string, eventId: ?string}|null
-     */
-    private function resolveFromBooksApi(string $chapterCoordinate): ?array
-    {
         try {
-            $response = $this->httpClient->request(
-                'POST',
-                rtrim($this->booksApiBaseUrl, '/') . '/books/api/events/filter',
-                [
-                    'headers' => ['Accept' => 'application/json'],
-                    'json' => [
-                        'kinds' => [KindsEnum::PUBLICATION_INDEX->value],
-                        '#a' => [$chapterCoordinate],
-                        'limit' => 10,
-                    ],
-                ],
-            );
-
-            if ($response->getStatusCode() >= 400) {
-                return null;
-            }
-
-            $events = $response->toArray(false);
-            foreach ($events as $event) {
-                if (!is_array($event) || !$this->referencesChapter($event, $chapterCoordinate)) {
+            foreach ($this->booksIndex->findParentIndexes($chapterCoordinate) as $event) {
+                if ($event->kind !== KindsEnum::PUBLICATION_INDEX->value
+                    || !in_array(['a', $chapterCoordinate], array_map(
+                        static fn (array $tag): array => array_slice($tag, 0, 2),
+                        $event->tags,
+                    ), true)) {
                     continue;
                 }
 
-                return $this->fromApiEvent($event);
+                return [
+                    'title' => $event->firstNonEmptyTagValue(['title', 'd']) ?? substr($event->id, 0, 12),
+                    'eventId' => $this->eventId($event->id),
+                ];
             }
-        } catch (\Throwable $e) {
-            $this->logger->warning('Unable to resolve a chapter parent publication from the Books API.', [
-                'coordinate' => $chapterCoordinate,
-                'error' => $e->getMessage(),
+        } catch (MercuryApiException $exception) {
+            $this->logger->warning('Unable to resolve a chapter parent publication from Elasticsearch.', [
+                'exception' => $exception,
             ]);
         }
 
         return null;
-    }
-
-    /**
-     * @param array<string, mixed> $event
-     */
-    private function referencesChapter(array $event, string $chapterCoordinate): bool
-    {
-        if ((int) ($event['kind'] ?? 0) !== KindsEnum::PUBLICATION_INDEX->value || !is_array($event['tags'] ?? null)) {
-            return false;
-        }
-
-        foreach ($event['tags'] as $tag) {
-            if (is_array($tag) && ($tag[0] ?? null) === 'a' && ($tag[1] ?? null) === $chapterCoordinate) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * @param array<string, mixed> $event
-     * @return array{title: string, eventId: ?string}
-     */
-    private function fromApiEvent(array $event): array
-    {
-        $title = null;
-        foreach ($event['tags'] as $tag) {
-            if (!is_array($tag) || !isset($tag[0], $tag[1]) || !is_string($tag[1])) {
-                continue;
-            }
-
-            if ($tag[0] === 'title') {
-                $title = trim($tag[1]);
-            }
-        }
-
-        if ($title === null || $title === '') {
-            foreach ($event['tags'] as $tag) {
-                if (is_array($tag) && ($tag[0] ?? null) === 'd' && is_string($tag[1] ?? null)) {
-                    $title = trim($tag[1]);
-                    break;
-                }
-            }
-        }
-        if ($title === null && isset($event['id']) && is_string($event['id'])) {
-            $title = substr($event['id'], 0, 12);
-        }
-
-        return [
-            'title' => (string) $title,
-            'eventId' => $this->eventId($event['id'] ?? null),
-        ];
     }
 
     /**
