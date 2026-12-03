@@ -10,22 +10,17 @@ use App\Enum\KindsEnum;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryApiException;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Contracts\HttpClient\HttpClientInterface;
 
-/** Reads a chapter from the Books API as a transient Event; it never persists it. */
+/** Reads a chapter from the local cache or Books Elasticsearch index as a transient Event. */
 class BooksChapterLookup
 {
     public function __construct(
-        private readonly HttpClientInterface $httpClient,
-        #[Autowire(param: 'bookshelf.books_api_base_url')]
-        private readonly string $booksApiBaseUrl,
         private readonly CacheItemPoolInterface $cache,
         private readonly LoggerInterface $logger,
         private readonly BookshelfIndex $booksIndex,
     ) {}
 
-    public function findLocally(string $pubkey, string $identifier): ?Event
+    public function findLocally(string $pubkey, string $identifier, bool $cacheResult = false): ?Event
     {
         $cached = $this->findCached($pubkey, $identifier);
         if ($cached !== null || !preg_match('/^[a-f0-9]{64}$/i', $pubkey) || $identifier === '') {
@@ -35,8 +30,12 @@ class BooksChapterLookup
         $pubkey = strtolower($pubkey);
         try {
             foreach ($this->booksIndex->getChaptersByAuthors([$pubkey], 10, [$identifier]) as $candidate) {
-                $event = $this->hydrate($candidate->toArray(), $pubkey, $identifier);
+                $payload = $candidate->toArray();
+                $event = $this->hydrate($payload, $pubkey, $identifier);
                 if ($event !== null) {
+                    if ($cacheResult) {
+                        $this->cacheChapter($pubkey, $identifier, $payload);
+                    }
                     return $event;
                 }
             }
@@ -56,7 +55,7 @@ class BooksChapterLookup
 
         $pubkey = strtolower($pubkey);
         try {
-            $item = $this->cache->getItem('books_chapter_' . hash('sha256', $pubkey . ':' . $identifier));
+            $item = $this->cache->getItem($this->cacheKey($pubkey, $identifier));
             $cached = $item->isHit() ? $item->get() : null;
             return is_array($cached) ? $this->hydrate($cached, $pubkey, $identifier) : null;
         } catch (\Throwable $e) {
@@ -65,94 +64,22 @@ class BooksChapterLookup
         }
     }
 
-    public function find(string $pubkey, string $identifier, bool $memoize = true): ?Event
+    /** @param array<string, mixed> $chapter */
+    private function cacheChapter(string $pubkey, string $identifier, array $chapter): void
     {
-        if (!preg_match('/^[a-f0-9]{64}$/i', $pubkey) || $identifier === '') {
-            return null;
-        }
-
-        $pubkey = strtolower($pubkey);
-        $cacheItem = null;
         try {
-            if ($this->cache->getItem('books_chapter_api_unavailable')->isHit()) {
-                return null;
-            }
-            $cacheItem = $this->cache->getItem('books_chapter_' . hash('sha256', $pubkey . ':' . $identifier));
-            if ($cacheItem->isHit()) {
-                $cached = $cacheItem->get();
-                return is_array($cached) ? $this->hydrate($cached, $pubkey, $identifier) : null;
-            }
+            $item = $this->cache->getItem($this->cacheKey($pubkey, $identifier));
+            $item->set($chapter);
+            $item->expiresAfter(300);
+            $this->cache->save($item);
         } catch (\Throwable $e) {
-            $this->logger->warning('Books chapter cache read failed.', ['error' => $e->getMessage()]);
-        }
-
-        try {
-            $response = $this->httpClient->request(
-                'POST',
-                rtrim($this->booksApiBaseUrl, '/') . '/books/api/events/filter',
-                [
-                    'headers' => ['Accept' => 'application/json'],
-                    'timeout' => 3.0,
-                    'json' => [
-                        'authors' => [$pubkey],
-                        'kinds' => [KindsEnum::PUBLICATION_CONTENT->value],
-                        '#d' => [$identifier],
-                        'limit' => 10,
-                    ],
-                ],
-            );
-            if ($response->getStatusCode() >= 400) {
-                if ($response->getStatusCode() >= 500) {
-                    if ($memoize) {
-                        $this->markApiUnavailable();
-                    }
-                }
-                return null;
-            }
-
-            $best = null;
-            foreach ($response->toArray(false) as $candidate) {
-                if (!is_array($candidate) || $this->hydrate($candidate, $pubkey, $identifier) === null) {
-                    continue;
-                }
-                if ($best === null || (int) $candidate['created_at'] > (int) $best['created_at']) {
-                    $best = $candidate;
-                }
-            }
-
-            if ($memoize && $cacheItem !== null) {
-                try {
-                    $cacheItem->set($best ?? false);
-                    $cacheItem->expiresAfter($best === null ? 60 : 300);
-                    $this->cache->save($cacheItem);
-                } catch (\Throwable $e) {
-                    $this->logger->warning('Books chapter cache write failed.', ['error' => $e->getMessage()]);
-                }
-            }
-
-            return $best === null ? null : $this->hydrate($best, $pubkey, $identifier);
-        } catch (\Throwable $e) {
-            if ($memoize) {
-                $this->markApiUnavailable();
-            }
-            $this->logger->warning('Books API chapter lookup failed.', [
-                'coordinate' => KindsEnum::PUBLICATION_CONTENT->value . ':' . $pubkey . ':' . $identifier,
-                'error' => $e->getMessage(),
-            ]);
-            return null;
+            $this->logger->warning('Books chapter cache write failed.', ['exception' => $e]);
         }
     }
 
-    private function markApiUnavailable(): void
+    private function cacheKey(string $pubkey, string $identifier): string
     {
-        try {
-            $item = $this->cache->getItem('books_chapter_api_unavailable');
-            $item->set(true);
-            $item->expiresAfter(15);
-            $this->cache->save($item);
-        } catch (\Throwable) {
-            // An unavailable cache must not prevent the relay fallback.
-        }
+        return 'books_chapter_' . hash('sha256', $pubkey . ':' . $identifier);
     }
 
     /** @param array<string, mixed> $event */

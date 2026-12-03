@@ -2,6 +2,7 @@
 
 ## v0.1.1
 
+- [Improvement] Resolve background chapter lookups through the configured Books Elasticsearch index and reuse successful lookups from the chapter cache.
 - [Improvement] Load Bookshelf and chapter reads directly from local storage and Elasticsearch, and use stored data for payment targets, login relay preferences, and hosted publication settings.
 - [Fix] Give browser relay authentication a separate two-minute signer approval timeout without slowing ordinary relay reads.
 - [Feature] Fetch locally missing events explicitly from browser-connected relays, display verified results immediately, and enrich the local index with an independent best-effort upload.

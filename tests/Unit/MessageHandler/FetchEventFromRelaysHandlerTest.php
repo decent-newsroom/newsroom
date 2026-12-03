@@ -69,7 +69,7 @@ final class FetchEventFromRelaysHandlerTest extends TestCase
             ->willReturn($persisted);
 
         $booksLookup = $this->createMock(BooksChapterLookup::class);
-        $booksLookup->expects(self::never())->method('find');
+        $booksLookup->expects(self::never())->method('findLocally');
 
         $hub = $this->hubExpecting($lookupKey, 'found', $rawEvent->id);
 
@@ -330,7 +330,7 @@ final class FetchEventFromRelaysHandlerTest extends TestCase
         ));
     }
 
-    public function testBooksApiChapterIsReportedWithoutPersistingOrContactingRelays(): void
+    public function testIndexedChapterIsReportedWithoutPersistingOrContactingRelays(): void
     {
         $pubkey = str_repeat('5', 64);
         $identifier = 'intro';
@@ -342,8 +342,8 @@ final class FetchEventFromRelaysHandlerTest extends TestCase
         $eventRepository->expects(self::once())->method('findByNaddr')->willReturn(null);
 
         $booksLookup = $this->createMock(BooksChapterLookup::class);
-        $booksLookup->expects(self::once())->method('find')
-            ->with($pubkey, $identifier)->willReturn($chapter);
+        $booksLookup->expects(self::once())->method('findLocally')
+            ->with($pubkey, $identifier, true)->willReturn($chapter);
 
         $nostrClient = $this->createMock(NostrClient::class);
         $nostrClient->expects(self::never())->method('getEventByNaddr');
@@ -369,7 +369,7 @@ final class FetchEventFromRelaysHandlerTest extends TestCase
         ));
     }
 
-    public function testBooksApiMissFallsBackToRelays(): void
+    public function testBooksIndexMissFallsBackToRelaysInWorker(): void
     {
         $pubkey = str_repeat('7', 64);
         $identifier = 'intro';
@@ -379,8 +379,8 @@ final class FetchEventFromRelaysHandlerTest extends TestCase
         $eventRepository = $this->createMock(EventRepository::class);
         $eventRepository->method('findByNaddr')->willReturn(null);
         $booksLookup = $this->createMock(BooksChapterLookup::class);
-        $booksLookup->expects(self::once())->method('find')
-            ->with($pubkey, $identifier)->willReturn(null);
+        $booksLookup->expects(self::once())->method('findLocally')
+            ->with($pubkey, $identifier, true)->willReturn(null);
         $userRelayListService = $this->createMock(UserRelayListService::class);
         $userRelayListService->method('getRelaysForFetching')->willReturn([]);
         $nostrClient = $this->createMock(NostrClient::class);
@@ -418,7 +418,7 @@ final class FetchEventFromRelaysHandlerTest extends TestCase
         $nostrClient = $this->createMock(NostrClient::class);
         $nostrClient->expects(self::never())->method('getEventByNaddr');
         $booksLookup = $this->createMock(BooksChapterLookup::class);
-        $booksLookup->expects(self::never())->method('find');
+        $booksLookup->expects(self::never())->method('findLocally');
 
         $cache = $this->createMock(CacheItemPoolInterface::class);
         $cache->expects(self::exactly(2))
@@ -480,7 +480,7 @@ final class FetchEventFromRelaysHandlerTest extends TestCase
         $hub = $this->createMock(HubInterface::class);
         $hub->expects(self::never())->method('publish');
         $books = $this->createMock(BooksChapterLookup::class);
-        $books->expects(self::never())->method('find');
+        $books->expects(self::never())->method('findLocally');
         $authorRelays = $this->createMock(UserRelayListService::class);
         $authorRelays->expects(self::never())->method('getRelaysForFetching');
         $this->handler($client, $repository, $projector, $hub, $authorRelays, booksLookup: $books)(

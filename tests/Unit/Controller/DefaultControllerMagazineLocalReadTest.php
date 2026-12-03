@@ -56,7 +56,7 @@ final class DefaultControllerMagazineLocalReadTest extends TestCase
         $repo->expects(self::once())->method('findByNaddr')->with(30041, self::AUTHOR, 'chapter')
             ->willReturn($source === 'local' ? $event : null);
         $books = $this->createMock(BooksChapterLookup::class);
-        $books->expects(self::never())->method('find');
+        $books->expects(self::never())->method('findLocally');
         $books->expects($source === 'local' ? self::never() : self::once())->method('findCached')
             ->willReturn($source === 'books' ? $event : null);
         $bus = $this->createMock(MessageBusInterface::class);

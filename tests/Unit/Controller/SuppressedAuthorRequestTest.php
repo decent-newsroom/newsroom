@@ -265,7 +265,7 @@ final class SuppressedAuthorRequestTest extends TestCase
         $repository = $this->createMock(EventRepository::class);
         $repository->expects(self::never())->method('findByNaddr');
         $books = $this->createMock(BooksChapterLookup::class);
-        $books->expects(self::never())->method('find');
+        $books->expects(self::never())->method('findLocally');
         $controller = new ChapterController($this->policy(true), $this->unusedChapterAccess());
 
         $this->expectException(NotFoundHttpException::class);

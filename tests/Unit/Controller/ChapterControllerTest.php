@@ -53,7 +53,6 @@ final class ChapterControllerTest extends TestCase
             ->willReturn('<h1>Intro</h1>');
 
         $booksLookup = $this->createMock(BooksChapterLookup::class);
-        $booksLookup->expects(self::never())->method('find');
         $booksLookup->expects(self::never())->method('findLocally');
 
         $controller = $this->makeController();

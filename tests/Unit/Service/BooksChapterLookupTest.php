@@ -6,11 +6,11 @@ namespace App\Tests\Unit\Service;
 
 use App\Bookshelf\BookshelfIndex;
 use App\Service\BooksChapterLookup;
+use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryUnavailableException;
+use DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryEvent;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
-use Symfony\Contracts\HttpClient\HttpClientInterface;
-use Symfony\Contracts\HttpClient\ResponseInterface;
 
 final class BooksChapterLookupTest extends TestCase
 {
@@ -18,9 +18,9 @@ final class BooksChapterLookupTest extends TestCase
     {
         $pubkey = str_repeat('a', 64);
         $pool = new ArrayAdapter();
-        $httpClient = $this->createMock(HttpClientInterface::class);
-        $httpClient->expects(self::never())->method('request');
-        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', $pool, new NullLogger(), $this->createStub(BookshelfIndex::class));
+        $index = $this->createMock(BookshelfIndex::class);
+        $index->expects(self::never())->method('getChaptersByAuthors');
+        $lookup = new BooksChapterLookup($pool, new NullLogger(), $index);
         $key = 'books_chapter_' . hash('sha256', $pubkey . ':intro');
         self::assertNull($lookup->findCached($pubkey, 'intro'));
         self::assertFalse($pool->getItem($key)->isHit());
@@ -40,29 +40,20 @@ final class BooksChapterLookupTest extends TestCase
     public function testHydratesExactChapterAndCachesItWithoutPersisting(): void
     {
         $pubkey = str_repeat('a', 64);
-        $wrong = $this->event($pubkey, 'other', 'Wrong');
-        $chapter = $this->event($pubkey, 'intro', 'From Books API');
-        $response = $this->response(200, [$wrong, $chapter]);
-        $httpClient = $this->createMock(HttpClientInterface::class);
-        $httpClient->expects(self::once())->method('request')
-            ->with('POST', 'https://books.example/books/api/events/filter', self::callback(
-                static fn (array $options): bool => $options['json'] === [
-                    'authors' => [$pubkey],
-                    'kinds' => [30041],
-                    '#d' => ['intro'],
-                    'limit' => 10,
-                ],
-            ))
-            ->willReturn($response);
+        $wrong = MercuryEvent::fromArray($this->event($pubkey, 'other', 'Wrong'));
+        $chapter = MercuryEvent::fromArray($this->event($pubkey, 'intro', 'Indexed chapter'));
+        $index = $this->createMock(BookshelfIndex::class);
+        $index->expects(self::once())->method('getChaptersByAuthors')
+            ->with([$pubkey], 10, ['intro'])->willReturn([$wrong, $chapter]);
 
-        $lookup = new BooksChapterLookup($httpClient, 'https://books.example/', new ArrayAdapter(), new NullLogger(), $this->createStub(BookshelfIndex::class));
-        $first = $lookup->find($pubkey, 'intro');
-        $second = $lookup->find($pubkey, 'intro');
+        $lookup = new BooksChapterLookup(new ArrayAdapter(), new NullLogger(), $index);
+        $first = $lookup->findLocally($pubkey, 'intro', cacheResult: true);
+        $second = $lookup->findCached($pubkey, 'intro');
 
         self::assertNotNull($first);
-        self::assertSame('From Books API', $first->getTitle());
+        self::assertSame('Indexed chapter', $first->getTitle());
         self::assertSame('intro', $first->getDTag());
-        self::assertSame($chapter['id'], $first->getId());
+        self::assertSame($chapter->id, $first->getId());
         self::assertNotSame($first, $second);
         self::assertSame($first->getId(), $second?->getId());
     }
@@ -70,41 +61,47 @@ final class BooksChapterLookupTest extends TestCase
     public function testMismatchedResponseIsNotHydrated(): void
     {
         $pubkey = str_repeat('b', 64);
-        $httpClient = $this->createMock(HttpClientInterface::class);
-        $httpClient->method('request')->willReturn($this->response(200, [
-            $this->event(str_repeat('c', 64), 'intro', 'Wrong author'),
-            $this->event($pubkey, 'other', 'Wrong chapter'),
-        ]));
+        $index = $this->createMock(BookshelfIndex::class);
+        $index->expects(self::once())->method('getChaptersByAuthors')->willReturn([
+            MercuryEvent::fromArray($this->event(str_repeat('c', 64), 'intro', 'Wrong author')),
+            MercuryEvent::fromArray($this->event($pubkey, 'other', 'Wrong chapter')),
+        ]);
 
-        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', new ArrayAdapter(), new NullLogger(), $this->createStub(BookshelfIndex::class));
-        self::assertNull($lookup->find($pubkey, 'intro'));
+        $lookup = new BooksChapterLookup(new ArrayAdapter(), new NullLogger(), $index);
+        self::assertNull($lookup->findLocally($pubkey, 'intro', cacheResult: true));
+        self::assertNull($lookup->findCached($pubkey, 'intro'));
     }
 
-    public function testApiFailureReturnsNull(): void
+    public function testIndexFailureLeavesLookupRetryable(): void
     {
-        $httpClient = $this->createMock(HttpClientInterface::class);
-        $httpClient->expects(self::once())->method('request')->willReturn($this->response(503, []));
-        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', new ArrayAdapter(), new NullLogger(), $this->createStub(BookshelfIndex::class));
+        $pubkey = str_repeat('d', 64);
+        $chapter = MercuryEvent::fromArray($this->event($pubkey, 'intro', 'Chapter'));
+        $index = $this->createMock(BookshelfIndex::class);
+        $index->expects(self::exactly(2))->method('getChaptersByAuthors')->willReturnOnConsecutiveCalls(
+            self::throwException(new MercuryUnavailableException('offline')),
+            [$chapter],
+        );
+        $lookup = new BooksChapterLookup(new ArrayAdapter(), new NullLogger(), $index);
 
-        self::assertNull($lookup->find(str_repeat('d', 64), 'intro'));
-        self::assertNull($lookup->find(str_repeat('c', 64), 'another-chapter'));
+        self::assertNull($lookup->findLocally($pubkey, 'intro', cacheResult: true));
+        self::assertSame($chapter->id, $lookup->findLocally($pubkey, 'intro', cacheResult: true)?->getId());
     }
 
-    public function testPassiveApiReadDoesNotPopulateSharedCache(): void
+    public function testPassiveIndexReadDoesNotPopulateSharedCache(): void
     {
         $pubkey = str_repeat('a', 64);
         $cache = new ArrayAdapter();
-        $httpClient = $this->createMock(HttpClientInterface::class);
-        $httpClient->expects(self::exactly(2))->method('request')->willReturnOnConsecutiveCalls(
-            $this->response(200, [$this->event($pubkey, 'intro', 'Chapter')]),
-            $this->response(503, []),
+        $index = $this->createMock(BookshelfIndex::class);
+        $index->expects(self::exactly(2))->method('getChaptersByAuthors')->willReturnOnConsecutiveCalls(
+            [MercuryEvent::fromArray($this->event($pubkey, 'intro', 'Chapter'))],
+            [],
         );
-        $lookup = new BooksChapterLookup($httpClient, 'https://books.example', $cache, new NullLogger(), $this->createStub(BookshelfIndex::class));
+        $lookup = new BooksChapterLookup($cache, new NullLogger(), $index);
 
-        self::assertSame('Chapter', $lookup->find($pubkey, 'intro', false)?->getTitle());
+        self::assertSame('Chapter', $lookup->findLocally($pubkey, 'intro')?->getTitle());
         self::assertFalse($cache->getItem('books_chapter_' . hash('sha256', $pubkey . ':intro'))->isHit());
-        self::assertNull($lookup->find($pubkey, 'missing', false));
-        self::assertFalse($cache->getItem('books_chapter_api_unavailable')->isHit());
+        self::assertNull($lookup->findLocally($pubkey, 'missing'));
+        self::assertFalse($cache->getItem('books_chapter_' . hash('sha256', $pubkey . ':missing'))->isHit());
     }
 
     /** @return array<string, mixed> */
@@ -121,13 +118,4 @@ final class BooksChapterLookupTest extends TestCase
         ];
     }
 
-    /** @param list<array<string, mixed>> $events */
-    private function response(int $status, array $events): ResponseInterface
-    {
-        $response = $this->createMock(ResponseInterface::class);
-        $response->method('getStatusCode')->willReturn($status);
-        $response->method('toArray')->with(false)->willReturn($events);
-
-        return $response;
-    }
 }

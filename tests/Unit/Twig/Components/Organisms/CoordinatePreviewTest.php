@@ -46,7 +46,6 @@ final class CoordinatePreviewTest extends TestCase
             ->willReturn($chapter);
 
         $booksLookup = $this->createMock(BooksChapterLookup::class);
-        $booksLookup->expects(self::never())->method('find');
         $booksLookup->expects(self::never())->method('findLocally');
         $component = new ChapterFromCoordinate($eventRepository, $booksLookup, new NostrNip19Service(), new NullLogger());
         $component->mount(
@@ -77,7 +76,6 @@ final class CoordinatePreviewTest extends TestCase
         $eventRepository->expects(self::once())->method('findByNaddr')
             ->with(30041, $pubkey, 'intro')->willReturn($chapter);
         $booksLookup = $this->createMock(BooksChapterLookup::class);
-        $booksLookup->expects(self::never())->method('find');
         $booksLookup->expects(self::never())->method('findLocally');
 
         $component = new ChapterFromCoordinate($eventRepository, $booksLookup, new NostrNip19Service(), new NullLogger());

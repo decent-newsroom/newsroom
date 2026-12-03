@@ -93,10 +93,8 @@ final class FetchEventFromRelaysHandler
             && $message->kind === KindsEnum::PUBLICATION_CONTENT->value
             && is_string($message->pubkey)
             && is_string($message->identifier)) {
-            $booksEvent = $this->booksChapterLookup->find($message->pubkey, $message->identifier);
+            $booksEvent = $this->booksChapterLookup->findLocally($message->pubkey, $message->identifier, cacheResult: true);
             if ($booksEvent !== null) {
-                // The chapter page and cards hydrate from the API on reload.
-                // Do not create a local Event row for this response.
                 $this->publishResult($message->lookupKey, 'found', $booksEvent->getId());
                 return;
             }
@@ -165,7 +163,7 @@ final class FetchEventFromRelaysHandler
 
     /**
      * Narrow relay-only path; local policy, not worker/SSE results, authorizes
-     * the occurrence. No Books API, Article projection, media or Mercure.
+     * the occurrence.
      */
     private function fetchWorkspaceAddress(FetchEventFromRelaysMessage $message): void
     {

@@ -14,6 +14,8 @@ Newsroom serves Nostr content from PostgreSQL, Redis, Elasticsearch, and the ins
 
 The web Bookshelf uses `BOOKS_ELASTICSEARCH_INDEX` through the same Elasticsearch client as the Books API. A deployment that previously relied on a remote Books API or Mercury can show fewer titles until the relevant events reach its configured index or database. The Bookshelf route names used by existing links resolve to the Newsroom controllers.
 
+The chapter fetch worker uses the same Books index after a PostgreSQL miss. It caches exact index hits for chapter readers and continues with its existing relay ingestion on an index miss. The public Books API serves clients from the configured Elasticsearch index.
+
 Existing worker and scheduled ingestion, signed publishing, and reader-initiated discovery still provide acquisition and delivery paths. In particular, a reader can explicitly fetch a missing event from browser-connected relays where the page offers that action.
 
 - [Bookshelf reader and directory resolution](../Reader/bookshelf-local-fallback.md)
