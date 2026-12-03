@@ -87,9 +87,9 @@ class EventController extends AbstractController
         return null;
     }
 
-    private function localUnavailable(): Response
+    private function localUnavailable(string $identifier): Response
     {
-        $response = $this->render('event/local_unavailable.html.twig');
+        $response = $this->render('event/local_unavailable.html.twig', ['identifier' => $identifier]);
         $response->setPrivate();
         $response->headers->addCacheControlDirective('no-store');
 
@@ -508,7 +508,7 @@ class EventController extends AbstractController
                         $logger->info('Event found in database', ['eventId' => $eventId]);
                         $event = $this->entityToObject($dbEvent);
                     } else {
-                        return $this->localUnavailable();
+                        return $this->localUnavailable($nevent);
                     }
                     break;
 
@@ -531,7 +531,7 @@ class EventController extends AbstractController
                         $logger->info('Event found in database', ['eventId' => $eventId]);
                         $event = $this->entityToObject($dbEvent);
                     } else {
-                        return $this->localUnavailable();
+                        return $this->localUnavailable($nevent);
                     }
                     break;
 
@@ -617,7 +617,7 @@ class EventController extends AbstractController
                         );
                     }
 
-                    return $this->localUnavailable();
+                    return $this->localUnavailable($nevent);
 
                 default:
                     $logger->error('Unsupported event type', ['type' => $decoded->type]);

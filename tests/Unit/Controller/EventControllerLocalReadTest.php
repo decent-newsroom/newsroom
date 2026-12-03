@@ -90,14 +90,17 @@ final class EventControllerLocalReadTest extends TestCase
         }
     }
 
-    public function testMissingTemplateDoesNotStartWorkOrClaimRelaySearch(): void
+    public function testMissingTemplateExposesExplicitFetchOnly(): void
     {
         $template = file_get_contents(dirname(__DIR__, 3) . '/templates/event/local_unavailable.html.twig');
         self::assertIsString($template);
         self::assertStringContainsString('event_workspace.target.missing', $template);
-        self::assertStringNotContainsString('data-controller=', $template);
+        self::assertStringContainsString('data-controller="content--browser-event-fetch"', $template);
+        self::assertStringContainsString('data-action="content--browser-event-fetch#fetch"', $template);
         self::assertStringNotContainsString('<form', $template);
-        self::assertStringNotContainsString('relay', strtolower($template));
+        $controller = file_get_contents(dirname(__DIR__, 3) . '/assets/controllers/content/browser_event_fetch_controller.js');
+        self::assertIsString($controller);
+        self::assertStringNotContainsString('connect()', str_replace('disconnect()', '', $controller));
     }
 
     public function testLocalHitRendersUnderLocalMetadataAndConversionGuards(): void

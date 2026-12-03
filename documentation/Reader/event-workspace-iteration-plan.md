@@ -40,6 +40,22 @@ cold misses remain unavailable. Signed pins, occurrence ordering, access
 checks, and bound traversal revisions remain in force. See
 [Bookshelf reader resolution](bookshelf-local-fallback.md).
 
+### Explicit browser discovery and index enrichment
+
+The standalone local-miss event page has a separate user-triggered browser
+relay lookup. It verifies the returned signed identity, shows a safe generic
+preview immediately, and independently attempts to upload the event for local
+index enrichment. Rendering and initial page loads remain local-only; display
+does not wait for ingestion or trigger a reload. Exact event IDs remain distinct
+from current-coordinate lookup.
+
+The server validates uploaded signatures and IDs, applies a supported-kind
+allowlist and existing ingestion/suppression rules, and deduplicates storage.
+This best-effort enrichment is not a durable fetch job and needs no fetch
+outbox or new scope/entitlement system. It does not replace existing TOC
+discovery or introduce browser fetching into leaf previews. See
+[event fetching](async-event-fetch.md) for the flow and limitations.
+
 ### Delivered bounded Step 3 subset: Reading Nook TOC discovery
 
 - Reading Nook root and nested kind `30040` TOCs expose a separate discovery

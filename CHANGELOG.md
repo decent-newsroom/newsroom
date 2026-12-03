@@ -2,6 +2,8 @@
 
 ## v0.1.1
 
+- [Fix] Give browser relay authentication a separate two-minute signer approval timeout without slowing ordinary relay reads.
+- [Feature] Fetch locally missing events explicitly from browser-connected relays, display verified results immediately, and enrich the local index with an independent best-effort upload.
 - [Improvement] Render hosted publications without page-triggered cache refreshes, shared cache writes, or network-capable event gateway fallbacks.
 - [Improvement] Render shared note, comment, and caption bodies without automatic metadata refreshes or relay-backed embeds.
 - [Improvement] Read continuous Bookshelf pages without populating shared event, reference, or body caches during rendering.

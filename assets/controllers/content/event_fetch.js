@@ -1,0 +1,193 @@
+import { getEventHash, nip19, verifyEvent } from 'nostr-tools';
+import { getSigner } from '../nostr/signer_manager.js';
+
+const FALLBACK_RELAYS = ['wss://relay.primal.net', 'wss://relay.decentnewsroom.com'];
+const MAX_RELAYS = 4;
+const MAX_EVENTS = 50;
+const TIMEOUT_MS = 15000;
+const AUTH_TIMEOUT_MS = 120000;
+const HEX = /^[0-9a-f]{64}$/;
+
+export function normalizeRelay(value) {
+    try {
+        const url = new URL(value);
+        const host = url.hostname.toLowerCase().replace(/\.$/, '');
+        if (url.protocol !== 'wss:' || url.username || url.password || !host.includes('.')
+            || host.startsWith('[') || /^[\d.]+$/.test(host)
+            || /(^|\.)(localhost|local|localdomain|internal|lan|home|corp|test|invalid|example|home\.arpa)$/.test(host)) return null;
+        url.hash = '';
+        return url.href;
+    } catch {
+        return null;
+    }
+}
+
+export function decodeTarget(identifier) {
+    const { type, data } = nip19.decode(identifier);
+    if (type === 'note' && typeof data === 'string' && HEX.test(data)) {
+        return { id: data, relays: [] };
+    }
+    if (type === 'nevent' && data && HEX.test(data.id)) {
+        return { id: data.id, relays: data.relays || [] };
+    }
+    if (type === 'naddr' && data && HEX.test(data.pubkey)
+        && Number.isSafeInteger(data.kind) && typeof data.identifier === 'string') {
+        return { kind: data.kind, pubkey: data.pubkey, identifier: data.identifier, relays: data.relays || [] };
+    }
+    throw new Error('Invalid event identifier');
+}
+
+export function matchesTarget(event, target) {
+    if (target.id) return event.id === target.id;
+    return event.kind === target.kind && event.pubkey === target.pubkey
+        && event.tags.find(tag => tag[0] === 'd')?.[1] === target.identifier;
+}
+
+function isVerified(event) {
+    try {
+        return event && typeof event === 'object' && HEX.test(event.id)
+            && getEventHash(event) === event.id && verifyEvent(event);
+    } catch {
+        return false;
+    }
+}
+
+function relaySearch(relay, target, signal, budget) {
+    return new Promise(resolve => {
+        let socket, timer, finished = false, authPending = false, waitingForAuth = false;
+        let authId = null, challenge = null, seen = 0, events = [];
+        const subscription = 'browser-event';
+        const filter = target.id
+            ? { ids: [target.id], limit: 1 }
+            : { kinds: [target.kind], authors: [target.pubkey], '#d': [target.identifier], limit: MAX_EVENTS };
+        const sendRequest = () => socket.send(JSON.stringify(['REQ', subscription, filter]));
+        const finish = status => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timer);
+            signal.removeEventListener('abort', aborted);
+            try { socket?.close(); } catch (_) {}
+            resolve({ status, events });
+        };
+        const aborted = () => finish('aborted');
+        const startTimer = timeout => {
+            clearTimeout(timer);
+            timer = setTimeout(() => finish(authPending || waitingForAuth ? 'auth' : 'failed'), timeout);
+        };
+        const authenticate = async () => {
+            if (finished || !waitingForAuth || challenge === null || authPending) return;
+            if (budget.prompts >= 2) return finish('auth');
+            budget.prompts++;
+            authPending = true;
+            const requestedChallenge = challenge;
+            try {
+                const signer = await getSigner();
+                if (finished) return;
+                const pubkey = await signer.getPublicKey();
+                if (finished) return;
+                if (!HEX.test(pubkey)) throw new Error('Invalid signer identity');
+                const unsigned = {
+                    kind: 22242, created_at: Math.floor(Date.now() / 1000), content: '',
+                    tags: [['relay', relay], ['challenge', requestedChallenge]],
+                };
+                const signed = JSON.parse(JSON.stringify(await signer.signEvent(unsigned)));
+                if (finished) return;
+                if (challenge !== requestedChallenge) {
+                    authPending = false;
+                    return authenticate();
+                }
+                if (!isVerified(signed) || signed.pubkey !== pubkey || signed.kind !== 22242
+                    || signed.created_at !== unsigned.created_at || signed.content !== ''
+                    || JSON.stringify(signed.tags) !== JSON.stringify(unsigned.tags)) throw new Error('Invalid AUTH signature');
+                authId = signed.id;
+                socket.send(JSON.stringify(['AUTH', signed]));
+            } catch {
+                finish('auth');
+            }
+        };
+        if (signal.aborted) return aborted();
+        signal.addEventListener('abort', aborted, { once: true });
+        startTimer(TIMEOUT_MS);
+        try {
+            socket = new WebSocket(relay);
+        } catch {
+            return finish('failed');
+        }
+        socket.onopen = () => {
+            try { sendRequest(); } catch { finish('failed'); }
+        };
+        socket.onerror = () => finish('failed');
+        socket.onclose = () => finish(authPending || waitingForAuth ? 'auth' : 'failed');
+        socket.onmessage = async message => {
+            if (finished || typeof message.data !== 'string' || message.data.length > 1048576) return;
+            let frame;
+            try { frame = JSON.parse(message.data); } catch { return; }
+            if (!Array.isArray(frame)) return;
+            if (frame[0] === 'EVENT' && frame[1] === subscription) {
+                if (++seen > MAX_EVENTS) return finish('failed');
+                const event = frame[2];
+                if (isVerified(event) && matchesTarget(event, target)) {
+                    const current = events[0];
+                    if (!current || event.created_at > current.created_at
+                        || (event.created_at === current.created_at && event.id < current.id)) events = [event];
+                }
+                if (target.id && events.length) finish('ok');
+            } else if (frame[0] === 'EOSE' && frame[1] === subscription) {
+                if (!authPending && !waitingForAuth) finish('ok');
+            } else if (frame[0] === 'CLOSED' && frame[1] === subscription) {
+                if (typeof frame[2] === 'string' && frame[2].startsWith('auth-required:')) {
+                    if (!waitingForAuth) startTimer(AUTH_TIMEOUT_MS);
+                    waitingForAuth = true;
+                    authenticate();
+                } else {
+                    finish('failed');
+                }
+            } else if (frame[0] === 'AUTH' && typeof frame[1] === 'string' && frame[1].length <= 1024) {
+                if (frame[1] !== challenge) {
+                    challenge = frame[1];
+                    if (authId) {
+                        authId = null;
+                        authPending = false;
+                    }
+                }
+                authenticate();
+            } else if (frame[0] === 'OK' && authId && frame[1] === authId) {
+                if (frame[2] !== true) return finish('auth');
+                authPending = false;
+                if (waitingForAuth) {
+                    waitingForAuth = false;
+                    startTimer(TIMEOUT_MS);
+                    try { sendRequest(); } catch { finish('failed'); }
+                }
+            }
+        };
+    });
+}
+
+export async function fetchEvent(identifier, signal) {
+    const target = decodeTarget(identifier);
+    const relays = [...new Set([...(Array.isArray(target.relays) ? target.relays : []), ...FALLBACK_RELAYS]
+        .map(normalizeRelay).filter(Boolean))].slice(0, MAX_RELAYS);
+    const budget = { prompts: 0 };
+    const relayAbort = new AbortController();
+    const abortRelays = () => relayAbort.abort();
+    if (signal.aborted) abortRelays();
+    else signal.addEventListener('abort', abortRelays, { once: true });
+    let results;
+    try {
+        results = await Promise.all(relays.map(async relay => {
+            const result = await relaySearch(relay, target, relayAbort.signal, budget);
+            if (target.id && result.events.length) relayAbort.abort();
+            return result;
+        }));
+    } finally {
+        signal.removeEventListener('abort', abortRelays);
+    }
+    if (signal.aborted) return { status: 'aborted' };
+    const events = results.flatMap(result => result.events);
+    events.sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    if (events.length) return { status: 'found', event: events[0] };
+    if (results.some(result => result.status === 'auth')) return { status: 'auth' };
+    if (results.some(result => result.status === 'failed')) return { status: 'failed' };
+    return { status: 'empty' };
+}

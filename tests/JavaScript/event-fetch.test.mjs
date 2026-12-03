@@ -1,0 +1,482 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { webcrypto } from 'node:crypto';
+import { SourceTextModule, SyntheticModule, createContext, runInContext } from 'node:vm';
+import test from 'node:test';
+
+const utilitySource = await readFile(new URL('../../assets/controllers/content/event_fetch.js', import.meta.url), 'utf8');
+const controllerSource = await readFile(new URL('../../assets/controllers/content/browser_event_fetch_controller.js', import.meta.url), 'utf8');
+const id = 'a'.repeat(64), author = 'b'.repeat(64);
+const makeEvent = (overrides = {}) => ({
+    id, pubkey: author, kind: 1, created_at: 10, tags: [], content: 'hello',
+    sig: 'c'.repeat(128), ...overrides,
+});
+
+async function utilityFixture({ decoded = { type: 'note', data: id }, onSend, signer, timers = { setTimeout, clearTimeout } } = {}) {
+    const sockets = [];
+    class Socket {
+        constructor(url) {
+            this.url = url;
+            sockets.push(this);
+            queueMicrotask(() => this.onopen?.());
+        }
+        send(data) { onSend?.(this, JSON.parse(data)); }
+        close() { this.closed = true; }
+        receive(frame) { this.onmessage?.({ data: JSON.stringify(frame) }); }
+    }
+    const context = createContext({ URL, WebSocket: Socket, AbortController, ...timers, console });
+    const dependencies = {
+        'nostr-tools': {
+            nip19: { decode: () => decoded },
+            getEventHash: event => event.hash ?? event.id,
+            verifyEvent: event => event.valid !== false,
+        },
+        '../nostr/signer_manager.js': { getSigner: async () => {
+            if (!signer) throw new Error('No signer');
+            return signer;
+        } },
+    };
+    const module = new SourceTextModule(utilitySource, { context });
+    await module.link(specifier => {
+        const values = dependencies[specifier];
+        return new SyntheticModule(Object.keys(values), function () {
+            for (const [key, value] of Object.entries(values)) this.setExport(key, value);
+        }, { context });
+    });
+    await module.evaluate();
+    return { api: module.namespace, sockets };
+}
+
+test('rejects private relay hints, deduplicates and bounds fanout', async () => {
+    const fixture = await utilityFixture({
+        decoded: { type: 'nevent', data: { id, relays: [
+            'ws://relay:7777', 'wss://localhost', 'wss://localhost.', 'wss://127.0.0.1', 'wss://host.internal.',
+            'wss://one.example.com', 'wss://one.example.com/', 'wss://two.example.com', 'wss://three.example.com',
+            'wss://four.example.com', 'wss://five.example.com',
+        ] } },
+        onSend: (socket, frame) => {
+            assert.deepEqual(frame[2].ids, [id]);
+            queueMicrotask(() => socket.receive(['EOSE', frame[1]]));
+        },
+    });
+    const result = await fixture.api.fetchEvent('ref', new AbortController().signal);
+    assert.equal(result.status, 'empty');
+    assert.deepEqual(fixture.sockets.map(s => s.url), [
+        'wss://one.example.com/', 'wss://two.example.com/', 'wss://three.example.com/', 'wss://four.example.com/',
+    ]);
+    assert.ok(fixture.sockets.every(s => s.closed));
+});
+
+test('exact ID completes immediately when another relay does not respond', async () => {
+    const fixture = await utilityFixture({ onSend: (socket, frame) => {
+        if (socket.url.includes('primal')) queueMicrotask(() => socket.receive(['EVENT', frame[1], makeEvent()]));
+    } });
+    const result = await fixture.api.fetchEvent('ref', new AbortController().signal);
+    assert.equal(result.status, 'found');
+    assert.ok(fixture.sockets.every(socket => socket.closed));
+});
+
+test('exact ID ignores mismatched and bad-hash events', async () => {
+    const fixture = await utilityFixture({ onSend: (socket, frame) => {
+        queueMicrotask(() => {
+            socket.receive(['EVENT', frame[1], makeEvent({ id: 'd'.repeat(64) })]);
+            socket.receive(['EVENT', frame[1], makeEvent({ hash: 'd'.repeat(64) })]);
+            socket.receive(['EVENT', frame[1], makeEvent()]);
+        });
+    } });
+    const result = await fixture.api.fetchEvent('ref', new AbortController().signal);
+    assert.equal(result.status, 'found');
+    assert.equal(result.event.id, id);
+});
+
+test('real nostr-tools rejects tampered hash and invalid signature from relay', async () => {
+    let event;
+    class Socket {
+        constructor() { queueMicrotask(() => this.onopen()); }
+        send(raw) {
+            const frame = JSON.parse(raw);
+            queueMicrotask(() => {
+                for (const candidate of [
+                    { ...event, content: 'tampered' },
+                    { ...event, sig: '0'.repeat(128) },
+                    event,
+                ]) this.onmessage?.({ data: JSON.stringify(['EVENT', frame[1], candidate]) });
+            });
+        }
+        close() {}
+    }
+    const context = createContext({
+        URL, WebSocket: Socket, AbortController, setTimeout, clearTimeout, console,
+        crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array,
+    });
+    const cache = new Map();
+    const vendor = new URL('../../assets/vendor/', import.meta.url);
+    async function load(specifier) {
+        const path = specifier === 'nostr-tools' ? 'nostr-tools/nostr-tools.index.js'
+            : specifier === '@scure/base' ? '@scure/base/base.index.js' : `${specifier}.js`;
+        if (!cache.has(path)) cache.set(path, new SourceTextModule(await readFile(new URL(path, vendor), 'utf8'), { context }));
+        return cache.get(path);
+    }
+    const nostr = await load('nostr-tools');
+    await nostr.link(specifier => load(specifier));
+    await nostr.evaluate();
+    const secret = new Uint8Array(32);
+    secret[31] = 1;
+    event = nostr.namespace.finalizeEvent(runInContext("({ kind: 1, created_at: 10, tags: [], content: 'authentic' })", context), secret);
+    const utility = new SourceTextModule(utilitySource, { context });
+    await utility.link(specifier => specifier === 'nostr-tools' ? nostr : new SyntheticModule(
+        ['getSigner'], function () { this.setExport('getSigner', async () => { throw new Error('none'); }); }, { context },
+    ));
+    await utility.evaluate();
+    const result = await utility.namespace.fetchEvent(nostr.namespace.nip19.noteEncode(event.id), new AbortController().signal);
+    assert.equal(result.event.content, 'authentic');
+    assert.equal(result.event.sig, event.sig);
+});
+
+test('address uses exact d and newest timestamp then lowest id', async () => {
+    const fixture = await utilityFixture({
+        decoded: { type: 'naddr', data: { kind: 30040, pubkey: author, identifier: ' d: ', relays: [] } },
+        onSend: (socket, frame) => queueMicrotask(() => {
+            assert.equal(frame[2]['#d'][0], ' d: ');
+            socket.receive(['EVENT', frame[1], makeEvent({ kind: 30040, tags: [['d', 'wrong']], created_at: 99 })]);
+            socket.receive(['EVENT', frame[1], makeEvent({ kind: 30040, tags: [['d', ' d: ']], id: 'f'.repeat(64), created_at: 20 })]);
+            socket.receive(['EVENT', frame[1], makeEvent({ kind: 30040, tags: [['d', ' d: ']], id: 'e'.repeat(64), created_at: 20 })]);
+            socket.receive(['EOSE', frame[1]]);
+        }),
+    });
+    const result = await fixture.api.fetchEvent('ref', new AbortController().signal);
+    assert.equal(result.event.id, 'e'.repeat(64));
+});
+
+test('AUTH is relay-bound and validates signer identity, and no signer is visible', async () => {
+    let signedTags;
+    const signer = {
+        getPublicKey: async () => author,
+        signEvent: async event => {
+            signedTags = event.tags;
+            return makeEvent({ ...event, pubkey: author });
+        },
+    };
+    const fixture = await utilityFixture({ signer, onSend: (socket, frame) => {
+        if (frame[0] === 'REQ' && !socket.authenticated) {
+            queueMicrotask(() => {
+                socket.receive(['CLOSED', frame[1], 'auth-required: sign in']);
+                socket.receive(['AUTH', 'challenge']);
+            });
+        } else if (frame[0] === 'AUTH') {
+            assert.equal(frame[1].tags[0][1], socket.url);
+            socket.authenticated = true;
+            queueMicrotask(() => socket.receive(['OK', frame[1].id, true, '']));
+        } else {
+            queueMicrotask(() => socket.receive(['EOSE', frame[1]]));
+        }
+    } });
+    assert.equal((await fixture.api.fetchEvent('ref', new AbortController().signal)).status, 'empty');
+    assert.equal(signedTags[1][1], 'challenge');
+    const requestAuth = socket => queueMicrotask(() => {
+        socket.receive(['AUTH', 'challenge']);
+        socket.receive(['CLOSED', 'browser-event', 'auth-required: sign in']);
+    });
+    const noSigner = await utilityFixture({ onSend: requestAuth });
+    assert.equal((await noSigner.api.fetchEvent('ref', new AbortController().signal)).status, 'auth');
+    const badSigner = await utilityFixture({ signer: { ...signer, getPublicKey: async () => 'f'.repeat(64) },
+        onSend: requestAuth });
+    assert.equal((await badSigner.api.fetchEvent('ref', new AbortController().signal)).status, 'auth');
+});
+
+test('disconnect aborts sockets and transport failure is not an empty result', async () => {
+    const fixture = await utilityFixture();
+    const abort = new AbortController();
+    const pending = fixture.api.fetchEvent('ref', abort.signal);
+    abort.abort();
+    assert.equal((await pending).status, 'aborted');
+    assert.ok(fixture.sockets.every(s => s.closed));
+    const failed = await utilityFixture({ onSend: socket => queueMicrotask(() => socket.onerror()) });
+    assert.equal((await failed.api.fetchEvent('ref', new AbortController().signal)).status, 'failed');
+});
+
+test('unsolicited AUTH does not prompt on successful public reads', async () => {
+    let prompts = 0;
+    const fixture = await utilityFixture({
+        signer: { getPublicKey: async () => { prompts++; return author; } },
+        onSend: (socket, frame) => queueMicrotask(() => {
+            socket.receive(['AUTH', 'proactive']);
+            socket.receive(['EOSE', frame[1]]);
+        }),
+    });
+    assert.equal((await fixture.api.fetchEvent('ref', new AbortController().signal)).status, 'empty');
+    assert.equal(prompts, 0);
+});
+
+test('rotated challenges are signed again and stale auth acknowledgements ignored', async () => {
+    let signed = 0;
+    const signer = {
+        getPublicKey: async () => author,
+        signEvent: async event => makeEvent({ ...event, id: (++signed === 1 ? 'd' : 'e').repeat(64) }),
+    };
+    const fixture = await utilityFixture({
+        decoded: { type: 'nevent', data: { id, relays: ['wss://one.example.com', 'wss://two.example.com'] } },
+        signer,
+        onSend: (socket, frame) => {
+            if (socket.url !== 'wss://one.example.com/') {
+                if (frame[0] === 'REQ') queueMicrotask(() => socket.receive(['EOSE', frame[1]]));
+            } else if (frame[0] === 'REQ' && !socket.authenticated) {
+                queueMicrotask(() => {
+                    socket.receive(['AUTH', 'first']);
+                    socket.receive(['CLOSED', frame[1], 'auth-required: sign in']);
+                });
+            } else if (frame[0] === 'AUTH' && frame[1].tags[1][1] === 'first') {
+                queueMicrotask(() => {
+                    socket.receive(['AUTH', 'second']);
+                    socket.receive(['OK', frame[1].id, true]);
+                });
+            } else if (frame[0] === 'AUTH') {
+                assert.equal(frame[1].tags[1][1], 'second');
+                socket.authenticated = true;
+                queueMicrotask(() => socket.receive(['OK', frame[1].id, true]));
+            } else {
+                queueMicrotask(() => socket.receive(['EOSE', frame[1]]));
+            }
+        },
+    });
+    assert.equal((await fixture.api.fetchEvent('ref', new AbortController().signal)).status, 'empty');
+    assert.equal(signed, 2);
+});
+
+test('aborting while obtaining signer prevents a signing prompt', async () => {
+    let resolveKey, signed = 0;
+    const fixture = await utilityFixture({
+        signer: {
+            getPublicKey: () => new Promise(resolve => { resolveKey = resolve; }),
+            signEvent: async () => { signed++; },
+        },
+        onSend: socket => queueMicrotask(() => {
+            socket.receive(['CLOSED', 'browser-event', 'auth-required: sign in']);
+            socket.receive(['AUTH', 'challenge']);
+        }),
+    });
+    const abort = new AbortController();
+    const pending = fixture.api.fetchEvent('ref', abort.signal);
+    await new Promise(resolve => setImmediate(resolve));
+    abort.abort();
+    resolveKey(author);
+    assert.equal((await pending).status, 'aborted');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(signed, 0);
+});
+
+function fakeTimers() {
+    let now = 0, next = 0;
+    const pending = new Map();
+    return {
+        setTimeout(callback, delay) {
+            const key = ++next;
+            pending.set(key, { callback, at: now + delay });
+            return key;
+        },
+        clearTimeout(key) { pending.delete(key); },
+        advance(ms) {
+            now += ms;
+            for (const [key, timer] of [...pending]) {
+                if (timer.at <= now) {
+                    pending.delete(key);
+                    timer.callback();
+                }
+            }
+        },
+    };
+}
+
+test('slow remote signer approval gets its own deadline and authenticated reads get a fresh timeout', async () => {
+    const timers = fakeTimers();
+    let approve, authenticatedSocket;
+    const fixture = await utilityFixture({
+        timers,
+        signer: {
+            getPublicKey: async () => author,
+            signEvent: event => new Promise(resolve => { approve = () => resolve(makeEvent(event)); }),
+        },
+        onSend: (socket, frame) => {
+            if (!socket.url.includes('primal')) {
+                queueMicrotask(() => socket.receive(['EOSE', frame[1]]));
+            } else if (frame[0] === 'AUTH') {
+                authenticatedSocket = socket;
+                queueMicrotask(() => socket.receive(['OK', frame[1].id, true]));
+            } else if (!authenticatedSocket) {
+                queueMicrotask(() => {
+                    socket.receive(['AUTH', 'challenge']);
+                    socket.receive(['CLOSED', frame[1], 'auth-required: sign in']);
+                });
+            }
+        },
+    });
+    const pending = fixture.api.fetchEvent('ref', new AbortController().signal);
+    await new Promise(resolve => setImmediate(resolve));
+    timers.advance(90000);
+    assert.equal(fixture.sockets[0].closed, undefined);
+    approve();
+    await new Promise(resolve => setImmediate(resolve));
+    timers.advance(14999);
+    assert.equal(authenticatedSocket.closed, undefined);
+    authenticatedSocket.receive(['EVENT', 'browser-event', makeEvent()]);
+    assert.equal((await pending).status, 'found');
+    assert.ok(fixture.sockets.every(socket => socket.closed));
+});
+
+test('AUTH deadline is bounded despite repeated challenges and late signer results are ignored', async () => {
+    const timers = fakeTimers();
+    let resolveKey, signed = 0;
+    const fixture = await utilityFixture({
+        timers,
+        signer: {
+            getPublicKey: () => new Promise(resolve => { resolveKey = resolve; }),
+            signEvent: async () => { signed++; },
+        },
+        onSend: (socket, frame) => queueMicrotask(() => {
+            socket.receive(['AUTH', 'challenge']);
+            socket.receive(['CLOSED', frame[1], 'auth-required: sign in']);
+        }),
+    });
+    const pending = fixture.api.fetchEvent('ref', new AbortController().signal);
+    await new Promise(resolve => setImmediate(resolve));
+    timers.advance(119999);
+    assert.ok(fixture.sockets.every(socket => !socket.closed));
+    for (const socket of fixture.sockets) {
+        socket.receive(['AUTH', 'rotated']);
+        socket.receive(['CLOSED', 'browser-event', 'auth-required: sign in']);
+    }
+    timers.advance(1);
+    assert.equal((await pending).status, 'auth');
+    resolveKey(author);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(signed, 0);
+    assert.ok(fixture.sockets.every(socket => socket.closed));
+});
+
+test('ordinary reads time out after fifteen seconds', async () => {
+    const timers = fakeTimers();
+    const fixture = await utilityFixture({ timers });
+    const pending = fixture.api.fetchEvent('ref', new AbortController().signal);
+    await new Promise(resolve => setImmediate(resolve));
+    timers.advance(14999);
+    assert.ok(fixture.sockets.every(socket => !socket.closed));
+    timers.advance(1);
+    assert.equal((await pending).status, 'failed');
+    assert.ok(fixture.sockets.every(socket => socket.closed));
+});
+
+async function controllerFixture(fetchEventImpl, upload) {
+    const createElement = tag => ({
+        tag, children: [], textContent: '',
+        append(...nodes) { this.children.push(...nodes); },
+        replaceChildren(...nodes) { this.children = nodes; },
+    });
+    const warnings = [];
+    const context = createContext({
+        AbortController, document: { createElement }, fetch: upload,
+        console: { warn: (...args) => warnings.push(args) },
+    });
+    const module = new SourceTextModule(controllerSource, { context });
+    await module.link(specifier => {
+        const exports = specifier === '@hotwired/stimulus'
+            ? { Controller: class {} } : { fetchEvent: fetchEventImpl };
+        return new SyntheticModule(Object.keys(exports), function () {
+            for (const [key, value] of Object.entries(exports)) this.setExport(key, value);
+        }, { context });
+    });
+    await module.evaluate();
+    const controller = new module.namespace.default();
+    Object.assign(controller, {
+        identifierValue: 'ref', tokenValue: 'token', kindsValue: [1],
+        labelsValue: { found: 'found', author: 'author', kind: 'kind', tags: 'tags', warning: 'reveal', loading: 'loading', failed: 'failed' },
+        buttonTarget: {}, statusTarget: createElement('status'), resultTarget: createElement('result'),
+    });
+    return { controller, warnings };
+}
+
+test('safe preview appears before upload completes and survives upload failure', async () => {
+    let rejectUpload, request;
+    const event = makeEvent({ content: '<img src=x onerror=alert(1)>', tags: [['title', '<b>title</b>']] });
+    const fixture = await controllerFixture(async () => ({ status: 'found', event }), (url, options) => {
+        request = { url, options };
+        return new Promise((_resolve, reject) => { rejectUpload = reject; });
+    });
+    await fixture.controller.fetch();
+    const root = fixture.controller.resultTarget.children[0];
+    assert.equal(root.children[0].textContent, '<b>title</b>');
+    assert.equal(root.children[2].textContent, event.content);
+    assert.equal(fixture.controller.statusTarget.textContent, 'found');
+    assert.equal(request.url, '/api/events/enrich');
+    assert.equal(request.options.headers['X-CSRF-TOKEN'], 'token');
+    rejectUpload(new Error('offline'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fixture.controller.resultTarget.children[0], root);
+    assert.equal(fixture.controller.statusTarget.textContent, 'found');
+    assert.equal(fixture.warnings.length, 1);
+});
+
+test('sensitive evidence hides title, body and tags behind explicit reveal without changing upload', async () => {
+    for (const tag of [['content-warning'], ['L', 'NSFW'], ['l', 'x', 'CONTENT-WARNING'], ['t', 'Adult']]) {
+        const event = makeEvent({ tags: [tag, ['title', '<unsafe>']], content: '<script>unsafe</script>' });
+        let payload;
+        const fixture = await controllerFixture(async () => ({ status: 'found', event }), (_url, options) => {
+            payload = JSON.parse(options.body);
+            return Promise.resolve({ ok: true, json: async () => ({ results: [{ status: 'saved' }] }) });
+        });
+        await fixture.controller.fetch();
+        const disclosure = fixture.controller.resultTarget.children[0];
+        assert.equal(disclosure.tag, 'details');
+        assert.equal(disclosure.children[0].textContent, 'reveal');
+        assert.equal(disclosure.children[1].children[0].textContent, '<unsafe>');
+        assert.equal(disclosure.children[1].children[2].textContent, event.content);
+        assert.deepEqual(payload.events[0].tags, event.tags);
+    }
+});
+
+test('disconnect suppresses stale updates and aborts uploads', async () => {
+    let resolveFetch;
+    const fixture = await controllerFixture(() => new Promise(resolve => { resolveFetch = resolve; }), () => new Promise(() => {}));
+    const pending = fixture.controller.fetch();
+    fixture.controller.disconnect();
+    resolveFetch({ status: 'found', event: makeEvent() });
+    await pending;
+    assert.equal(fixture.controller.resultTarget.children.length, 0);
+
+    let uploadSignal;
+    const second = await controllerFixture(async () => ({ status: 'found', event: makeEvent() }),
+        (_url, options) => { uploadSignal = options.signal; return new Promise(() => {}); });
+    await second.controller.fetch();
+    second.controller.disconnect();
+    assert.equal(uploadSignal.aborted, true);
+});
+
+test('unsupported index kinds remain readable without an enrichment request', async () => {
+    let uploads = 0;
+    const fixture = await controllerFixture(async () => ({ status: 'found', event: makeEvent({ kind: 22242 }) }),
+        () => { uploads++; });
+    await fixture.controller.fetch();
+    assert.equal(fixture.controller.statusTarget.textContent, 'found');
+    assert.equal(uploads, 0);
+});
+
+test('per-event indexing failures are warned without changing the displayed event', async () => {
+    for (const result of [
+        { status: 'invalid' }, { status: 'not_stored' }, { status: 'failed' },
+        { status: 'saved', article: 'failed' }, { status: 'duplicate', graph: 'failed' },
+    ]) {
+        const fixture = await controllerFixture(async () => ({ status: 'found', event: makeEvent() }),
+            async () => ({ ok: true, json: async () => ({ results: [result] }) }));
+        await fixture.controller.fetch();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(fixture.warnings.length, 1, JSON.stringify(result));
+        assert.equal(fixture.controller.statusTarget.textContent, 'found');
+        assert.equal(fixture.controller.resultTarget.children[0].children[1].textContent, 'hello');
+    }
+    for (const status of ['saved', 'duplicate', 'suppressed', 'unsupported']) {
+        const fixture = await controllerFixture(async () => ({ status: 'found', event: makeEvent() }),
+            async () => ({ ok: true, json: async () => ({ results: [{ status }] }) }));
+        await fixture.controller.fetch();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(fixture.warnings.length, 0, status);
+    }
+});

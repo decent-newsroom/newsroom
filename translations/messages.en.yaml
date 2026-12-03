@@ -2250,3 +2250,16 @@ article_recovery:
     import: 'Import recovery file'
 editor.relays.not_available: "No locally stored write relays are available."
 media_manager.posts_unavailable: 'Published posts are currently unavailable. Your uploaded assets remain accessible.'
+event_fetch:
+    action: 'Fetch'
+    description: 'Fetch this event from public relays in your browser.'
+    loading: 'Contacting relays…'
+    empty: 'No matching event was found on the relays.'
+    failed: 'Relay connection failed or timed out. Try again.'
+    auth: 'Relay authentication failed or no signer is available.'
+    invalid: 'This event reference could not be read.'
+    found: 'Verified event fetched from a relay.'
+    author: 'Author'
+    kind: 'Kind'
+    tags: 'Event tags'
+    warning: 'Sensitive content. Reveal event'

@@ -1625,3 +1625,16 @@ article_recovery:
     import: 'Importa file di recupero'
 editor.relays.not_available: "Non sono disponibili relay di scrittura salvati localmente."
 media_manager.posts_unavailable: 'I post pubblicati non sono attualmente disponibili. I tuoi file caricati restano accessibili.'
+event_fetch:
+    action: 'Recupera'
+    description: 'Recupera questo evento dai relay pubblici nel browser.'
+    loading: 'Connessione ai relay…'
+    empty: 'Nessun evento corrispondente trovato sui relay.'
+    failed: 'Connessione ai relay non riuscita o scaduta. Riprova.'
+    auth: 'Autenticazione relay fallita o firmatario non disponibile.'
+    invalid: 'Impossibile leggere questo riferimento evento.'
+    found: 'Evento verificato recuperato da un relay.'
+    author: 'Autore'
+    kind: 'Tipo'
+    tags: 'Tag evento'
+    warning: 'Contenuto sensibile. Mostra evento'
