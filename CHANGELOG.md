@@ -2,6 +2,7 @@
 
 ## v0.1.1
 
+- [Fix] Allow the PHP container to start with pending concurrent index migrations by honoring each migration's transaction setting.
 - [Improvement] Keep visitor analytics off the admin landing request and show cached visitor, bot, and page-view counts for one-day and seven-day windows.
 - [Feature] Add a dedicated MCP analytics page with daily and per-operation request, error, and response-time reports.
 - [Fix] Keep requests working when the optional MCP internal API token is unset.

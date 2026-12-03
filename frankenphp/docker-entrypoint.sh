@@ -95,7 +95,9 @@ if [ "$1" = 'frankenphp' ] || [ "$1" = 'php' ] || [ "$1" = 'bin/console' ]; then
 				echo 'Migrations up to date.'
 			else
 				echo 'Running database migrations...'
-				php bin/console doctrine:migrations:migrate --no-interaction --all-or-nothing
+				# Let Doctrine honor each migration's transaction setting.
+				# PostgreSQL requires concurrent index builds to run outside a transaction.
+				php bin/console doctrine:migrations:migrate --no-interaction
 			fi
 		fi
 	fi

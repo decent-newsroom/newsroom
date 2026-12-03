@@ -45,6 +45,8 @@ Include optional profile services such as `relay-gateway`, `mcp`, or Essayist on
 
 ## Database
 
+PHP startup applies pending Doctrine migrations before marking the container ready. Each migration uses its own transaction setting so PostgreSQL can build concurrent indexes outside a transaction. The visit analytics index uses this to keep visit writes available during the build.
+
 ```bash
 docker compose -f compose.yaml -f compose.prod.yaml --env-file .env.prod.local exec php \
   bin/console doctrine:migrations:migrate --no-interaction
