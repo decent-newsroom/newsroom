@@ -304,9 +304,8 @@
 .reading-nook-row__icon {
     display: grid;
     width: 2.75rem;
-    height: 2.75rem;
+    height: 2rem;
     place-items: center;
-    border: 1px solid var(--color-border-strong);
     color: var(--color-primary-link);
 }
 

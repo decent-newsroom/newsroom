@@ -12,11 +12,11 @@
         heading="{{ 'updates.pageTitle'|trans }}"
         tagline="{{ 'updates.tagline'|trans }}" />
 
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div class="d-flex flex-row flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <a class="btn" href="{{ path('updates_subscriptions') }}">{{ 'updates.manageSubscriptions'|trans }}</a>
         <form method="post" action="{{ path('subscription_read_all', {before: before}) }}">
             <input type="hidden" name="_token" value="{{ csrf_token('subscription-read') }}">
-            <button type="submit" class="btn">{{ 'subscription_feed.mark_all_read'|trans }}</button>
+            <button type="submit" class="btn btn--secondary">{{ 'subscription_feed.mark_all_read'|trans }}</button>
         </form>
     </div>
 
