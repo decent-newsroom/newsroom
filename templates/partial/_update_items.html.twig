@@ -9,8 +9,7 @@
 #}
 <ul class="update-list"{% if streamTarget|default(false) %} data-ui--updates-stream-target="list"{% endif %}>
     {% for n in updates %}
-        <li class="update-item{% if n.readAt is null %} update-item--unread{% endif %}"
-            data-update-id="{{ n.id }}">
+        <li class="update-item" data-update-id="{{ n.id }}">
             <div class="update-item__header">
                 <span class="update-item__kind">
                     {% if n.eventKind == 30023 and (n.change is null or n.change.previousEventId is null) %}{{ 'updates.toast.newArticle'|trans }}
@@ -56,10 +55,12 @@
                 {% if changes.unavailable %}<p>{{ 'subscription_feed.unavailable'|trans }}</p>{% endif %}
             {% endif %}
             {% if n.readAt is null %}
-                <form method="post" action="{{ path('subscription_read', {id: n.id}) }}">
-                    <input type="hidden" name="_token" value="{{ csrf_token('subscription-read') }}">
-                    <button class="btn btn-sm" type="submit">{{ 'subscription_feed.mark_read'|trans }}</button>
-                </form>
+                <turbo-frame id="subscription-read-{{ n.id }}" class="update-item__read">
+                    <form method="post" action="{{ path('subscription_read', {id: n.id, before: before|default(null)}) }}">
+                        <input type="hidden" name="_token" value="{{ csrf_token('subscription-read') }}">
+                        <button class="btn btn-sm" type="submit">{{ 'subscription_feed.mark_read'|trans }}</button>
+                    </form>
+                </turbo-frame>
             {% endif %}
         </li>
     {% else %}

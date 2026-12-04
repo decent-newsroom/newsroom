@@ -23,9 +23,12 @@ references, reordered members, changed source details, and body changes. A
 collection delivery includes a link to the subscribed source, including when a
 nested magazine section caused the delivery.
 
-Opening the feed does not mark its items read. Each unread item has an explicit
-**Mark as read** action. Pages contain up to 50 candidate deliveries, with an
-older-items cursor; access filtering can make a page shorter or empty.
+Opening the feed does not mark its items read. **Mark as read** clears the
+unread indicator for one item in place. **Mark all as read** clears the account's
+unread subscription updates across all pages and keeps the current page open.
+Use **Older updates** and **Newer updates** to move one page at a time. Pages
+contain up to 25 candidate deliveries. Access filtering can make a page shorter
+or empty.
 
 ## Supported sources and matching
 

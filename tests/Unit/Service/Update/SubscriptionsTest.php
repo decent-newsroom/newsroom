@@ -368,11 +368,48 @@ final class SubscriptionsTest extends TestCase
             $this->changes, $this->sources, $access, $this->matcher, new NostrNip19Service(),
         );
         $page = $feed->page($user);
-        self::assertCount(50, $page['items']);
+        self::assertCount(25, $page['items']);
         self::assertNotNull($page['nextCursor']);
+        self::assertNull($page['previousCursor']);
         self::assertNull($page['items'][0]->getReadAt(), 'Opening the feed must not mark anything read.');
-        self::assertCount(2, $feed->page($user, $page['nextCursor'])['items']);
+        $olderPage = $feed->page($user, $page['nextCursor']);
+        self::assertCount(25, $olderPage['items']);
+        self::assertNotNull($olderPage['nextCursor']);
+        self::assertNull($olderPage['previousCursor']);
+        $lastPage = $feed->page($user, $olderPage['nextCursor']);
+        self::assertCount(2, $lastPage['items']);
+        self::assertNull($lastPage['nextCursor']);
+        self::assertSame($page['nextCursor'], $lastPage['previousCursor']);
+        self::assertSame($olderPage, $feed->page($user, $lastPage['previousCursor']));
+        self::assertSame($page, $feed->page($user, $olderPage['previousCursor']));
+        self::assertSame(
+            array_map(static fn (int $id): string => sprintf('%064x', $id), range(54, 3)),
+            array_map(static fn (Update $update): string => $update->getEventId(), [
+                ...$page['items'], ...$olderPage['items'], ...$lastPage['items'],
+            ]),
+        );
+        $exactPage = $feed->page($user, limit: 27);
+        self::assertNotNull($exactPage['nextCursor']);
+        self::assertNull($feed->page($user, $exactPage['nextCursor'], limit: 27)['nextCursor']);
         self::assertSame(['unread' => 52, 'unseen' => 52], $feed->unreadCounts($user));
+
+        $older = $olderPage['items'][0];
+        $olderId = $older->getId();
+        $seenAt = new \DateTimeImmutable('2026-01-01');
+        $older->markSeen($seenAt);
+        $other = new User();
+        $other->setNpub((new NostrNip19Service())->encodeNpub(str_repeat('f', 64)));
+        $this->em->persist($other);
+        $this->em->persist(new Update($other, $older->getEventId(), 30040, $older->getEventPubkey(), '/e/example', new \DateTimeImmutable()));
+        $this->em->flush();
+
+        self::assertSame(54, $this->updates->markAllRead($user));
+        self::assertSame(0, $this->updates->markAllRead($user));
+        $this->em->clear();
+        self::assertSame(0, $this->updates->countUnreadForUser($user));
+        self::assertSame(0, $this->updates->countUnseenForUser($user));
+        self::assertSame(1, $this->updates->countUnreadForUser($other));
+        self::assertEquals($seenAt, $this->updates->findForUser($user, $olderId)->getSeenAt());
     }
 
     public function testFollowPackDeliversMemberArticlesAndItsOwnChangesWithoutTreatingTopicsAsMembers(): void

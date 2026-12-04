@@ -2,6 +2,9 @@
 
 ## v0.1.1
 
+- [Improvement] Add a Newer updates button to move back one page in Subscriptions.
+- [Improvement] Show up to 25 subscription updates per page and add space above the Older updates button.
+- [Improvement] Mark individual subscription updates or all unread subscription updates as read without reloading the page.
 - [Improvement] Show signed titles for nested Bookshelf indexes and resolve their revisions in batches from Elasticsearch.
 - [Improvement] Reuse converted AsciiDoc for Bookshelf chapters and introductions across reader requests.
 - [Improvement] Load Bookshelf reader chapters in batches from Elasticsearch, with each chapter address resolved independently to its latest revision.

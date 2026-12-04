@@ -187,7 +187,7 @@ class Update
 
     public function markRead(?\DateTimeImmutable $at = null): self
     {
-        $this->readAt = $at ?? new \DateTimeImmutable();
+        $this->readAt ??= $at ?? new \DateTimeImmutable();
         if ($this->seenAt === null) {
             $this->seenAt = $this->readAt;
         }

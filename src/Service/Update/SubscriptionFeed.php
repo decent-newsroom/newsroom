@@ -23,7 +23,7 @@ use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 /** @phpstan-import-type Member from SubscriptionDiffer */
 final readonly class SubscriptionFeed
 {
-    public const PAGE_SIZE = 50;
+    public const PAGE_SIZE = 25;
 
     public function __construct(
         private UpdateRepository $updates,
@@ -36,10 +36,19 @@ final readonly class SubscriptionFeed
         private NostrNip19Service $nip19,
     ) {}
 
-    /** @return array{items: list<Update>, nextCursor: ?string} */
-    public function page(User $user, ?string $before = null): array
+    /**
+     * @param positive-int $limit
+     * @return array{items: list<Update>, nextCursor: ?string, previousCursor: ?string}
+     */
+    public function page(User $user, ?string $before = null, int $limit = self::PAGE_SIZE): array
     {
-        $rows = $this->updates->findRecentForUser($user, self::PAGE_SIZE, $before);
+        $rows = $this->updates->findRecentForUser($user, $limit + 1, $before);
+        $nextCursor = null;
+        if (count($rows) > $limit) {
+            array_pop($rows);
+            $nextCursor = $rows[array_key_last($rows)]->getId();
+        }
+
         $visible = [];
         foreach ($rows as $update) {
             if ($this->isReadable($update)) {
@@ -49,7 +58,8 @@ final readonly class SubscriptionFeed
         }
         return [
             'items' => $visible,
-            'nextCursor' => count($rows) === self::PAGE_SIZE ? $rows[array_key_last($rows)]->getId() : null,
+            'nextCursor' => $nextCursor,
+            'previousCursor' => $before === null ? null : $this->updates->findPreviousPageCursor($user, $before, $limit),
         ];
     }
 

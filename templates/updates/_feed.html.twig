@@ -1,4 +1,11 @@
-{% include 'partial/_update_items.html.twig' %}
-{% if nextCursor %}
-    <a class="btn" href="{{ path('updates_index', {before: nextCursor}) }}" data-turbo-frame="_top">{{ 'subscription_feed.older'|trans }}</a>
+{% include 'partial/_update_items.html.twig' with {updates: page.items} %}
+{% if before is not null or page.nextCursor is not null %}
+    <nav class="d-flex flex-wrap gap-2 mt-3" aria-label="{{ 'content_stream.pagination'|trans }}">
+        {% if before is not null %}
+            <a class="btn" href="{{ path('updates_index', {before: page.previousCursor}) }}" rel="prev" data-turbo-frame="_top">{{ 'subscription_feed.newer'|trans }}</a>
+        {% endif %}
+        {% if page.nextCursor is not null %}
+            <a class="btn" href="{{ path('updates_index', {before: page.nextCursor}) }}" rel="next" data-turbo-frame="_top">{{ 'subscription_feed.older'|trans }}</a>
+        {% endif %}
+    </nav>
 {% endif %}

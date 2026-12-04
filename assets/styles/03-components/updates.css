@@ -15,7 +15,7 @@
     background: var(--color-surface, transparent);
 }
 
-.update-item--unread {
+.update-item:has(> .update-item__read) {
     border-left: 3px solid var(--color-accent, #f0ad4e);
 }
 

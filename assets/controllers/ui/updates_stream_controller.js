@@ -46,25 +46,46 @@ export default class extends Controller {
         }
     }
 
+    startRead() {
+        this.refreshedSinceSubmit = false;
+    }
+
+    syncReadState({ target: stream, detail }) {
+        if (this.itemsUrlValue && stream.hasAttribute('data-subscription-read')
+            && (this.request || this.refreshedSinceSubmit)) {
+            // Reconcile any live refresh that overlapped the read action.
+            this.request?.abort();
+            const render = detail.render;
+            detail.render = async (element) => {
+                await render(element);
+                if (this.connected) {
+                    this.refresh();
+                }
+            };
+        }
+    }
+
     async refresh() {
         if (!this.hasListTarget) {
             return;
         }
         this.request?.abort();
-        this.request = new AbortController();
+        const request = new AbortController();
+        this.request = request;
         try {
             // Reauthorize in the reader's HTTP session; the push contains no metadata.
             const response = await fetch(this.itemsUrlValue, {
                 credentials: 'same-origin',
                 cache: 'no-store',
-                signal: this.request.signal,
+                signal: request.signal,
             });
             if (!response.ok || response.redirected) {
                 throw new Error(`Subscription feed returned ${response.status}`);
             }
             const html = await response.text();
-            if (this.connected) {
+            if (this.connected && !request.signal.aborted) {
                 this.listTarget.innerHTML = html;
+                this.refreshedSinceSubmit = true;
             }
         } catch (error) {
             if (error.name !== 'AbortError') {
@@ -72,6 +93,10 @@ export default class extends Controller {
                 if (this.errorValue && typeof window.showToast === 'function') {
                     window.showToast(this.errorValue, 'error');
                 }
+            }
+        } finally {
+            if (this.request === request) {
+                this.request = null;
             }
         }
     }

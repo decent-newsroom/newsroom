@@ -20,6 +20,8 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
+use Symfony\UX\Turbo\TurboBundle;
+use Symfony\UX\Turbo\TurboStreamResponse;
 
 /**
  * Local subscription feed and source management.
@@ -44,13 +46,11 @@ class UpdatesController extends AbstractController
     {
         /** @var User $user */
         $user = $this->getUser();
-        $before = $request->query->get('before');
-        $before = is_string($before) && ctype_digit($before) ? $before : null;
-        $page = $this->feed->page($user, $before);
+        $before = $this->beforeCursor($request);
         return $this->render('updates/index.html.twig', [
             'readingNookNav' => $this->buildReadingNookNav(),
-            'updates' => $page['items'],
-            'nextCursor' => $page['nextCursor'],
+            'page' => $this->feed->page($user, $before),
+            'before' => $before,
         ], new Response(headers: ['Cache-Control' => 'private, no-store']));
     }
 
@@ -178,10 +178,9 @@ class UpdatesController extends AbstractController
     {
         /** @var User $user */
         $user = $this->getUser();
-        $page = $this->feed->page($user);
         return $this->render('updates/_feed.html.twig', [
-            'updates' => $page['items'],
-            'nextCursor' => $page['nextCursor'],
+            'page' => $this->feed->page($user),
+            'before' => null,
         ], new Response(headers: ['Cache-Control' => 'private, no-store']));
     }
 
@@ -221,7 +220,7 @@ class UpdatesController extends AbstractController
         return new JsonResponse(['ok' => true, 'updated' => $count]);
     }
 
-    #[Route('/subscriptions/read/{id}', name: 'subscription_read', methods: ['POST'])]
+    #[Route('/subscriptions/read/{id}', name: 'subscription_read', requirements: ['id' => '\d+'], methods: ['POST'])]
     public function read(Request $request, string $id): Response
     {
         if (!$this->isCsrfTokenValid('subscription-read', (string) $request->request->get('_token'))) {
@@ -235,6 +234,51 @@ class UpdatesController extends AbstractController
         }
         $update->markRead();
         $this->em->flush();
-        return $this->redirectToRoute('updates_index');
+
+        if ($request->getPreferredFormat() === TurboBundle::STREAM_FORMAT) {
+            return (new TurboStreamResponse(headers: ['Cache-Control' => 'private, no-store']))->action(
+                'remove',
+                sprintf('[data-update-id="%s"] > .update-item__read', $update->getId()),
+                '',
+                ['data-subscription-read' => null],
+            );
+        }
+
+        return $this->redirectToSubscriptionPage($this->beforeCursor($request));
+    }
+
+    #[Route('/subscriptions/read-all', name: 'subscription_read_all', methods: ['POST'])]
+    public function readAll(Request $request): Response
+    {
+        if (!$this->isCsrfTokenValid('subscription-read', (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException();
+        }
+        /** @var User $user */
+        $user = $this->getUser();
+        $this->updateRepository->markAllRead($user);
+
+        $before = $this->beforeCursor($request);
+        if ($request->getPreferredFormat() === TurboBundle::STREAM_FORMAT) {
+            $html = $this->renderView('updates/_feed.html.twig', [
+                'page' => $this->feed->page($user, $before),
+                'before' => $before,
+            ]);
+
+            return (new TurboStreamResponse(headers: ['Cache-Control' => 'private, no-store']))
+                ->action('update', '#subscription-feed-items', $html, ['data-subscription-read' => null]);
+        }
+
+        return $this->redirectToSubscriptionPage($before);
+    }
+
+    private function beforeCursor(Request $request): ?string
+    {
+        $before = $request->query->get('before');
+        return is_string($before) && ctype_digit($before) ? $before : null;
+    }
+
+    private function redirectToSubscriptionPage(?string $before): Response
+    {
+        return $this->redirectToRoute('updates_index', $before === null ? [] : ['before' => $before], Response::HTTP_SEE_OTHER);
     }
 }

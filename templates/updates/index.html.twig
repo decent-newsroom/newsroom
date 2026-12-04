@@ -4,17 +4,20 @@
 {% block body %}
 <div class="w-container py-4"
      data-controller="ui--updates-stream"
-     data-ui--updates-stream-items-url-value="{{ app.request.query.has('before') ? '' : path('subscription_feed_items') }}"
+     data-action="turbo:submit-start->ui--updates-stream#startRead turbo:before-stream-render@document->ui--updates-stream#syncReadState"
+     data-ui--updates-stream-items-url-value="{{ before is null ? path('subscription_feed_items') : '' }}"
      data-ui--updates-stream-error-value="{{ 'subscription_feed.refresh_error'|trans }}">
 
     <twig:Atoms:PageHeading
         heading="{{ 'updates.pageTitle'|trans }}"
         tagline="{{ 'updates.tagline'|trans }}" />
 
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <div>
-            <a class="btn mb-3" href="{{ path('updates_subscriptions') }}">{{ 'updates.manageSubscriptions'|trans }}</a>
-        </div>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <a class="btn" href="{{ path('updates_subscriptions') }}">{{ 'updates.manageSubscriptions'|trans }}</a>
+        <form method="post" action="{{ path('subscription_read_all', {before: before}) }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('subscription-read') }}">
+            <button type="submit" class="btn">{{ 'subscription_feed.mark_all_read'|trans }}</button>
+        </form>
     </div>
 
     {% for label, messages in app.flashes %}
@@ -24,7 +27,7 @@
     {% endfor %}
 
     <p>{{ 'subscription_feed.local_notice'|trans }}</p>
-    <div data-ui--updates-stream-target="list">
+    <div id="subscription-feed-items" data-ui--updates-stream-target="list">
         {% include 'updates/_feed.html.twig' %}
     </div>
 </div>

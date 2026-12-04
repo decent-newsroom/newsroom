@@ -7,6 +7,7 @@ namespace App\Repository;
 use App\Entity\Update;
 use App\Entity\User;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -35,6 +36,24 @@ class UpdateRepository extends ServiceEntityRepository
         }
 
         return $qb->getQuery()->getResult();
+    }
+
+    public function findPreviousPageCursor(User $user, string $beforeId, int $limit): ?string
+    {
+        // Include the current boundary, then skip the preceding page to find its cursor.
+        $ids = $this->createQueryBuilder('n')
+            ->select('n.id')
+            ->andWhere('n.user = :user')
+            ->andWhere('n.id >= :beforeId')
+            ->setParameter('user', $user)
+            ->setParameter('beforeId', $beforeId)
+            ->orderBy('n.id', \SortDirection::Ascending)
+            ->setFirstResult($limit)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getSingleColumnResult();
+
+        return isset($ids[0]) ? (string) $ids[0] : null;
     }
 
     public function countUnreadForUser(User $user): int
@@ -85,9 +104,10 @@ class UpdateRepository extends ServiceEntityRepository
         return (int) $this->createQueryBuilder('n')
             ->update()
             ->set('n.readAt', ':now')
+            ->set('n.seenAt', 'COALESCE(n.seenAt, :now)')
             ->andWhere('n.user = :user')
             ->andWhere('n.readAt IS NULL')
-            ->setParameter('now', new \DateTimeImmutable())
+            ->setParameter('now', new \DateTimeImmutable(), Types::DATETIME_IMMUTABLE)
             ->setParameter('user', $user)
             ->getQuery()
             ->execute();

@@ -901,7 +901,7 @@ class HomeFeedController extends AbstractController
 
         $hasSubscriptions = $subscriptionRepository->countActiveForUser($user) > 0;
 
-        $updates = $this->subscriptionFeed->page($user)['items'];
+        $updates = $this->subscriptionFeed->page($user, limit: 50)['items'];
 
         return [
             'updates' => $updates,
