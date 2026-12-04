@@ -52,7 +52,7 @@ final class EventQueryBuilder
      * @param list<array{pubkey: string, identifier: string}> $coordinates
      * @return array<string, mixed>
      */
-    public function chapterRevisions(array $coordinates): array
+    public function revisionsByCoordinate(int $kind, array $coordinates): array
     {
         $filters = array_map(static fn (array $coordinate): array => ['bool' => ['filter' => [
             ['term' => ['pubkey' => $coordinate['pubkey']]],
@@ -62,7 +62,7 @@ final class EventQueryBuilder
         return [
             'size' => 0,
             'query' => ['bool' => [
-                'filter' => [['term' => ['kind' => 30041]]],
+                'filter' => [['term' => ['kind' => $kind]]],
                 'should' => $filters,
                 'minimum_should_match' => 1,
             ]],

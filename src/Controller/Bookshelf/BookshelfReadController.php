@@ -165,7 +165,7 @@ final class BookshelfReadController extends AbstractController
             foreach ($contents['entries'] as &$entry) {
                 if ($entry['kind'] === 30040 && !$entry['invalid'] && count($path) < 5) {
                     $childSignatures[$entry['position']] = $signer->sign($id, [...$path, $entry['position']], $revisions);
-                } elseif ($entry['available']) {
+                } elseif ($entry['kind'] === 30041 && $entry['available']) {
                     $entry['html'] = $this->renderBody($entry['id'], $entry['content'], $readerContents, $converter, $logger);
                 }
             }

@@ -42,23 +42,26 @@ and per-reference match counting are retained.
 When a reader opens a book, the continuous reader obtains its exact kind
 `30040` source from the exact-event cache, PostgreSQL, or the Books index. The
 reader displays direct kind `30040` and `30041` references in
-signed tag order. Nested indexes start collapsed, using their signed identifier
-as the label. Opening one loads its outline, introduction, and direct chapter
-bodies together. Each loaded
+signed tag order. The table of contents and collapsed disclosures use each
+nested index's signed title, with its identifier as a fallback when a title is
+unavailable. Opening a disclosure loads the index's outline, introduction, and
+direct chapter bodies together. Each loaded
 index has its own table of contents. Repeated references remain separate
 occurrences. Missing or invalid references stay visible as unavailable;
 version pins resolve by exact event ID and must match the referenced
-coordinate. Root and nested publication indexes use the exact-ID cache and
-local Event database, with the Books index available for misses. Chapter
+coordinate. The root publication index uses the exact-ID cache and local Event
+database, with the Books index available for misses. Nested indexes and chapter
 events come from the Books Elasticsearch index. The reader batches exact pins
-by event ID and unpinned chapters by full address, including empty identifiers.
+by event ID and unpinned references by full address, including empty identifiers.
 Each unpinned address gets its own newest revision, with the lowest event ID
 as the timestamp tiebreaker. Lookup misses and index outages leave those
 references unavailable in their original positions. An available index with
 missing chapter events can still render a reader shell.
 
-Each reader index renders up to 500 direct occurrences. Nested index events
-load when their disclosures open. Traversal is limited to six levels. Cycles are detected on the current
+Each reader index renders up to 500 direct occurrences. The first load resolves
+direct nested indexes to label the disclosures. Their introductions and chapter
+bodies load when their disclosures open. Traversal is limited to six levels.
+Cycles are detected on the current
 path, so a shared index can still appear elsewhere. Each fragment re-resolves its
 occurrence path from the exact root and rechecks every ancestor. The reader checks
 author suppression, hidden coordinates, scope, and sensitive tags before exposing
@@ -89,8 +92,8 @@ previews, and Reading Nook retain their own access policies.
 
 The book response includes the root TOC, its optional introductory body, and
 all readable direct chapter bodies in signed order. TOC links scroll to the
-rendered occurrences. Every level resolves its direct chapter references
-together. Missing chapters keep their TOC position and unavailable state.
+rendered occurrences. Every level batches both chapter and nested index
+references. Missing chapters keep their TOC position and unavailable state.
 Conversion failures fall back to escaped source for the affected chapter.
 
 Opening a nested index assigns the frame's source and starts one Turbo request
@@ -116,27 +119,23 @@ can also query Elasticsearch.
 ### Reader cache
 
 The continuous reader can read existing entries in Symfony's shared `cache.app`
-pool under versioned `bookshelf_reader_v1_` keys for exact publication index
-snapshots, parsed references, tag-only outlines, and publication index coordinate
-results. The reader fills the cache for successfully converted chapter and
+pool under versioned `bookshelf_reader_v1_` keys for exact root index snapshots,
+parsed references, and tag-only outlines. The reader fills the cache for successfully converted chapter and
 index introduction HTML. These entries expire after 30 days and are keyed by
 exact event ID, source content hash, and the installed AsciiDoc converter
 revision. Duplicate chapter occurrences and later requests can reuse the same
 conversion. Cache reads and writes are best effort, and the reader can return
 freshly converted HTML if the cache is unavailable.
 
-For publication indexes, local database revisions take precedence over cached
-unpinned coordinate results. Pinned publication indexes use the exact-ID
-cache where available. Pinned chapters use their exact event ID in
-Elasticsearch. Missing targets and conversion failures are not
+Pinned nested indexes and chapters use their exact event IDs in Elasticsearch.
+Missing targets and conversion failures are not
 cached, so a retry can recover immediately.
 
 The cache stores data and rendered bodies, not authorization decisions or whole
 HTTP responses. Each request verifies signatures and ancestor relationships and
 checks author suppression, hidden coordinates, scope, and sensitivity before
-using cached content. On a warm chapter traversal, author and coordinate checks
-run in one batch. A cold nested index can require checking the traversed path
-before looking up the next index. Fragment responses remain private/no-store so a
+using cached content. A nested request checks the traversed path as it resolves
+each index. Fragment responses remain private/no-store so a
 browser cache cannot bypass those checks. Clearing `cache.app` also clears
 the reader cache. Subsequent reads rebuild converted HTML as needed.
 

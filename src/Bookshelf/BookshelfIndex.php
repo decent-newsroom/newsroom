@@ -68,9 +68,27 @@ class BookshelfIndex
      */
     public function getChapterRevisions(array $coordinates): array
     {
+        return $this->byCoordinate(30041, 'chapters.by_coordinate', $coordinates);
+    }
+
+    /**
+     * @param list<array{pubkey: string, identifier: string}> $coordinates
+     * @return list<MercuryEvent>
+     */
+    public function getPublicationRevisions(array $coordinates): array
+    {
+        return $this->byCoordinate(30040, 'publications.by_coordinate', $coordinates);
+    }
+
+    /**
+     * @param list<array{pubkey: string, identifier: string}> $coordinates
+     * @return list<MercuryEvent>
+     */
+    private function byCoordinate(int $kind, string $operation, array $coordinates): array
+    {
         return $this->search(
-            'chapters.by_coordinate',
-            fn (): array => $this->eventQueries->chapterRevisions($coordinates),
+            $operation,
+            fn (): array => $this->eventQueries->revisionsByCoordinate($kind, $coordinates),
             latestInBuckets: 'coordinates',
         );
     }

@@ -33,9 +33,10 @@ current Step 4 scope; general target resolution and graph traversal remain
 future extensions.
 
 The continuous Bookshelf reader uses the local Event database, its reader
-cache, and the configured Books Elasticsearch index for publication indexes.
-It loads chapters from Elasticsearch and caches successful AsciiDoc conversions
-for chapters and index introductions. Cold event misses remain unavailable.
+cache, and the configured Books Elasticsearch index for the root publication.
+It loads nested indexes and chapters from Elasticsearch and caches successful
+AsciiDoc conversions for chapters and index introductions. Cold event misses
+remain unavailable.
 The reader checks access and bound traversal revisions on every request and
 preserves signed pins and occurrence order. See
 [Bookshelf reader resolution](bookshelf-local-fallback.md).

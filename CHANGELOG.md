@@ -2,6 +2,7 @@
 
 ## v0.1.1
 
+- [Improvement] Show signed titles for nested Bookshelf indexes and resolve their revisions in batches from Elasticsearch.
 - [Improvement] Reuse converted AsciiDoc for Bookshelf chapters and introductions across reader requests.
 - [Improvement] Load Bookshelf reader chapters in batches from Elasticsearch, with each chapter address resolved independently to its latest revision.
 - [Fix] Allow the PHP container to start with pending concurrent index migrations by honoring each migration's transaction setting.

@@ -60,7 +60,8 @@ final class BookshelfIndexTest extends TestCase
         $this->bookshelfIndex($index)->searchPublications('A book');
     }
 
-    public function testChapterBatchSelectsOneRevisionPerFullCoordinate(): void
+    /** @dataProvider readerKinds */
+    public function testReaderBatchSelectsOneRevisionPerFullCoordinate(int $kind, string $method): void
     {
         $author = str_repeat('a', 64);
         $otherAuthor = str_repeat('b', 64);
@@ -75,7 +76,7 @@ final class BookshelfIndexTest extends TestCase
             $source = [
                 'id' => $id,
                 'pubkey' => $coordinate['pubkey'],
-                'kind' => 30041,
+                'kind' => $kind,
                 'created_at' => 150,
                 'content' => 'Chapter body',
                 'tags' => [['d', $coordinate['identifier']]],
@@ -89,9 +90,9 @@ final class BookshelfIndexTest extends TestCase
 
         $index = $this->createMock(Index::class);
         $index->expects(self::once())->method('search')->with(self::callback(
-            static function (array $query) use ($coordinates): bool {
+            static function (array $query) use ($coordinates, $kind): bool {
                 self::assertSame(0, $query['size']);
-                self::assertSame([['term' => ['kind' => 30041]]], $query['query']['bool']['filter']);
+                self::assertSame([['term' => ['kind' => $kind]]], $query['query']['bool']['filter']);
                 $aggregation = $query['aggs']['coordinates'];
                 $filters = $aggregation['filters']['filters'];
                 self::assertCount(3, $filters);
@@ -109,9 +110,15 @@ final class BookshelfIndexTest extends TestCase
             },
         ))->willReturn($resultSet);
 
-        $events = $this->bookshelfIndex($index)->getChapterRevisions($coordinates);
+        $events = $this->bookshelfIndex($index)->{$method}($coordinates);
 
         self::assertSame([$author, $otherAuthor], array_column($events, 'pubkey'));
+    }
+
+    public static function readerKinds(): iterable
+    {
+        yield 'nested publication indexes' => [30040, 'getPublicationRevisions'];
+        yield 'chapters' => [30041, 'getChapterRevisions'];
     }
 
     private function bookshelfIndex(Index $index): BookshelfIndex

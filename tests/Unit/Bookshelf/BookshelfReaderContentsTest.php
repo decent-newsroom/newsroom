@@ -53,7 +53,13 @@ final class BookshelfReaderContentsTest extends TestCase
         } else {
             $api->expects(self::never())->method('getChapterRevisions');
         }
-        $api->expects(self::never())->method('getPublicationsByAuthors');
+        if ($kind === 30040) {
+            $part = $this->event('c', $pubkey, 30040, $childIdentifier, [['title', 'Signed index title']], 'Index intro');
+            $api->expects(self::once())->method('getPublicationRevisions')
+                ->with([['pubkey' => $pubkey, 'identifier' => $childIdentifier]])->willReturn([$part]);
+        } else {
+            $api->expects(self::never())->method('getPublicationRevisions');
+        }
         $nostr = $this->createMock(NostrClient::class);
         $nostr->expects(self::never())->method('getLocalEvents');
         $nostr->expects(self::never())->method('getEventsByCoordinates');
@@ -73,6 +79,10 @@ final class BookshelfReaderContentsTest extends TestCase
                 self::assertSame('bookshelf/read_nested.html.twig', $template);
                 self::assertArrayHasKey('contents', $parameters);
                 self::assertSame($kind === 30041 ? '<p>Body</p>' : null, $parameters['contents']['entries'][0]['html'] ?? null);
+                if ($kind === 30040) {
+                    self::assertSame('Signed index title', $parameters['contents']['entries'][0]['title']);
+                    self::assertNull($parameters['contents']['entries'][0]['content']);
+                }
                 self::assertSame("30040:$pubkey:$rootIdentifier", $parameters['book']['coordinate']);
                 return 'reader shell';
             },
@@ -103,6 +113,7 @@ final class BookshelfReaderContentsTest extends TestCase
     public function testContentsBatchesDirectChaptersAndPreservesSignedOccurrences(): void
     {
         $pubkey = str_repeat('a', 64);
+        $other = str_repeat('b', 64);
         $tags = [
             ['a', "30041:$pubkey:first"],
             ['a', "30040:$pubkey:nested"],
@@ -110,6 +121,8 @@ final class BookshelfReaderContentsTest extends TestCase
             ['a', "30041:$pubkey:pinned", '', str_repeat('f', 64)],
             ['a', "30041:$pubkey:invalid", '', 'invalid-pin'],
             ['a', "30041:$pubkey:last"],
+            ['a', "30040:$other:another-index"],
+            ['a', "30040:$pubkey:nested", '', str_repeat('1', 64)],
         ];
         $root = $this->entity($this->event('b', $pubkey, 30040, 'book', $tags));
         $events = $this->createMock(EventRepository::class);
@@ -123,7 +136,15 @@ final class BookshelfReaderContentsTest extends TestCase
             $this->event('d', $pubkey, 30041, 'last', [], 'Last chapter'),
             $this->event('c', $pubkey, 30041, 'first', [], 'First chapter'),
         ]);
-        $api->expects(self::never())->method('getPublicationsByAuthors');
+        $api->expects(self::once())->method('getPublicationRevisions')->with([
+            ['pubkey' => $pubkey, 'identifier' => 'nested'],
+            ['pubkey' => $other, 'identifier' => 'another-index'],
+        ])->willReturn([
+            $this->event('2', $other, 30040, 'another-index', [['title', 'Another index']]),
+            $this->event('3', $pubkey, 30040, 'nested', [['title', 'Current index']], 'Nested intro'),
+        ]);
+        $api->expects(self::once())->method('getPublicationEventsByIds')->with([str_repeat('1', 64)])
+            ->willReturn([$this->event('1', $pubkey, 30040, 'nested', [['title', 'Pinned index']])]);
         $api->expects(self::once())->method('getEventsByIds')->with([str_repeat('f', 64)])
             ->willReturn([$this->event('f', $pubkey, 30041, 'pinned', [], 'Pinned chapter')]);
         $nostr = $this->createMock(NostrClient::class);
@@ -143,9 +164,10 @@ final class BookshelfReaderContentsTest extends TestCase
             static function (string $template, array $parameters) use ($signer, $root): string {
                 self::assertSame('bookshelf/_reader_contents.html.twig', $template);
                 $entries = $parameters['contents']['entries'];
-                self::assertSame(['first', 'nested', 'first', 'pinned', 'invalid', 'last'], array_column($entries, 'title'));
-                self::assertSame([1, 2, 3, 4, 5, 6], array_column($entries, 'position'));
-                self::assertSame([true, false, true, true, false, true], array_column($entries, 'available'));
+                self::assertSame(['first', 'Current index', 'first', 'pinned', 'invalid', 'last', 'Another index', 'Pinned index'], array_column($entries, 'title'));
+                self::assertSame(range(1, 8), array_column($entries, 'position'));
+                self::assertSame([true, true, true, true, false, true, true, true], array_column($entries, 'available'));
+                self::assertNull($entries[1]['content']);
                 self::assertTrue($entries[4]['invalid']);
                 self::assertSame(['<p>First chapter</p>', '<p>First chapter</p>', '<pre>Pinned chapter</pre>', '<p>Last chapter</p>'], array_column($entries, 'html'));
                 self::assertTrue($signer->isValid($root->getId(), [2], [], $parameters['childSignatures'][2]));
@@ -176,7 +198,8 @@ final class BookshelfReaderContentsTest extends TestCase
             ['pubkey' => $pubkey, 'identifier' => 'first'],
             ['pubkey' => $pubkey, 'identifier' => 'last'],
         ])->willReturn([]);
-        $books->expects(self::never())->method('getPublicationsByAuthors');
+        $books->expects(self::once())->method('getPublicationRevisions')
+            ->with([['pubkey' => $pubkey, 'identifier' => 'nested']])->willReturn([]);
         $nostr = $this->createMock(NostrClient::class);
         $nostr->expects(self::never())->method('getLocalEvents');
         $logger = $this->createStub(LoggerInterface::class);
@@ -392,18 +415,16 @@ final class BookshelfReaderContentsTest extends TestCase
         $pubkey = str_repeat('a', 64);
         $root = $this->entity($this->event('b', $pubkey, 30040, 'book', [['a', "30040:$pubkey:part"]]));
         $tags = array_fill(0, 6, ['a', "30041:$pubkey:section"]);
-        $old = $this->entity($this->event('c', $pubkey, 30040, 'part', $tags, 'Index introduction'));
-        $new = $this->entity($this->event('d', $pubkey, 30040, 'part', [['a', "30040:$pubkey:new"]]));
+        $old = $this->event('c', $pubkey, 30040, 'part', $tags, 'Index introduction');
+        $new = $this->event('d', $pubkey, 30040, 'part', [['a', "30040:$pubkey:new"]]);
         $chapter = $this->event('e', $pubkey, 30041, 'section', [], 'Section body');
         $events = $this->createMock(EventRepository::class);
         $events->expects(self::exactly(2))->method('findByIds')->with([$root->getId()])->willReturn([$root->getId() => $root]);
-        $events->expects(self::exactly(2))->method('findPublicationIndexTargets')
-            ->withConsecutive([["30040:$pubkey:part"], []], [[], [$old->getId()]])
-            ->willReturnOnConsecutiveCalls(
-                ['coordinates' => ["30040:$pubkey:part" => $old], 'eventIds' => []],
-                ['coordinates' => [], 'eventIds' => [$old->getId() => $old]],
-            );
+        $events->expects(self::never())->method('findPublicationIndexTargets');
         $api = $this->createMock(BookshelfIndex::class);
+        $api->expects(self::once())->method('getPublicationRevisions')
+            ->with([['pubkey' => $pubkey, 'identifier' => 'part']])->willReturn([$old]);
+        $api->expects(self::once())->method('getPublicationEventsByIds')->with([$old->id])->willReturn([$old]);
         $api->expects(self::exactly(2))->method('getChapterRevisions')
             ->with([['pubkey' => $pubkey, 'identifier' => 'section']])->willReturn([$chapter]);
         $authors = $this->createMock(ContentAuthorAccessPolicy::class);
@@ -442,18 +463,18 @@ final class BookshelfReaderContentsTest extends TestCase
         $controller->contents($root->getId(), new Request([
             'path' => '1', 'signature' => $signer->sign($root->getId(), [1], []),
         ]), $reader, $signer, $converter, $logger);
-        self::assertSame([$old->getId()], $captured['revisions']);
+        self::assertSame([$old->id], $captured['revisions']);
         self::assertCount(6, $captured['contents']['entries']);
         self::assertSame(array_fill(0, 6, '<p>Section</p>'), array_column($captured['contents']['entries'], 'html'));
         self::assertSame('<p>Introduction</p>', $captured['indexBody']);
-        $signature = $signer->signChapter($root->getId(), [1], [$old->getId()], 6);
+        $signature = $signer->signChapter($root->getId(), [1], [$old->id], 6);
         $controller->chapter($root->getId(), 6, new Request([
-            'path' => '1', 'revisions' => $old->getId(), 'signature' => $signature,
+            'path' => '1', 'revisions' => $old->id, 'signature' => $signature,
         ]), $reader, $signer, $converter, $logger);
         self::assertSame($chapter->id, $captured['chapter']['id']);
         $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
         $controller->chapter($root->getId(), 6, new Request([
-            'path' => '1', 'revisions' => $new->getId(), 'signature' => $signature,
+            'path' => '1', 'revisions' => $new->id, 'signature' => $signature,
         ]), $reader, $signer, $converter, $logger);
     }
 
@@ -516,9 +537,8 @@ final class BookshelfReaderContentsTest extends TestCase
         $winner = $this->event('c', $pubkey, $kind, 'section', [], 'Books winner');
         $higherId = $this->event('e', $pubkey, $kind, 'section', [], 'Mercury tie');
         $books = $this->createMock(BookshelfIndex::class);
-        $method = $kind === 30040 ? 'getPublicationsByAuthors' : 'getChapterRevisions';
-        $arguments = $kind === 30040 ? [[$pubkey], 1, ['section']] : [[['pubkey' => $pubkey, 'identifier' => 'section']]];
-        $books->expects(self::once())->method($method)->with(...$arguments)->willReturn([$winner]);
+        $method = $kind === 30040 ? 'getPublicationRevisions' : 'getChapterRevisions';
+        $books->expects(self::once())->method($method)->with([['pubkey' => $pubkey, 'identifier' => 'section']])->willReturn([$winner]);
         $mercury = $this->createMock(BookshelfIndex::class);
         $mercury->expects(self::never())->method($method)->willReturn([$higherId]);
         $nostr = $this->createMock(NostrClient::class);
@@ -542,7 +562,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $coordinate = "$kind:$pubkey:section";
         $root = (object) $this->event('b', $pubkey, 30040, 'book', [['a', $coordinate]])->toArray();
         $books = $this->createMock(BookshelfIndex::class);
-        $method = $kind === 30040 ? 'getPublicationsByAuthors' : 'getChapterRevisions';
+        $method = $kind === 30040 ? 'getPublicationRevisions' : 'getChapterRevisions';
         $books->expects(self::once())->method($method)->willReturn([]);
         $logger = $this->createStub(LoggerInterface::class);
         $nostr = $this->createMock(NostrClient::class);
@@ -586,7 +606,7 @@ final class BookshelfReaderContentsTest extends TestCase
         self::assertSame('/bookshelf/' . $id, (new Crawler($html))->filter('.bookshelf-unavailable a')->first()->attr('href'));
     }
 
-    public function testLazyPagesResolveOnlySectionsAndTheSelectedIndex(): void
+    public function testNestedIndexesShowTitlesBeforeTheirChaptersLoad(): void
     {
         $pubkey = str_repeat('a', 64);
         $root = $this->event('b', $pubkey, 30040, 'book', [
@@ -594,35 +614,31 @@ final class BookshelfReaderContentsTest extends TestCase
             ['a', "30040:$pubkey:part"], ['a', "30040:$pubkey:other"],
         ]);
         $part = $this->event('c', $pubkey, 30040, 'part', [
+            ['title', 'Part title'],
             ['a', "30041:$pubkey:second"], ['a', "30040:$pubkey:book"],
         ]);
         $first = $this->event('d', $pubkey, 30041, 'first', [], 'First');
         $second = $this->event('e', $pubkey, 30041, 'second', [], 'Second');
         $api = $this->createMock(BookshelfIndex::class);
-        $indexFetches = 0;
-        $api->expects(self::exactly(2))->method('getPublicationsByAuthors')
-            ->with([$pubkey], 1, ['part'])->willReturnCallback(
-                static function () use (&$indexFetches, $part): array {
-                    ++$indexFetches;
-                    return [$part];
-                },
-            );
+        $partCoordinate = ['pubkey' => $pubkey, 'identifier' => 'part'];
+        $api->expects(self::exactly(3))->method('getPublicationRevisions')->withConsecutive(
+            [[$partCoordinate, ['pubkey' => $pubkey, 'identifier' => 'other']]],
+            [[$partCoordinate]],
+            [[['pubkey' => $pubkey, 'identifier' => 'book']]],
+        )->willReturnOnConsecutiveCalls([$part], [$part], [$root]);
         $api->expects(self::exactly(2))->method('getChapterRevisions')
             ->withConsecutive([[['pubkey' => $pubkey, 'identifier' => 'first']]], [[['pubkey' => $pubkey, 'identifier' => 'second']]])
             ->willReturnOnConsecutiveCalls([$first], [$second]);
         $service = $this->service($api, $this->createStub(NostrClient::class));
         $source = (object) $root->toArray();
         $page = $service->childrenPage($source, 1);
-        self::assertSame(0, $indexFetches);
-        self::assertSame(['first', 'part', 'part', 'other'], array_column($page['entries'], 'title'));
+        self::assertSame(['first', 'Part title', 'Part title', 'other'], array_column($page['entries'], 'title'));
         self::assertSame([1, 2, 3, 4], array_column($page['entries'], 'position'));
         self::assertSame('First', $page['entries'][0]['content']);
         $index = $service->indexAtPath($source, [3]);
         self::assertNotNull($index);
-        self::assertSame(1, $indexFetches);
         $nested = $service->childrenPage($index, 1);
         self::assertSame('Second', $nested['entries'][0]['content']);
-        self::assertNull($service->indexAtPath($source, [3, 2]));
     }
 
     public function testLazyPathEnforcesPinsScopeAndDepth(): void
@@ -636,7 +652,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $private = $this->event('c', $pubkey, 30040, 'private', [['h', 'private']]);
         $api = $this->createStub(BookshelfIndex::class);
         $api->method('getPublicationEventsByIds')->willReturn([$wrong]);
-        $api->method('getPublicationsByAuthors')->willReturn([$private]);
+        $api->method('getPublicationRevisions')->willReturn([$private]);
         $service = $this->service($api, $this->createStub(NostrClient::class));
         $source = (object) $root->toArray();
         self::assertNull($service->indexAtPath($source, [1]));
@@ -656,7 +672,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $leaf = $this->event('d', $pubkey, 30040, 'leaf', [], 'Leaf body');
         $api = $this->createStub(BookshelfIndex::class);
         $api->method('getPublicationEventsByIds')->willReturn([$part]);
-        $api->method('getPublicationsByAuthors')->willReturn([$leaf]);
+        $api->method('getPublicationRevisions')->willReturn([$leaf]);
         $hidden = $this->createStub(HiddenCoordinateRepository::class);
         $hidden->method('findHiddenCoordinates')->willReturnCallback(static fn (array $coordinates): array =>
             in_array("30040:$other:part", $coordinates, true) ? ["30040:$other:part"] : []);
@@ -679,7 +695,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $tags = array_fill(0, 501, ['a', "30040:$pubkey:part"]);
         $source = (object) $this->event('b', $pubkey, 30040, 'book', $tags)->toArray();
         $api = $this->createMock(BookshelfIndex::class);
-        $api->expects(self::never())->method('getPublicationsByAuthors');
+        $api->expects(self::never())->method('getPublicationRevisions');
         $service = $this->service($api, $this->createStub(NostrClient::class));
         $page = $service->outline($source);
         self::assertCount(500, $page['entries']);
@@ -766,6 +782,8 @@ final class BookshelfReaderContentsTest extends TestCase
         self::assertCount(1, $crawler->filter('.bookshelf-chapter__missing'));
         self::assertCount(5, $crawler->filter('.bookshelf-toc li'));
         self::assertSame('false', $crawler->filter('.bookshelf-toc li a')->first()->attr('data-turbo'));
+        self::assertSame('Part', $crawler->filter('.bookshelf-toc li')->eq(3)->text());
+        self::assertSame('Part', $crawler->filter('details.bookshelf-reader__index > summary')->text());
         self::assertCount(1, $crawler->filter('details.bookshelf-reader__index:not([open]) turbo-frame[data-deferred-src]:not([src])'));
         $frame = $crawler->filter('turbo-frame#bookshelf-reader-' . $book['id'] . '-root-1');
         self::assertCount(1, $frame);
@@ -788,7 +806,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $first = $this->event('d', $pubkey, 30041, 'first', [], 'First body');
         $second = $this->event('e', $pubkey, 30041, 'second', [], 'Second body');
         $api = $this->createStub(BookshelfIndex::class);
-        $api->method('getPublicationsByAuthors')->willReturn([$part, $root]);
+        $api->method('getPublicationRevisions')->willReturn([$part, $root]);
         $api->method('getChapterRevisions')->willReturn([$first, $second]);
         $nostr = $this->createMock(NostrClient::class);
         $nostr->expects(self::never())->method('getEventsByCoordinates');
@@ -862,7 +880,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $scoped = $this->event('d', $pubkey, 30040, 'scoped', [['h', 'private'], ['title', 'Secret']]);
         $public = $this->event('e', $other, 30040, 'public', [['title', 'Public title']]);
         $api = $this->createStub(BookshelfIndex::class);
-        $api->method('getPublicationsByAuthors')->willReturn([$scoped, $public]);
+        $api->method('getPublicationRevisions')->willReturn([$scoped, $public]);
 
         $result = $this->service($api, $this->createStub(NostrClient::class))->expand([], (object) $root->toArray());
 
@@ -894,7 +912,7 @@ final class BookshelfReaderContentsTest extends TestCase
             ['a', "30040:$pubkey:part", 'wss://public.example'],
         ]);
         $books = $this->createMock(BookshelfIndex::class);
-        $books->expects(self::once())->method('getPublicationsByAuthors')->with([$pubkey], 1, ['part'])
+        $books->expects(self::once())->method('getPublicationRevisions')->with([['pubkey' => $pubkey, 'identifier' => 'part']])
             ->willThrowException(new MercuryApiException('Books API timed out'));
         $logger = $this->createStub(LoggerInterface::class);
         $nostr = $this->createMock(NostrClient::class);
@@ -920,13 +938,13 @@ final class BookshelfReaderContentsTest extends TestCase
         $section = $this->event('d', $pubkey, 30041, 'section', [], 'Section text');
         $books = $this->createMock(BookshelfIndex::class);
         $books->expects(self::once())->method('getEvent')->with($root->id)->willReturn($root);
-        $books->expects(self::once())->method('getPublicationsByAuthors')
-            ->with([$pubkey], 1, ['part'])->willReturn([$part]);
+        $books->expects(self::once())->method('getPublicationRevisions')
+            ->with([['pubkey' => $pubkey, 'identifier' => 'part']])->willReturn([$part]);
         $books->expects(self::once())->method('getChapterRevisions')
             ->with([['pubkey' => $pubkey, 'identifier' => 'section']])->willReturn([$section]);
         $mercury = $this->createMock(BookshelfIndex::class);
         $mercury->expects(self::never())->method('getEvent');
-        $mercury->expects(self::never())->method('getPublicationsByAuthors');
+        $mercury->expects(self::never())->method('getPublicationRevisions');
         $mercury->expects(self::never())->method('getChapterRevisions');
         $nostr = $this->createMock(NostrClient::class);
         $nostr->expects(self::never())->method('getEventsByIds');
@@ -1017,9 +1035,10 @@ final class BookshelfReaderContentsTest extends TestCase
         ]);
         $chapter = $this->event('d', $pubkey, 30041, 'chapter', [], 'Indexed text');
         $events = $this->createMock(EventRepository::class);
-        $events->expects(self::once())->method('findPublicationIndexTargets')->with(["30040:$pubkey:part"], [])
-            ->willReturn(['coordinates' => ["30040:$pubkey:part" => $this->entity($part)], 'eventIds' => []]);
+        $events->expects(self::never())->method('findPublicationIndexTargets');
         $books = $this->createMock(BookshelfIndex::class);
+        $books->expects(self::once())->method('getPublicationRevisions')
+            ->with([['pubkey' => $pubkey, 'identifier' => 'part']])->willReturn([$part]);
         $books->expects(self::once())->method('getChapterRevisions')
             ->with([['pubkey' => $pubkey, 'identifier' => 'chapter']])->willReturn([$chapter]);
         $books->expects(self::once())->method('getEventsByIds')->with([$pin])
@@ -1049,7 +1068,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $first = $this->event('d', $pubkey, 30041, 'first');
         $second = $this->event('f', $pubkey, 30041, 'second');
         $books = $this->createMock(BookshelfIndex::class);
-        $books->expects(self::once())->method('getPublicationsByAuthors')->willReturn([$part]);
+        $books->expects(self::once())->method('getPublicationRevisions')->willReturn([$part]);
         $firstCoordinate = ['pubkey' => $pubkey, 'identifier' => 'first'];
         $secondCoordinate = ['pubkey' => $pubkey, 'identifier' => 'second'];
         $books->expects(self::exactly(2))->method('getChapterRevisions')
@@ -1070,19 +1089,17 @@ final class BookshelfReaderContentsTest extends TestCase
         self::assertSame(0, $result['missingChapterCount']);
     }
 
-    public function testLocalIndexAndTargetsRemainReadableWhenRemoteSourcesAreEmpty(): void
+    public function testLocalRootRemainsReadableWhenNestedIndexesAreMissingFromElasticsearch(): void
     {
         $pubkey = str_repeat('a', 64);
         $root = $this->event('b', $pubkey, 30040, 'book', [['a', "30040:$pubkey:part"]]);
-        $part = $this->event('c', $pubkey, 30040, 'part', [['title', 'Local part']]);
-        $events = $this->createStub(EventRepository::class);
-        $events->method('findByIds')->willReturn([$root->id => $this->entity($root)]);
-        $events->method('findPublicationIndexTargets')->willReturn([
-            'coordinates' => ["30040:$pubkey:part" => $this->entity($part)], 'eventIds' => [],
-        ]);
+        $events = $this->createMock(EventRepository::class);
+        $events->expects(self::once())->method('findByIds')->with([$root->id])->willReturn([$root->id => $this->entity($root)]);
+        $events->expects(self::never())->method('findPublicationIndexTargets');
         $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::never())->method('getEvent');
-        $api->expects(self::never())->method('getPublicationsByAuthors');
+        $api->expects(self::exactly(2))->method('getPublicationRevisions')
+            ->with([['pubkey' => $pubkey, 'identifier' => 'part']])->willReturn([]);
         $api->expects(self::never())->method('getChapterRevisions');
         $api->expects(self::never())->method('getPublicationEventsByIds');
         $api->expects(self::never())->method('getEventsByIds');
@@ -1096,39 +1113,38 @@ final class BookshelfReaderContentsTest extends TestCase
 
         $source = $service->source($root->id);
         self::assertNotNull($source);
-        $result = $service->expand([], $source);
-        self::assertSame('Local part', $result['chapters'][0]['title']);
-        self::assertTrue($result['chapters'][0]['available']);
+        $result = $service->level($source);
+        self::assertSame('part', $result['entries'][0]['title']);
+        self::assertFalse($result['entries'][0]['available']);
+        self::assertNull($service->indexAtPath($source, [1]));
     }
 
-    public function testOnlyMissingTargetsAreSentToRemoteSources(): void
+    public function testOnlyReadableNestedIndexesExposeTheirSignedTitles(): void
     {
         $pubkey = str_repeat('a', 64);
         $root = $this->event('b', $pubkey, 30040, 'book', [
-            ['a', "30040:$pubkey:local"],
-            ['a', "30040:$pubkey:remote"],
+            ['a', "30040:$pubkey:hidden"],
+            ['a', "30040:$pubkey:scoped"],
+            ['a', "30040:$pubkey:public"],
         ]);
-        $local = $this->event('c', $pubkey, 30040, 'local');
-        $remote = $this->event('d', $pubkey, 30040, 'remote');
-        $events = $this->createStub(EventRepository::class);
-        $events->method('findPublicationIndexTargets')->willReturn([
-            'coordinates' => ["30040:$pubkey:local" => $this->entity($local)], 'eventIds' => [],
-        ]);
+        $scoped = $this->event('c', $pubkey, 30040, 'scoped', [['h', 'private'], ['title', 'Private title']]);
+        $public = $this->event('d', $pubkey, 30040, 'public', [['title', 'Public title']]);
+        $hidden = $this->createStub(HiddenCoordinateRepository::class);
+        $hidden->method('findHiddenCoordinates')->willReturn(["30040:$pubkey:hidden"]);
         $api = $this->createMock(BookshelfIndex::class);
-        $api->expects(self::once())->method('getPublicationsByAuthors')
-            ->with([$pubkey], 1, ['remote'])->willReturn([$remote]);
-        $nostr = $this->createMock(NostrClient::class);
-        $nostr->expects(self::never())->method('getEventsByCoordinates');
+        $api->expects(self::once())->method('getPublicationRevisions')->with([
+            ['pubkey' => $pubkey, 'identifier' => 'scoped'],
+            ['pubkey' => $pubkey, 'identifier' => 'public'],
+        ])->willReturn([$scoped, $public]);
         $service = new BookshelfReaderContents(
-            $events, $this->createStub(ContentAuthorAccessPolicy::class),
-            $this->createStub(HiddenCoordinateRepository::class),
+            $this->events(), $this->createStub(ContentAuthorAccessPolicy::class), $hidden,
             $this->createStub(LoggerInterface::class), $api,
         );
 
-        $result = $service->expand([], (object) $root->toArray());
+        $result = $service->level((object) $root->toArray());
 
-        self::assertSame(['local', 'remote'], array_column($result['chapters'], 'identifier'));
-        self::assertSame([true, true], array_column($result['chapters'], 'available'));
+        self::assertSame(['hidden', 'scoped', 'Public title'], array_column($result['entries'], 'title'));
+        self::assertSame([false, false, true], array_column($result['entries'], 'available'));
     }
 
     public function testReaderLimitsOccurrencesAndReportsTruncation(): void
@@ -1138,7 +1154,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $root = $this->event('b', $pubkey, 30040, 'book', $tags);
         $part = $this->event('c', $pubkey, 30040, 'part');
         $api = $this->createStub(BookshelfIndex::class);
-        $api->method('getPublicationsByAuthors')->willReturn([$part]);
+        $api->method('getPublicationRevisions')->willReturn([$part]);
 
         $result = $this->service($api, $this->createStub(NostrClient::class))->expand([], (object) $root->toArray());
 
@@ -1155,7 +1171,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $nostr->expects(self::never())->method('getEventsByCoordinates');
         $nostr->expects(self::never())->method('getEventsByIds');
         $api = $this->createMock(BookshelfIndex::class);
-        $api->expects(self::never())->method('getPublicationsByAuthors');
+        $api->expects(self::never())->method('getPublicationRevisions');
 
         $result = $this->service($api, $nostr)->expand([], (object) $root->toArray());
 
@@ -1173,7 +1189,7 @@ final class BookshelfReaderContentsTest extends TestCase
             ]);
         }
         $api = $this->createStub(BookshelfIndex::class);
-        $api->method('getPublicationsByAuthors')->willReturn($events);
+        $api->method('getPublicationRevisions')->willReturn($events);
 
         $result = $this->service($api, $this->createStub(NostrClient::class))->expand([], (object) $events[0]->toArray());
 
@@ -1213,7 +1229,7 @@ final class BookshelfReaderContentsTest extends TestCase
         ]);
         $hidden = $this->event('c', $pubkey, 30040, 'hidden', [['title', 'Hidden title']]);
         $api = $this->createStub(BookshelfIndex::class);
-        $api->method('getPublicationsByAuthors')->willReturn([$hidden]);
+        $api->method('getPublicationRevisions')->willReturn([$hidden]);
         $hiddenRepository = $this->createStub(HiddenCoordinateRepository::class);
         $hiddenRepository->method('findHiddenCoordinates')->willReturn(["30040:$pubkey:hidden"]);
         $service = new BookshelfReaderContents(
@@ -1238,9 +1254,7 @@ final class BookshelfReaderContentsTest extends TestCase
 
     private function events(): EventRepository
     {
-        $events = $this->createStub(EventRepository::class);
-        $events->method('findPublicationIndexTargets')->willReturn(['coordinates' => [], 'eventIds' => []]);
-        return $events;
+        return $this->createStub(EventRepository::class);
     }
 
     private function entity(MercuryEvent $event): Event
