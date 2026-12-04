@@ -2,6 +2,8 @@
 
 ## v0.1.1
 
+- [Fix] Show nested Bookshelf index titles only in their disclosure headings.
+- [Improvement] Match Bookshelf index labels to chapter headings and use smaller headings for nested chapters.
 - [Improvement] Add a Newer updates button to move back one page in Subscriptions.
 - [Improvement] Show up to 25 subscription updates per page and add space above the Older updates button.
 - [Improvement] Mark individual subscription updates or all unread subscription updates as read without reloading the page.

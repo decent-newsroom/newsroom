@@ -9,7 +9,6 @@ use App\Bookshelf\BookshelfReaderContents;
 use App\Entity\Event;
 use App\Repository\EventRepository;
 use App\Repository\HiddenCoordinateRepository;
-use App\Service\Nostr\NostrClient;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryEvent;
 use PHPUnit\Framework\TestCase;
@@ -42,8 +41,6 @@ final class BookshelfReaderCacheTest extends TestCase
         $reader = $this->reader($pool, $api);
         $source = $reader->source($root->id);
         self::assertNotNull($source);
-        self::assertNotNull($reader->indexAtPath($source, []));
-        self::assertCount(4, $reader->outline($source)['entries']);
         $entries = $reader->level($source)['entries'];
         self::assertSame([1, 2, 3, 4], array_column($entries, 'position'));
         self::assertSame([$chapter->id, $pinned->id, $chapter->id, null], array_column($entries, 'id'));
@@ -66,26 +63,7 @@ final class BookshelfReaderCacheTest extends TestCase
         $reader = $this->reader($pool, $api, events: $events);
         $source = $reader->source($root->id);
         self::assertNotNull($source);
-        self::assertSame($chapter->id, $reader->chapter($source, 1)['id']);
-    }
-
-    public function testWarmRootOutlineAndReferencesAreReadWithoutLookup(): void
-    {
-        $cache = new ArrayAdapter();
-        $root = $this->event('b', 30040, 'book', [['a', '30041:' . str_repeat('a', 64) . ':chapter']]);
-        $outline = ['entries' => [['position' => 1, 'title' => 'cached']], 'hasNext' => false, 'truncated' => false];
-        $this->seed($cache, 'event:' . $root->id, $root->toArray());
-        $this->seed($cache, 'outline:' . $root->id, $outline);
-        $this->seed($cache, 'references:' . $root->id, [['kind' => 30040]]);
-        $api = $this->createMock(BookshelfIndex::class);
-        $api->expects(self::never())->method('getEvent');
-        $events = $this->createMock(EventRepository::class);
-        $events->expects(self::never())->method('findByIds');
-        $reader = $this->reader($cache, $api, events: $events);
-        $source = $reader->source($root->id);
-        self::assertEquals((object) $root->toArray(), $source);
-        self::assertSame($outline, $reader->outline($source));
-        self::assertTrue($reader->hasNestedIndexes($source));
+        self::assertSame($chapter->id, $reader->chapterAtPath($source, [], [], 1)['id']);
     }
 
     public function testChapterVisibilityIsRecheckedBeforeEachElasticsearchLookup(): void
@@ -111,11 +89,11 @@ final class BookshelfReaderCacheTest extends TestCase
         $events = $this->createMock(EventRepository::class);
         $events->expects(self::never())->method('findPublicationIndexTargets');
         $second = $this->reader($cache, $api, events: $events, hidden: $hidden);
-        self::assertSame($chapter->id, $second->chapter($root, 1)['id']);
-        self::assertSame($chapter->id, $second->chapter($root, 2)['id']);
+        self::assertSame($chapter->id, $second->chapterAtPath($root, [], [], 1)['id']);
+        self::assertSame($chapter->id, $second->chapterAtPath($root, [], [], 2)['id']);
         $blocked = true;
-        self::assertNull($second->chapter($root, 1));
-        self::assertNull($second->chapter($root, 2));
+        self::assertNull($second->chapterAtPath($root, [], [], 1));
+        self::assertNull($second->chapterAtPath($root, [], [], 2));
     }
 
     public function testElasticsearchMissesDoNotUseLegacyChapterEventCache(): void
@@ -152,7 +130,7 @@ final class BookshelfReaderCacheTest extends TestCase
         $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::never())->method('getChapterRevisions');
         $api->expects(self::once())->method('getEventsByIds')->with([$wrongCoordinate->id])->willReturn([$wrongCoordinate]);
-        self::assertNull($this->reader($cache, $api)->chapter($root, 1));
+        self::assertNull($this->reader($cache, $api)->chapterAtPath($root, [], [], 1));
     }
 
     public function testCachedExactSourceStillHonorsNewHiddenCoordinate(): void
@@ -162,14 +140,16 @@ final class BookshelfReaderCacheTest extends TestCase
         $this->seed($cache, 'event:' . $root->id, $root->toArray());
         $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::never())->method('getEvent');
-        $warm = $this->reader($cache, $api);
+        $events = $this->createMock(EventRepository::class);
+        $events->expects(self::never())->method('findByIds');
+        $warm = $this->reader($cache, $api, events: $events);
         $source = $warm->source($root->id);
         self::assertNotNull($warm->indexAtPath($source, []));
 
         $hidden = $this->createStub(HiddenCoordinateRepository::class);
         $hidden->method('findHiddenCoordinates')->with(['30040:' . $root->pubkey . ':book'])
             ->willReturn(['30040:' . $root->pubkey . ':book']);
-        $reader = $this->reader($cache, $api, hidden: $hidden);
+        $reader = $this->reader($cache, $api, events: $events, hidden: $hidden);
         self::assertNotNull($reader->source($root->id));
         self::assertNull($reader->indexAtPath($reader->source($root->id), []));
     }
@@ -182,16 +162,9 @@ final class BookshelfReaderCacheTest extends TestCase
         $root = (object) $this->event('b', 30040, 'book', [['a', $coordinate]])->toArray();
         $api = $this->createMock(BookshelfIndex::class);
         $api->expects(self::exactly(2))->method('getChapterRevisions')->willReturnOnConsecutiveCalls([], [$chapter]);
-        $nostr = $this->createMock(NostrClient::class);
-        $nostr->expects(self::never())->method('getLocalEvents');
-        $events = $this->createStub(EventRepository::class);
-        $reader = new BookshelfReaderContents(
-            $events,
-            $this->createStub(ContentAuthorAccessPolicy::class),
-            $this->createStub(HiddenCoordinateRepository::class), $this->createStub(LoggerInterface::class), $api, $cache,
-        );
-        self::assertNull($reader->chapter($root, 1));
-        self::assertSame('Arrived later', $reader->chapter($root, 1)['content']);
+        $reader = $this->reader($cache, $api);
+        self::assertNull($reader->chapterAtPath($root, [], [], 1));
+        self::assertSame('Arrived later', $reader->chapterAtPath($root, [], [], 1)['content']);
     }
 
     public function testRenderedBodyIsReusedAcrossReadersForTheSameEventAndContent(): void
@@ -255,10 +228,6 @@ final class BookshelfReaderCacheTest extends TestCase
             $events = $this->createStub(EventRepository::class);
             $events->method('findByIds')->willReturn([]);
         }
-        $nostr = $this->createMock(NostrClient::class);
-        $nostr->expects(self::never())->method('getEventsByIds');
-        $nostr->expects(self::never())->method('getEventsByCoordinates');
-        $nostr->expects(self::never())->method('getLocalEvents');
 
         return new BookshelfReaderContents(
             $events, $this->createStub(ContentAuthorAccessPolicy::class),

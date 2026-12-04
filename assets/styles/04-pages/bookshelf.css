@@ -479,13 +479,29 @@
 .bookshelf-reader__index > summary,
 .bookshelf-reader__more > summary {
     cursor: pointer;
+}
+
+.bookshelf-reader__more > summary {
     color: var(--color-text);
     font-weight: 700;
     overflow-wrap: anywhere;
 }
 
-.bookshelf-reader__index > summary {
-    font-size: clamp(1.5rem, 3vw, 2.25rem);
+.bookshelf-reader__title {
+    margin: 0;
+    color: var(--color-text);
+    font-family: var(--heading-font);
+    font-size: clamp(1.35rem, 2vw, 1.75rem);
+    font-weight: 600;
+    line-height: 1.05;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+}
+
+.bookshelf-reader__title--h2 {
+    margin-block-start: var(--spacing-3);
+    font-size: clamp(1.8rem, 4vw, 3rem);
+    letter-spacing: -0.015em;
 }
 
 .bookshelf-reader__index > turbo-frame,
@@ -518,12 +534,7 @@
     margin: 0 0 var(--spacing-1);
 }
 
-.bookshelf-chapter > header h2 {
-    margin: 0;
-    font-size: clamp(1.8rem, 4vw, 3rem);
-}
-
-.bookshelf-chapter > header h2 + p {
+.bookshelf-chapter > header > .bookshelf-reader__title + p {
     margin-top: var(--spacing-2);
     color: var(--color-text-mid);
     font-size: var(--font-size-lg);

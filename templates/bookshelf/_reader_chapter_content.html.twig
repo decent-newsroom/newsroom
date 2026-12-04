@@ -1,8 +1,11 @@
 {% if chapter is null %}
     <p class="bookshelf-chapter__missing">{{ 'bookshelf.reader_unavailable'|trans }}</p>
 {% else %}
-    {% if showHeading %}
-        <header><h2>{{ chapter.title }}</h2>{% if chapter.summary %}<p>{{ chapter.summary }}</p>{% endif %}</header>
+    {% if headingTag is not null %}
+        <header>
+            <{{ headingTag }} class="bookshelf-reader__title bookshelf-reader__title--{{ headingTag }}">{{ chapter.title }}</{{ headingTag }}>
+            {% if chapter.summary %}<p>{{ chapter.summary }}</p>{% endif %}
+        </header>
     {% endif %}
     <div class="bookshelf-chapter__content" data-controller="utility--katex" data-utility--katex-display-value="true">{{ chapter.html|raw }}</div>
 {% endif %}

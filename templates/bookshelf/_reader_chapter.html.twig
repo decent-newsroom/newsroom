@@ -1,3 +1,4 @@
 <turbo-frame id="bookshelf-chapter-{{ rootId }}-{{ path is empty ? 'root' : path|join('-') }}-{{ position }}">
-    {% include 'bookshelf/_reader_chapter_content.html.twig' with {chapter: chapter, showHeading: position != -1} only %}
+    {% set headingTag = position == -1 ? null : (path is empty ? 'h2' : 'h3') %}
+    {% include 'bookshelf/_reader_chapter_content.html.twig' with {chapter: chapter, headingTag: headingTag} only %}
 </turbo-frame>

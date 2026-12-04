@@ -1,4 +1,5 @@
 {% set frameId = 'bookshelf-reader-' ~ rootId ~ '-' ~ (path is empty ? 'root' : path|join('-')) ~ '-' ~ page %}
+{% set headingTag = path is empty ? 'h2' : 'h3' %}
 <turbo-frame id="{{ frameId }}">
     {% if contents is null %}
         <p class="bookshelf-chapter__missing">{{ 'bookshelf.reader_unavailable'|trans }}</p>
@@ -6,14 +7,13 @@
             <a class="btn btn-secondary btn-sm" href="{{ retryUrl }}">{{ 'bookshelf.reader_retry'|trans }}</a>
         {% endif %}
     {% else %}
-        {% if indexMetadata is not null %}
+        {% if indexMetadata is not null and indexMetadata.summary %}
             <header class="bookshelf-reader__index-header">
-                {% if indexMetadata.title %}<h2>{{ indexMetadata.title }}</h2>{% endif %}
-                {% if indexMetadata.summary %}<p>{{ indexMetadata.summary }}</p>{% endif %}
+                <p>{{ indexMetadata.summary }}</p>
             </header>
         {% endif %}
         {% if indexBody is not null %}
-            {% include 'bookshelf/_reader_chapter_content.html.twig' with {chapter: {html: indexBody}, showHeading: false} only %}
+            {% include 'bookshelf/_reader_chapter_content.html.twig' with {chapter: {html: indexBody}, headingTag: null} only %}
         {% endif %}
         {% if contents.entries is not empty %}
             <details class="bookshelf-toc">
@@ -35,18 +35,18 @@
                             {% set childUrl = path('bookshelf_reader_contents', {id: rootId, path: childPath|join('.'), revisions: revisions|join(','), signature: childSignatures[entry.position]}) %}
                             <details class="bookshelf-reader__index" data-controller="ui--workspace-fragment"
                                 data-action="toggle->ui--workspace-fragment#toggle turbo:before-fetch-request->ui--workspace-fragment#beforeRequest">
-                                <summary>{{ entry.title ?: 'event_workspace.preview.untitled'|trans }}</summary>
+                                <summary class="bookshelf-reader__title bookshelf-reader__title--{{ headingTag }}">{{ entry.title ?: 'event_workspace.preview.untitled'|trans }}</summary>
                                 <turbo-frame id="{{ childFrame }}" data-ui--workspace-fragment-target="deferredFrame" data-deferred-src="{{ childUrl }}">
                                     <a class="btn btn-secondary btn-sm bookshelf-reader__index-load" href="{{ childUrl }}">{{ 'bookshelf.reader_load_index'|trans }}</a>
                                     <p class="bookshelf-reader__index-loading" role="status">{{ 'bookshelf.reader_loading'|trans }}</p>
                                 </turbo-frame>
                             </details>
                         {% else %}
-                            <header><h2>{{ entry.title }}</h2></header>
+                            <header><{{ headingTag }} class="bookshelf-reader__title bookshelf-reader__title--{{ headingTag }}">{{ entry.title }}</{{ headingTag }}></header>
                             <p>{{ (entry.invalid ? 'bookshelf.reader_unavailable' : 'reading_nook.toc.depth_limit')|trans }}</p>
                         {% endif %}
                     {% else %}
-                        {% include 'bookshelf/_reader_chapter_content.html.twig' with {chapter: entry.available ? entry : null, showHeading: true} only %}
+                        {% include 'bookshelf/_reader_chapter_content.html.twig' with {chapter: entry.available ? entry : null, headingTag: headingTag} only %}
                     {% endif %}
                 </article>
             {% endfor %}

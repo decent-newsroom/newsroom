@@ -12,7 +12,6 @@ use App\Entity\Event;
 use App\Entity\User;
 use App\Repository\EventRepository;
 use App\Repository\HiddenCoordinateRepository;
-use App\Service\Nostr\NostrClient;
 use App\Service\Nostr\NostrNip19Service;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use DecentNewsroom\BookshelfBundle\Contract\DirectoryEventStoreInterface;
@@ -29,7 +28,7 @@ use Twig\Environment;
 
 final class BookshelfDirectoryBooksTest extends TestCase
 {
-    public function testItUsesOnlyApiMissesInOneDatabaseReadWithoutRelayWork(): void
+    public function testItUsesOnlyApiMissesInOneDatabaseRead(): void
     {
         $firstAuthor = str_repeat('a', 64);
         $secondAuthor = str_repeat('b', 64);
@@ -96,7 +95,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
     }
 
     /** @dataProvider availabilityCases */
-    public function testMissesAndOutagesRemainDistinctWithoutRelayWork(bool $apiFails, bool $databaseFails, bool $localHit, bool $available): void
+    public function testMissesAndOutagesHaveDistinctAvailability(bool $apiFails, bool $databaseFails, bool $localHit, bool $available): void
     {
         $author = str_repeat('a', 64);
         $coordinate = '30040:' . $author . ':local';
@@ -285,10 +284,6 @@ final class BookshelfDirectoryBooksTest extends TestCase
             $events->method('findPublicationIndexTargets')->willReturn(['coordinates' => [], 'eventIds' => []]);
         }
         $logger = new NullLogger();
-        $nostr = $this->createMock(NostrClient::class);
-        $nostr->expects(self::never())->method('getEventsByIds');
-        $nostr->expects(self::never())->method('getEventsByCoordinates');
-        $nostr->expects(self::never())->method('getLocalEvents');
 
         return new BookshelfDirectoryBooks(
             $primary, $events, new BookshelfBookPresentation(), $logger,
