@@ -19,6 +19,7 @@ use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\UserMuteListService;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Security\Core\User\UserProviderInterface;
 use Symfony\Component\Security\Csrf\CsrfToken;
@@ -32,6 +33,17 @@ final class SubscriptionsControllerTest extends WebTestCase
     {
         $client = static::createClient();
         $this->login($client);
+        $publishData = json_encode([
+            'title' => 'A sample article',
+            'slug' => 'sample-article-publish-marker',
+            'pubkey' => str_repeat('a', 64),
+        ], JSON_THROW_ON_ERROR);
+        $session = $client->getSession();
+        self::assertInstanceOf(FlashBagAwareSessionInterface::class, $session);
+        $session->getFlashBag()->add('article_published', $publishData);
+        $session->getFlashBag()->add('error', 'updates.errors.invalidInput');
+        $session->save();
+
         $updates = $this->createMock(UpdateRepository::class);
         $updates->method('findRecentForUser')->willReturn([]);
         static::getContainer()->set(UpdateRepository::class, $updates);
@@ -46,6 +58,12 @@ final class SubscriptionsControllerTest extends WebTestCase
         self::assertSelectorTextContains('h1', $heading);
         self::assertSelectorExists('meta[name="turbo-cache-control"][content="no-cache"]');
         self::assertSelectorNotExists('a[href="/subscription/updates-pro"]');
+        self::assertSelectorTextContains('.notice.error', 'Could not recognize that identifier.');
+        self::assertSelectorNotExists('.notice.article_published');
+        self::assertStringNotContainsString('sample-article-publish-marker', $client->getResponse()->getContent());
+        $session = $client->getSession();
+        self::assertInstanceOf(FlashBagAwareSessionInterface::class, $session);
+        self::assertSame([$publishData], $session->getFlashBag()->peek('article_published'));
         if ($heading === 'Subscriptions') {
             self::assertSelectorTextContains('form[action="/subscriptions/read-all"] button', 'Mark all as read');
             self::assertSelectorNotExists('#subscription-feed-items a[rel="prev"]');

@@ -28,5 +28,5 @@ After the editor saves a published article (kind 30023) locally, it opens the ar
 
 ## Dismissal
 
-The banner can be dismissed without publishing a note. The flash message is consumed on first load, so it won't appear again on subsequent visits.
+The banner can be dismissed without publishing a note. The article page consumes the flash message when it loads. Visiting the Subscriptions feed or source manager first leaves the prompt available on the article page.
 

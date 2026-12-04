@@ -20,7 +20,7 @@
         </form>
     </div>
 
-    {% for label, messages in app.flashes %}
+    {% for label, messages in app.flashes(['success', 'error', 'warning', 'info']) %}
         {% for message in messages %}
             <div class="notice {{ label }}">{{ message|trans }}</div>
         {% endfor %}

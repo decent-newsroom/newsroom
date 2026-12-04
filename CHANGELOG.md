@@ -2,6 +2,8 @@
 
 ## v0.1.1
 
+- [Fix] Fit each subscription update’s Mark as read button to its label.
+- [Fix] Keep the article announcement prompt on the article page and hide its raw publish data from Subscriptions.
 - [Fix] Exclude article editor recovery requests from page-view analytics.
 - [Fix] Send valid signed article deletion requests from My Content and preserve drafts with the same slug.
 - [Fix] Speed up the signed-in home stream by bounding discussion queries and loading activity and subscription details for the current page.

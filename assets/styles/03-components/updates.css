@@ -59,6 +59,10 @@
     font-size: 0.95rem;
 }
 
+.update-item__read button {
+    align-self: flex-start;
+}
+
 .subscription-list {
     list-style: none;
     padding: 0;
