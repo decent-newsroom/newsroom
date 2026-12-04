@@ -26,6 +26,12 @@ Feature: NIP-09 Event Deletion Requests
     Then the event "xyz...789" remains in the local event store
     And no tombstone is recorded for "xyz...789"
 
+  Scenario: My Content applies a published article deletion locally
+    Given author "PK1" has a published article and a draft with slug "my-slug"
+    When the author sends a signed kind:5 deletion request for the published article from My Content
+    Then the published article is removed from the local inventory
+    And the draft remains in the local inventory
+
   Scenario: Deletion request targeting another kind:5 is a no-op
     Given a kind:5 event "del1" authored by "PK1" is stored locally
     When another kind:5 event authored by "PK1" with an "e" tag referencing "del1" is ingested

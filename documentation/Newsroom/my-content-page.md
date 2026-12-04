@@ -79,7 +79,10 @@ Published articles with an event ID expose a delete action. The action opens an 
 3. Publishes the event through `POST /api/settings/event/publish`.
 4. Reports progress and failure through translated toast messages.
 
-The dialog explicitly notes that relays may retain copies.
+The server verifies the signature and applies [NIP-09](../NIP/09.md) locally
+before publishing to relays. The published article and matching revisions up
+to the request timestamp are removed locally. Drafts with the same slug are
+preserved. The dialog explains that relays may retain copies.
 
 ## Responsive design
 

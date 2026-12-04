@@ -364,7 +364,7 @@ class EventDeletionService
         switch ($kind) {
             case KindsEnum::LONGFORM->value:
             case KindsEnum::LONGFORM_DRAFT->value:
-                $removedDomain = $this->deleteArticles($pubkey, $dTag, $specificEventId, $upToCreatedAt);
+                $removedDomain = $this->deleteArticles($kind, $pubkey, $dTag, $specificEventId, $upToCreatedAt);
                 break;
 
             case KindsEnum::HIGHLIGHTS->value:
@@ -387,7 +387,7 @@ class EventDeletionService
         ]);
     }
 
-    private function deleteArticles(string $pubkey, ?string $dTag, ?string $eventId, ?int $upToCreatedAt): int
+    private function deleteArticles(int $kind, string $pubkey, ?string $dTag, ?string $eventId, ?int $upToCreatedAt): int
     {
         $qb = $this->em()->createQueryBuilder()
             ->delete(Article::class, 'a')
@@ -397,7 +397,8 @@ class EventDeletionService
         if ($eventId !== null) {
             $qb->andWhere('a.eventId = :eventId')->setParameter('eventId', $eventId);
         } elseif ($dTag !== null) {
-            $qb->andWhere('a.slug = :slug')->setParameter('slug', $dTag);
+            $qb->andWhere('a.slug = :slug')->setParameter('slug', $dTag)
+               ->andWhere('a.kind = :kind')->setParameter('kind', $kind);
         }
         if ($upToCreatedAt !== null) {
             $qb->andWhere('a.createdAt <= :upTo')

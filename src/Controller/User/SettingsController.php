@@ -12,11 +12,13 @@ use App\Message\BatchUpdateProfileProjectionMessage;
 use App\Message\UpdateRelayListMessage;
 use App\Repository\EventRepository;
 use App\Service\Cache\RedisCacheService;
+use App\Service\GenericEventProjector;
 use App\Service\Nostr\NostrClient;
 use App\Service\Nostr\NostrEventVerifier;
 use App\Service\Nostr\PaymentTargetService;
 use App\Service\Nostr\RelayPublishResult;
 use App\Service\Nostr\RelayRegistry;
+use App\Service\Nostr\UserProfileService;
 use App\Service\Nostr\UserRelayListService;
 use App\Service\PublicationSubdomainService;
 use App\Service\VanityNameService;
@@ -269,6 +271,7 @@ class SettingsController extends AbstractController
         UserRelayListService $userRelayListService,
         NostrEventVerifier $eventVerifier,
         UserProfileService $userProfileService,
+        GenericEventProjector $eventProjector,
         LoggerInterface $logger,
     ): JsonResponse {
         try {
@@ -285,8 +288,8 @@ class SettingsController extends AbstractController
             }
 
             // Allow only user-context kinds
-            $allowedKinds = KindBundles::USER_CONTEXT;
-            if (!in_array((int) $signedEvent['kind'], $allowedKinds, true)) {
+            $kind = (int) $signedEvent['kind'];
+            if (!in_array($kind, KindBundles::USER_CONTEXT, true)) {
                 return new JsonResponse(['error' => 'Event kind not allowed'], 400);
             }
 
@@ -296,11 +299,16 @@ class SettingsController extends AbstractController
                 return new JsonResponse(['error' => 'Event signature verification failed'], 400);
             }
 
-            $userProfileService->persistUserEvent((object) $signedEvent);
+            if ($kind === KindsEnum::DELETION_REQUEST->value) {
+                // Project the deletion before relay echoes can be skipped as duplicates.
+                $eventProjector->projectEventFromNostrEvent((object) $signedEvent, 'local');
+            } else {
+                $userProfileService->persistUserEvent((object) $signedEvent);
+            }
 
             $pubkey = $signedEvent['pubkey'];
 
-            if ((int) $signedEvent['kind'] === KindsEnum::RELAY_LIST->value) {
+            if ($kind === KindsEnum::RELAY_LIST->value) {
                 // Seed cache/DB from the just-signed event so publish fanout uses
                 // the newly declared write relays immediately.
                 $seededRelayList = $userRelayListService->seedFromPublishedRelayListEvent($signedEvent);
