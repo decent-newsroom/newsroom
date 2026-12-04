@@ -27,11 +27,12 @@ final readonly class PublicationIndexStream
     ) {}
 
     /**
+     * @param array<string, true>|null $muted A mute set already resolved for this viewer, if available.
      * @return array{items: list<array<string, mixed>>, seen: array<string, true>}
      * The seen coordinates include denied revisions so a cached older revision
      * cannot replace a current restricted one.
      */
-    public function load(?string $author = null): array
+    public function load(?string $author = null, ?array $muted = null): array
     {
         $criteria = ['kind' => KindsEnum::PUBLICATION_INDEX->value];
         if ($author !== null) {
@@ -69,10 +70,12 @@ final readonly class PublicationIndexStream
             $candidates[] = $event;
         }
 
-        $viewer = $this->security->getUser();
-        $muted = $viewer instanceof UserInterface
-            ? $this->access->inventoryMuteSet($this->keys->convertToHex($viewer->getUserIdentifier()))
-            : [];
+        if ($muted === null) {
+            $viewer = $this->security->getUser();
+            $muted = $viewer instanceof UserInterface
+                ? $this->access->inventoryMuteSet($this->keys->convertToHex($viewer->getUserIdentifier()))
+                : [];
+        }
         $items = [];
         foreach (array_chunk($candidates, EventPreviewAccessPolicy::INVENTORY_BATCH_SIZE) as $batch) {
             foreach ($this->access->readableInventoryEvents($batch, $muted) as $event) {

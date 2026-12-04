@@ -15,8 +15,6 @@ use App\Service\Cache\RedisViewStore;
 use App\Service\LatestArticles\LatestArticlesExclusionPolicy;
 use App\Service\FollowPackService;
 use App\Service\Nostr\UserProfileService;
-use App\Repository\UpdateRepository;
-use App\Repository\UpdateSubscriptionRepository;
 use App\Service\MutedPubkeysService;
 use App\Service\Search\ArticleSearchFactory;
 use App\Service\Search\ContentSearchService;
@@ -43,6 +41,8 @@ use Symfony\Component\Routing\Attribute\Route;
 
 class HomeFeedController extends AbstractController
 {
+    private const DISCUSSION_COMMENT_LIMIT = 2000;
+
     public function __construct(private readonly SubscriptionFeed $subscriptionFeed) {}
 
     #[Route('/home/stream', name: 'home_feed_stream', methods: ['GET'], priority: 20)]
@@ -57,8 +57,6 @@ class HomeFeedController extends AbstractController
         UserProfileService $userProfileService,
         UserMuteListService $userMuteListService,
         FollowPackService $followPackService,
-        UpdateRepository $updateRepository,
-        UpdateSubscriptionRepository $subscriptionRepository,
         LoggerInterface $logger,
         ContentSearchService $contentSearch,
         HighlightFeedService $highlightFeed,
@@ -69,22 +67,38 @@ class HomeFeedController extends AbstractController
         PublicationIndexStream $publicationIndexes,
         HighlightSourceVisibility $highlightSources,
     ): Response {
-        $latest = $this->latestArticlesData($viewStore, $exclusionPolicy, $contentSearch, $userMuteListService, $eventRepository);
+        $user = $this->getUser();
+        $npub = $user instanceof User ? $user->getNpub() : null;
+        $reader = $npub === null ? null : (new NostrKeyService())->convertToHex($npub);
+        $muted = $reader === null ? [] : $userMuteListService->getMutedPubkeysStrict($reader);
+        $excludedPubkeys = array_values(array_unique([...$exclusionPolicy->getAllExcludedPubkeys(), ...$muted]));
+        $followedPubkeys = [];
+        if ($reader !== null) {
+            try {
+                $followed = $this->localFollowedPubkeys($eventRepository, $reader);
+                $followedPubkeys = array_values(array_diff(array_unique(array_filter($followed, 'is_string')), $excludedPubkeys));
+            } catch (\Throwable $e) {
+                $logger->error('Home stream: failed to load follows', ['exception' => $e]);
+            }
+        }
+
+        $latest = $this->latestArticlesData($viewStore, $exclusionPolicy, $contentSearch, $eventRepository, $excludedPubkeys);
         $featured = $featuredWriters->load();
         $highlights = $highlightSources->filter($highlightFeed->loadLatestHighlights(200)['highlights']);
-        $articles = $this->personalArticlesData($articleRepository, $eventRepository, $userProfileService, $redisCacheService, $exclusionPolicy, $articleSearchFactory, $userMuteListService, $logger);
-        $pack = $this->selectedPackData($followPackService, $logger);
-        $activity = $this->followedActivityData($eventRepository, $logger);
-        $updates = $this->subscriptionUpdatesData($updateRepository, $subscriptionRepository);
+        $articles = $this->personalArticlesData($articleRepository, $userProfileService, $redisCacheService, $articleSearchFactory, $logger, $reader, $followedPubkeys, $excludedPubkeys);
+        $coordinate = $user instanceof User ? $user->getFollowPackCoordinate() : null;
+        $pack = $this->selectedPackData($followPackService, $logger, $coordinate);
+        $activity = $this->followedActivityData($eventRepository, $logger, $followedPubkeys);
+        $updates = $this->subscriptionUpdatesData($user instanceof User ? $user : null, $logger);
         $rows = $streamBuilder->build([
             ['type' => 'article', 'items' => $latest['articles']],
             ['type' => 'article', 'items' => $featured['articles'], 'label' => 'content_stream.source.featured'],
             ['type' => 'highlight', 'items' => $highlights],
-            ['type' => 'magazine', 'items' => $publicationIndexes->load()['items']],
+            ['type' => 'magazine', 'items' => $publicationIndexes->load(muted: array_fill_keys($muted, true))['items']],
             ['type' => 'article', 'items' => $articles['articles']],
             ['type' => 'article', 'items' => $pack['articles'], 'label' => 'content_stream.source.pack'],
-            ['type' => 'activity', 'items' => $activity['activityItems']],
-            ['type' => 'update', 'items' => $updates['updates'], 'label' => 'content_stream.source.subscription'],
+            ['type' => 'activity', 'items' => $activity],
+            ['type' => 'update', 'items' => $updates, 'label' => 'content_stream.source.subscription'],
         ]);
         $pubkeys = [];
         foreach ($rows as $row) {
@@ -92,13 +106,7 @@ class HomeFeedController extends AbstractController
             $pubkeys[] = $row['type'] === 'update' ? $item->getEventPubkey()
                 : ($item instanceof Article ? $item->getPubkey() : (is_array($item) ? ($item['pubkey'] ?? '') : ($item->pubkey ?? '')));
         }
-        $excluded = array_merge($authorAccess->suppressedPubkeys($pubkeys), $exclusionPolicy->getAllExcludedPubkeys());
-        $reader = null;
-        if ($this->getUser() !== null) {
-            $reader = (new NostrKeyService())->convertToHex($this->getUser()->getUserIdentifier());
-            $excluded = array_merge($excluded, $userMuteListService->getMutedPubkeysStrict($reader));
-        }
-        $excluded = array_fill_keys($excluded, true);
+        $excluded = array_fill_keys([...$authorAccess->suppressedPubkeys($pubkeys), ...$excludedPubkeys], true);
         $rows = array_values(array_filter($rows, static function (array $row) use ($excluded): bool {
             $item = $row['item'];
             $pubkey = $row['type'] === 'update' ? $item->getEventPubkey()
@@ -109,13 +117,13 @@ class HomeFeedController extends AbstractController
         $pager->setMaxPerPage(20);
         $pager->setCurrentPage(min(max(1, $request->query->getInt('page', 1)), max(1, $pager->getNbPages())));
         $pageRows = iterator_to_array($pager->getCurrentPageResults());
-        $user = $this->getUser();
-        $featuredPeople = $recommendations->load(
-            $pager->getCurrentPage(),
-            array_keys($excluded),
-            $reader,
-            $user instanceof User ? $user->getFollowPackCoordinate() : null,
-        );
+        $pageRows = $this->preparePageRows($pageRows, $eventRepository, $logger);
+        try {
+            $featuredPeople = $recommendations->load($pager->getCurrentPage(), array_keys($excluded), $reader, $coordinate);
+        } catch (\Throwable $e) {
+            $logger->error('Home stream: failed to load writer recommendations', ['exception' => $e]);
+            $featuredPeople = null;
+        }
 
         $response = $this->render('home/_stream.html.twig', [
             'rows' => $pageRows,
@@ -141,22 +149,9 @@ class HomeFeedController extends AbstractController
         RedisViewStore $viewStore,
         LatestArticlesExclusionPolicy $exclusionPolicy,
         ContentSearchService $contentSearch,
-        UserMuteListService $userMuteListService,
         EventRepository $eventRepository,
+        array $excludedPubkeys,
     ): array {
-        // ── Resolve user-level mute list (kind 10000, NIP-51) ──
-        $userMutedPubkeys = [];
-        /** @var User|null $user */
-        $user = $this->getUser();
-        if ($user) {
-            try {
-                $pubkeyHex = (static function (string $npub): string { $npub = strtolower(trim($npub)); if (str_starts_with($npub, 'nostr:')) { $npub = substr($npub, 6); } return PublicKey::fromBech32($npub)?->toHex() ?? throw new \InvalidArgumentException('Not a valid npub'); })((string) ($user->getUserIdentifier()));
-                $userMutedPubkeys = $userMuteListService->getMutedPubkeys($pubkeyHex);
-            } catch (\Throwable) {
-                // Non-critical — proceed without user mutes
-            }
-        }
-
         $cachedView = $viewStore->fetchLatestArticles();
 
         if ($cachedView !== null) {
@@ -173,11 +168,7 @@ class HomeFeedController extends AbstractController
                     $articlePayload = $baseObject['article'];
                     $articlePubkey = $articlePayload['pubkey'] ?? null;
 
-                    if ($articlePubkey && in_array($articlePubkey, $userMutedPubkeys, true)) {
-                        continue;
-                    }
-
-                    if (!is_string($articlePubkey) || $articlePubkey === '') {
+                    if (!is_string($articlePubkey) || $articlePubkey === '' || in_array($articlePubkey, $excludedPubkeys, true)) {
                         continue;
                     }
 
@@ -199,11 +190,6 @@ class HomeFeedController extends AbstractController
                 }
             }
         } else {
-            // Unified exclusion: config-level deny-list + admin-muted + user-muted
-            $excludedPubkeys = array_values(array_unique(array_merge(
-                $exclusionPolicy->getAllExcludedPubkeys(),
-                $userMutedPubkeys,
-            )));
             $articles = $contentSearch->getLatest(50, $excludedPubkeys);
 
             // Collect author pubkeys for metadata (findLatest returns Article[])
@@ -391,40 +377,22 @@ class HomeFeedController extends AbstractController
      */
     private function personalArticlesData(
         ArticleRepository $articleRepository,
-        EventRepository $eventRepository,
         UserProfileService $userProfileService,
         RedisCacheService $redisCacheService,
-        LatestArticlesExclusionPolicy $exclusionPolicy,
         ArticleSearchFactory $articleSearchFactory,
-        UserMuteListService $userMuteListService,
         LoggerInterface $logger,
+        ?string $pubkeyHex,
+        array $followedPubkeys,
+        array $excludedPubkeys,
     ): array {
-        /** @var User|null $user */
-        $user = $this->getUser();
-        if (!$user) {
+        if ($pubkeyHex === null) {
             return [
                 'articles' => [],
                 'authorsMetadata' => [],
                 'sourceLabels' => [],
                 'commentCounts' => [],
-                'isLoggedIn' => false,
             ];
         }
-
-        // ── Resolve user mute list ──
-        $userMutedPubkeys = [];
-        $pubkeyHex = null;
-        try {
-            $pubkeyHex = (static function (string $npub): string { $npub = strtolower(trim($npub)); if (str_starts_with($npub, 'nostr:')) { $npub = substr($npub, 6); } return PublicKey::fromBech32($npub)?->toHex() ?? throw new \InvalidArgumentException('Not a valid npub'); })((string) ($user->getUserIdentifier()));
-            $userMutedPubkeys = $userMuteListService->getMutedPubkeys($pubkeyHex);
-        } catch (\Throwable) {
-            // Non-critical
-        }
-
-        $excludedPubkeys = array_values(array_unique(array_merge(
-            $exclusionPolicy->getAllExcludedPubkeys(),
-            $userMutedPubkeys,
-        )));
 
         // Keyed by coordinate (pubkey:slug) → article object
         $mergedArticles = [];
@@ -437,7 +405,7 @@ class HomeFeedController extends AbstractController
 
         // ── 1. Discussed articles ──
         try {
-            $result = $articleRepository->findArticlesWithComments(50, $excludedPubkeys);
+            $result = $articleRepository->findArticlesWithComments(50, $excludedPubkeys, recentCommentLimit: self::DISCUSSION_COMMENT_LIMIT);
             foreach ($result['articles'] as $article) {
                 $pk = $article->getPubkey();
                 $slug = $article->getSlug();
@@ -455,24 +423,20 @@ class HomeFeedController extends AbstractController
         }
 
         // ── 2. Follows articles ──
-        if ($pubkeyHex) {
+        if ($followedPubkeys !== []) {
             try {
-                $followedPubkeys = $this->localFollowedPubkeys($eventRepository, $pubkeyHex);
-
-                if (!empty($followedPubkeys)) {
-                    $followArticles = $articleRepository->findLatestByPubkeys($followedPubkeys, 50);
-                    foreach ($followArticles as $article) {
-                        $pk = $article->getPubkey();
-                        $slug = $article->getSlug();
-                        if (empty($pk) || empty($slug)) continue;
-                        $coord = $pk . ':' . $slug;
-                        if (!isset($mergedArticles[$coord])) {
-                            $mergedArticles[$coord] = $article;
-                            $sourceLabels[$coord] = [];
-                        }
-                        if (!in_array('follows', $sourceLabels[$coord], true)) {
-                            $sourceLabels[$coord][] = 'follows';
-                        }
+                $followArticles = $articleRepository->findLatestByPubkeys($followedPubkeys, 50);
+                foreach ($followArticles as $article) {
+                    $pk = $article->getPubkey();
+                    $slug = $article->getSlug();
+                    if (empty($pk) || empty($slug)) continue;
+                    $coord = $pk . ':' . $slug;
+                    if (!isset($mergedArticles[$coord])) {
+                        $mergedArticles[$coord] = $article;
+                        $sourceLabels[$coord] = [];
+                    }
+                    if (!in_array('follows', $sourceLabels[$coord], true)) {
+                        $sourceLabels[$coord][] = 'follows';
                     }
                 }
             } catch (\Throwable $e) {
@@ -542,7 +506,6 @@ class HomeFeedController extends AbstractController
             'authorsMetadata' => $authorsMetadata,
             'sourceLabels' => $sourceLabels,
             'commentCounts' => $commentCounts,
-            'isLoggedIn' => true,
         ];
     }
 
@@ -640,59 +603,21 @@ class HomeFeedController extends AbstractController
         ]);
     }
 
-    /**
-     * Featured follow pack tab: shows articles from the current user's featured follow pack.
-     * If no follow pack coordinate is set, renders a notice with a link to the setup page.
-     */
     private function selectedPackData(
         FollowPackService $followPackService,
         LoggerInterface $logger,
+        ?string $coordinate,
     ): array {
-        /** @var User|null $user */
-        $user = $this->getUser();
-        if (!$user) {
-            return [
-                'articles' => [],
-                'authorsMetadata' => [],
-                'hasFollowPack' => false,
-                'isLoggedIn' => false,
-            ];
+        if ($coordinate !== null && $coordinate !== '') {
+            try {
+                $pubkeys = $followPackService->getPubkeysFromCoordinate($coordinate);
+                return $followPackService->getArticlesForPubkeys($pubkeys, 50, refreshOnMiss: false);
+            } catch (\Throwable $e) {
+                $logger->error('Home stream: failed to load selected follow pack articles', ['exception' => $e]);
+            }
         }
 
-        $coordinate = $user->getFollowPackCoordinate();
-        if (!$coordinate) {
-            return [
-                'articles' => [],
-                'authorsMetadata' => [],
-                'hasFollowPack' => false,
-                'isLoggedIn' => true,
-            ];
-        }
-
-        $packMeta = $followPackService->getPackMetadataFromCoordinate($coordinate);
-
-        try {
-            $pubkeys = $followPackService->getPubkeysFromCoordinate($coordinate);
-            $result = $followPackService->getArticlesForPubkeys($pubkeys, 50);
-
-            return [
-                'articles' => $result['articles'],
-                'authorsMetadata' => $result['authorsMetadata'],
-                'hasFollowPack' => true,
-                'isLoggedIn' => true,
-                'packMeta' => $packMeta,
-            ];
-        } catch (\Throwable $e) {
-            $logger->error('Featured pack tab: failed to load articles', ['error' => $e->getMessage()]);
-
-            return [
-                'articles' => [],
-                'authorsMetadata' => [],
-                'hasFollowPack' => true,
-                'isLoggedIn' => true,
-                'packMeta' => $packMeta,
-            ];
-        }
+        return ['articles' => [], 'authorsMetadata' => []];
     }
 
     /**
@@ -712,54 +637,21 @@ class HomeFeedController extends AbstractController
     }
 
     /**
-     * Activity feed tab: highlights (kind 9802) and long-form article comments (kind 1111)
-     * from the pubkeys the current user follows, sorted newest first.
+     * Recent highlights and long-form comments from followed authors.
      */
     private function followedActivityData(
         EventRepository $eventRepository,
         LoggerInterface $logger,
+        array $followedPubkeys,
     ): array {
-        /** @var User|null $user */
-        $user = $this->getUser();
-        if (!$user) {
-            return [
-                'activityItems' => [],
-                'isLoggedIn' => false,
-                'followCount' => 0,
-            ];
-        }
-
-        try {
-            $pubkeyHex = (static function (string $npub): string { $npub = strtolower(trim($npub)); if (str_starts_with($npub, 'nostr:')) { $npub = substr($npub, 6); } return PublicKey::fromBech32($npub)?->toHex() ?? throw new \InvalidArgumentException('Not a valid npub'); })((string) ($user->getUserIdentifier()));
-        } catch (\Throwable $e) {
-            $logger->error('Activity feed tab: failed to convert npub', ['error' => $e->getMessage()]);
-            return [
-                'activityItems' => [],
-                'isLoggedIn' => true,
-                'followCount' => 0,
-            ];
-        }
-
-        // ── 1. Resolve followed pubkeys ──
-        $followedPubkeys = [];
-        try {
-            $followedPubkeys = $this->localFollowedPubkeys($eventRepository, $pubkeyHex);
-        } catch (\Throwable $e) {
-            $logger->error('Activity feed tab: failed to load follows', ['error' => $e->getMessage()]);
-        }
-
-        if (empty($followedPubkeys)) {
-            return [
-                'activityItems' => [],
-                'isLoggedIn' => true,
-                'followCount' => 0,
-            ];
+        if ($followedPubkeys === []) {
+            return [];
         }
 
         $activityItems = [];
 
         try {
-            // ── 2. Highlights from followed pubkeys ──
+            // Highlights from followed pubkeys.
             $highlightEvents = $eventRepository->findMediaEventsByPubkeys(
                 $followedPubkeys,
                 [KindsEnum::HIGHLIGHTS->value],
@@ -806,7 +698,7 @@ class HomeFeedController extends AbstractController
                 ];
             }
 
-            // ── 3. Comments (kind 1111) referencing long-form articles from followed pubkeys ──
+            // Comments (kind 1111) referencing long-form content.
             $commentEvents = $eventRepository->findMediaEventsByPubkeys(
                 $followedPubkeys,
                 [KindsEnum::COMMENTS->value],
@@ -845,68 +737,63 @@ class HomeFeedController extends AbstractController
                     ];
                 }
             }
-
-            // ── 4. Batch-resolve article titles for comments and highlights ──
-            $allArticleRefs = [];
-            foreach ($activityItems as $item) {
-                $ref = $item['article_ref'] ?? null;
-                if ($ref !== null) {
-                    $allArticleRefs[] = $ref;
-                }
-            }
-            if (!empty($allArticleRefs)) {
-                $articleEventsByRef = $eventRepository->findByCoordinates(
-                    array_values(array_unique($allArticleRefs))
-                );
-                foreach ($activityItems as &$item) {
-                    $ref = $item['article_ref'] ?? null;
-                    $articleEvent = $ref ? ($articleEventsByRef[$ref] ?? null) : null;
-                    if ($articleEvent !== null) {
-                        $item['article_title'] = $articleEvent->getTitle();
-                    }
-                }
-                unset($item);
-            }
-
-            // ── 5. Sort newest first, cap at 60 ──
-            usort($activityItems, fn ($a, $b) => $b['created_at'] <=> $a['created_at']);
-            $activityItems = array_slice($activityItems, 0, 60);
         } catch (\Throwable $e) {
-            $logger->error('Activity feed tab: failed to load activity', ['error' => $e->getMessage()]);
+            $logger->error('Home stream: failed to load followed activity', ['exception' => $e]);
         }
 
-        return [
-            'activityItems' => $activityItems,
-            'isLoggedIn' => true,
-            'followCount' => count($followedPubkeys),
-        ];
+        usort($activityItems, static fn (array $a, array $b): int => $b['created_at'] <=> $a['created_at']);
+        return array_slice($activityItems, 0, 60);
     }
 
     /**
      * The same authorized subscription items as /subscriptions, without changing read state.
      */
-    private function subscriptionUpdatesData(
-        UpdateRepository $updateRepository,
-        UpdateSubscriptionRepository $subscriptionRepository,
-    ): array {
-        /** @var User|null $user */
-        $user = $this->getUser();
-        if (!$user) {
-            return [
-                'updates' => [],
-                'hasSubscriptions' => false,
-                'isLoggedIn' => false,
-            ];
+    private function subscriptionUpdatesData(?User $user, LoggerInterface $logger): array
+    {
+        if ($user !== null) {
+            try {
+                return $this->subscriptionFeed->page($user, limit: 50, includeDetails: false)['items'];
+            } catch (\Throwable $e) {
+                $logger->error('Home stream: failed to load subscription updates', ['exception' => $e]);
+            }
         }
 
-        $hasSubscriptions = $subscriptionRepository->countActiveForUser($user) > 0;
+        return [];
+    }
 
-        $updates = $this->subscriptionFeed->page($user, limit: 50)['items'];
+    private function preparePageRows(array $rows, EventRepository $events, LoggerInterface $logger): array
+    {
+        $references = [];
+        foreach ($rows as $index => $row) {
+            $item = $row['item'];
+            // The stream builder merges followed highlights into the shared highlight type.
+            if (in_array($row['type'], ['activity', 'highlight'], true)
+                && is_array($item) && isset($item['type'], $item['article_ref'])) {
+                $references[$index] = $item['article_ref'];
+            }
+        }
 
-        return [
-            'updates' => $updates,
-            'hasSubscriptions' => $hasSubscriptions,
-            'isLoggedIn' => true,
-        ];
+        $sources = [];
+        if ($references !== []) {
+            try {
+                $sources = $events->findByCoordinates(array_values($references));
+            } catch (\Throwable $e) {
+                $logger->error('Home stream: failed to load activity reference titles', ['exception' => $e]);
+            }
+        }
+
+        foreach ($rows as $index => $row) {
+            if (isset($references[$index])) {
+                $rows[$index]['item']['article_title'] = ($sources[$references[$index]] ?? null)?->getTitle();
+            } elseif ($row['type'] === 'update') {
+                try {
+                    $this->subscriptionFeed->decorate($row['item']);
+                } catch (\Throwable $e) {
+                    $logger->error('Home stream: failed to load subscription update details', ['exception' => $e]);
+                }
+            }
+        }
+
+        return $rows;
     }
 }

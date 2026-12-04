@@ -310,9 +310,14 @@ final class SubscriptionsTest extends TestCase
             $this->updates, $events, $articles, $this->changes, $this->sources,
             $this->access($user), $this->matcher, new NostrNip19Service(),
         );
-        $item = $feed->page($user)['items'][0];
+        $item = $feed->page($user, includeDetails: false)['items'][0];
+        self::assertSame([], $item->getVisibleChanges());
+        self::assertNull($item->getVisibleSource());
+
+        $feed->decorate($item);
         self::assertSame('An added article', $item->getVisibleChanges()['added'][0]['label']);
         self::assertSame('My magazine', $item->getVisibleSource()['label']);
+        self::assertNull($item->getReadAt());
     }
 
     public function testMagazineSubscriptionMatchesSectionChangesAndRespectsPinsAndCycles(): void

@@ -119,8 +119,12 @@ class FollowPackService
     /**
      * @return array{articles: Article[], authorsMetadata: array<string, \stdClass>}
      */
-    public function getArticlesForPubkeys(array $pubkeys, int $limit = 50): array
+    public function getArticlesForPubkeys(array $pubkeys, int $limit = 50, bool $refreshOnMiss = true): array
     {
+        if ($pubkeys === []) {
+            return ['articles' => [], 'authorsMetadata' => []];
+        }
+
         $articleRepo = $this->em->getRepository(Article::class);
 
         $qb = $articleRepo->createQueryBuilder('a');
@@ -147,7 +151,7 @@ class FollowPackService
         $authorPubkeys = array_unique(array_map(fn(Article $a) => $a->getPubkey(), $articles));
 
         if (!empty($authorPubkeys)) {
-            $metadataMap = $this->redisCacheService->getMultipleMetadata($authorPubkeys);
+            $metadataMap = $this->redisCacheService->getMultipleMetadata($authorPubkeys, refreshOnMiss: $refreshOnMiss);
             foreach ($metadataMap as $pubkey => $metadata) {
                 $authorsMetadata[$pubkey] = $metadata instanceof UserMetadata
                     ? $metadata->toStdClass()

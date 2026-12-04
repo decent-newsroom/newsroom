@@ -10,7 +10,6 @@ use App\Repository\ArticleRepository;
 use App\Repository\EventRepository;
 use App\Repository\SubscriptionChangeRepository;
 use App\Repository\UpdateRepository;
-use App\Repository\UpdateSubscriptionRepository;
 use App\Repository\UserEntityRepository;
 use App\Service\Cache\RedisCacheService;
 use App\Service\Cache\RedisViewStore;
@@ -75,7 +74,6 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
         $security = $this->createMock(Security::class);
         $access = $this->makeHighlightPreviewAccess($security);
         $updates = $this->createMock(UpdateRepository::class);
-        $subscriptions = $this->createMock(UpdateSubscriptionRepository::class);
         $nip19 = new NostrNip19Service();
         $subscriptionFeed = new SubscriptionFeed(
             $updates, $events, $articles, $this->createMock(SubscriptionChangeRepository::class),
@@ -103,7 +101,7 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
             $this->createMock(LatestArticlesExclusionPolicy::class), $this->createMock(ArticleSearchFactory::class),
             $articles, $events, $this->createMock(UserProfileService::class),
             $this->createMock(UserMuteListService::class), $this->createMock(FollowPackService::class),
-            $updates, $subscriptions, new NullLogger(), $this->createMock(ContentSearchService::class), $feed,
+            new NullLogger(), $this->createMock(ContentSearchService::class), $feed,
             $featured, $this->createMock(FeaturedWritersRecommendations::class), new ContentStreamBuilder(),
             $this->createMock(ContentAuthorAccessPolicy::class), $index,
             $this->makeHighlightVisibility($events, security: $security),
@@ -162,8 +160,8 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
             $views,
             $exclusionPolicy,
             $this->createMock(ContentSearchService::class),
-            $this->createMock(UserMuteListService::class),
             $events,
+            [],
         );
 
         self::assertCount(1, $result['articles']);

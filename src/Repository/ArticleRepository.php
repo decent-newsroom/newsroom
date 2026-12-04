@@ -880,49 +880,44 @@ class ArticleRepository extends ServiceEntityRepository
      *
      * @param int $limit Maximum articles to return
      * @param string[] $excludedPubkeys Hex pubkeys to exclude (article authors)
+     * @param positive-int|null $recentCommentLimit Count only within this many recent comment events when set
      * @return array{articles: Article[], commentCounts: array<string, int>}
      */
-    public function findArticlesWithComments(int $limit = 50, array $excludedPubkeys = [], bool $includeEssayistExclusive = false): array
+    public function findArticlesWithComments(
+        int $limit = 50,
+        array $excludedPubkeys = [],
+        bool $includeEssayistExclusive = false,
+        ?int $recentCommentLimit = null,
+    ): array
     {
         $conn = $this->getEntityManager()->getConnection();
 
-        // Extract the coordinate from the 'A' tag of kind 1111 events,
-        // join against the article table by pubkey + slug parsed from the coordinate,
-        // group by article and order by most recent comment.
-        $excludeClause = '';
-        $params = [];
-
-        if (!empty($excludedPubkeys)) {
-            $excludePlaceholders = [];
-            foreach ($excludedPubkeys as $i => $pk) {
-                $excludePlaceholders[] = ':excl_' . $i;
-                $params['excl_' . $i] = $pk;
-            }
-            $excludeClause = 'AND a.pubkey NOT IN (' . implode(', ', $excludePlaceholders) . ')';
+        $params = ['coord_limit' => $limit * 3]; // overfetch for dedup + exclusion
+        $commentSource = 'SELECT id, created_at, tags FROM event WHERE kind = 1111';
+        if ($recentCommentLimit !== null) {
+            $commentSource .= ' ORDER BY created_at DESC, id LIMIT :comment_limit';
+            $params['comment_limit'] = $recentCommentLimit;
         }
 
         // Step 1: Get article coordinates with comment counts + latest comment time
         $sql = <<<SQL
             SELECT
                 atag.coordinate,
-                COUNT(DISTINCT e.id) AS comment_count,
+                COUNT(*)             AS comment_count,
                 MAX(e.created_at)    AS latest_comment_at
-            FROM event e
+            FROM ($commentSource) AS e
             CROSS JOIN LATERAL (
                 SELECT tag->>1 AS coordinate
                 FROM jsonb_array_elements(e.tags) AS tag
                 WHERE tag->>0 = 'A'
                 LIMIT 1
             ) AS atag
-            WHERE e.kind = 1111
-              AND atag.coordinate IS NOT NULL
-              AND atag.coordinate LIKE '30023:%'
+            WHERE atag.coordinate LIKE '30023:%'
             GROUP BY atag.coordinate
-            ORDER BY latest_comment_at DESC
+            ORDER BY latest_comment_at DESC, atag.coordinate
             LIMIT :coord_limit
         SQL;
 
-        $params['coord_limit'] = $limit * 3; // overfetch for dedup + exclusion
         $coordRows = $conn->executeQuery($sql, $params)->fetchAllAssociative();
 
         if (empty($coordRows)) {

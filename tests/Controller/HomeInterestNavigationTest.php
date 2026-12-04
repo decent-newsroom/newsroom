@@ -112,6 +112,21 @@ final class HomeInterestNavigationTest extends WebTestCase
         self::assertSelectorCount(count(ForumTopics::TOPICS), '.stream-topics a');
     }
 
+    public function testReaderWithoutNostrIdentityCanLoadTheStream(): void
+    {
+        $client = static::createClient();
+        $this->login($client, false);
+        $events = $this->createMock(EventRepository::class);
+        $events->expects(self::never())->method('findLatestByPubkeyAndKind');
+        static::getContainer()->set(EventRepository::class, $events);
+
+        $client->request('GET', '/home/stream');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('turbo-frame#home-stream-content .content-stream');
+        self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('no-store'));
+    }
+
     /**
      * @dataProvider interestSetRoutes
      */

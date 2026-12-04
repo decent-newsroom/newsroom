@@ -28,6 +28,14 @@ supplies it; a home read does not fetch the list from relays. The follows,
 discussed and personal article tabs and nested profile bylines use local
 metadata without scheduling profile refreshes.
 
+The home stream shares one local follow lookup between articles and activity,
+and one strict mute lookup between stream filtering and publication indexes.
+Readers without a linked Nostr key can still open discovery.
+Discussed articles and their comment counts use the newest 2,000 locally stored
+comment events, selected with a partial index before parsing root tags.
+Activity reference titles and subscription update details are loaded only for
+rows on the current page. Subscription visibility is checked before pagination.
+
 Both streams also read up to 200 recent locally stored kind `30040` events
 (globally on home, per author on profiles), including books, magazines, and
 other publication indexes. They keep the latest locally selected revision per

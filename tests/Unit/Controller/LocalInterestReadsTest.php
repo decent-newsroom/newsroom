@@ -14,7 +14,6 @@ use App\Repository\ArticleRepository;
 use App\Repository\EventRepository;
 use App\Repository\SubscriptionChangeRepository;
 use App\Repository\UpdateRepository;
-use App\Repository\UpdateSubscriptionRepository;
 use App\Repository\UserEntityRepository;
 use App\Service\Cache\RedisCacheService;
 use App\Service\Cache\RedisViewStore;
@@ -158,18 +157,9 @@ final class LocalInterestReadsTest extends TestCase
     public function testPersonalArticleInterestsUseLocalTagsAndKeepMutedAuthorsExcluded(): void
     {
         $list = $this->event([['t', ' #Bitcoin '], ['t', 'NEWS'], ['a', '30015:' . self::OTHER . ':set']]);
-        $follows = $this->event([]);
         $events = $this->createMock(EventRepository::class);
-        $events->method('findLatestByPubkeyAndKind')->willReturnCallback(
-            static fn (string $pubkey, int $kind) => $pubkey === self::PUBKEY
-                ? match ($kind) {
-                    KindsEnum::FOLLOWS->value => $follows,
-                    KindsEnum::INTERESTS->value => $list,
-                    default => null,
-                } : null,
-        );
-        $muted = $this->createMock(UserMuteListService::class);
-        $muted->method('getMutedPubkeys')->with(self::PUBKEY)->willReturn([self::OTHER]);
+        $events->expects(self::once())->method('findLatestByPubkeyAndKind')
+            ->with(self::PUBKEY, KindsEnum::INTERESTS->value)->willReturn($list);
         $article = $this->createMock(Article::class);
         $article->method('getPubkey')->willReturn(self::OTHER);
         $article->method('getSlug')->willReturn('muted');
@@ -187,9 +177,8 @@ final class LocalInterestReadsTest extends TestCase
         $method = new \ReflectionMethod(HomeFeedController::class, 'personalArticlesData');
 
         $data = $method->invoke(
-            $controller, $articles, $events, $this->profiles($events),
-            $this->createMock(RedisCacheService::class), $this->createMock(LatestArticlesExclusionPolicy::class),
-            $factory, $muted, new NullLogger(),
+            $controller, $articles, $this->profiles($events), $this->createMock(RedisCacheService::class),
+            $factory, new NullLogger(), self::PUBKEY, [], [self::OTHER],
         );
 
         self::assertSame([], $data['articles']);
@@ -202,7 +191,7 @@ final class LocalInterestReadsTest extends TestCase
         $list = $this->event([['t', '#News']]);
         $follows = $hasFollows ? $this->event([]) : null;
         $events = $this->createMock(EventRepository::class);
-        $events->method('findLatestByPubkeyAndKind')->willReturnCallback(
+        $events->expects(self::exactly(2))->method('findLatestByPubkeyAndKind')->willReturnCallback(
             static fn (string $pubkey, int $kind) => $pubkey === self::PUBKEY
                 ? match ($kind) {
                     KindsEnum::FOLLOWS->value => $follows,
@@ -211,7 +200,8 @@ final class LocalInterestReadsTest extends TestCase
                 } : null,
         );
         $articles = $this->createMock(ArticleRepository::class);
-        $articles->method('findArticlesWithComments')->willReturn(['articles' => [], 'commentCounts' => []]);
+        $articles->expects(self::once())->method('findArticlesWithComments')->with(50, [], false, 2000)
+            ->willReturn(['articles' => [], 'commentCounts' => []]);
         $search = $this->createMock(ArticleSearchInterface::class);
         $search->method('isAvailable')->willReturn(true);
         $search->expects(self::once())->method('findByTopics')->with(['news'], 50, 0)->willReturn([]);
@@ -223,7 +213,10 @@ final class LocalInterestReadsTest extends TestCase
         $security = $this->createMock(Security::class);
         $access = $this->makeHighlightPreviewAccess($security);
         $updates = $this->createMock(UpdateRepository::class);
-        $subscriptions = $this->createMock(UpdateSubscriptionRepository::class);
+        $updates->expects(self::once())->method('findRecentForUser')
+            ->willThrowException(new \RuntimeException('Subscription store unavailable'));
+        $mutes = $this->createMock(UserMuteListService::class);
+        $mutes->expects(self::once())->method('getMutedPubkeysStrict')->with(self::PUBKEY)->willReturn([]);
         $nip19 = new NostrNip19Service();
         $subscriptionFeed = new SubscriptionFeed(
             $updates, $events, $articles, $this->createMock(SubscriptionChangeRepository::class),
@@ -246,8 +239,8 @@ final class LocalInterestReadsTest extends TestCase
 
         $response = $controller->contentStream(
             Request::create('/home/stream'), $cache, $views, $this->createMock(LatestArticlesExclusionPolicy::class),
-            $factory, $articles, $events, $this->profiles($events), $this->createMock(UserMuteListService::class),
-            $this->createMock(FollowPackService::class), $updates, $subscriptions, new NullLogger(),
+            $factory, $articles, $events, $this->profiles($events), $mutes,
+            $this->createMock(FollowPackService::class), new NullLogger(),
             $this->createMock(ContentSearchService::class), $feed, $featured,
             $this->createMock(FeaturedWritersRecommendations::class), new ContentStreamBuilder(),
             $this->createMock(ContentAuthorAccessPolicy::class), $index, $this->makeHighlightVisibility($events, security: $security),

@@ -2,6 +2,7 @@
 
 ## v0.1.1
 
+- [Fix] Speed up the signed-in home stream by bounding discussion queries and loading activity and subscription details for the current page.
 - [Fix] Show nested Bookshelf index titles only in their disclosure headings.
 - [Improvement] Match Bookshelf index labels to chapter headings and use smaller headings for nested chapters.
 - [Improvement] Add a Newer updates button to move back one page in Subscriptions.

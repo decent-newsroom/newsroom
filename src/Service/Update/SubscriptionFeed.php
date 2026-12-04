@@ -40,7 +40,7 @@ final readonly class SubscriptionFeed
      * @param positive-int $limit
      * @return array{items: list<Update>, nextCursor: ?string, previousCursor: ?string}
      */
-    public function page(User $user, ?string $before = null, int $limit = self::PAGE_SIZE): array
+    public function page(User $user, ?string $before = null, int $limit = self::PAGE_SIZE, bool $includeDetails = true): array
     {
         $rows = $this->updates->findRecentForUser($user, $limit + 1, $before);
         $nextCursor = null;
@@ -52,7 +52,9 @@ final readonly class SubscriptionFeed
         $visible = [];
         foreach ($rows as $update) {
             if ($this->isReadable($update)) {
-                $this->decorate($update);
+                if ($includeDetails) {
+                    $this->decorate($update);
+                }
                 $visible[] = $update;
             }
         }
@@ -127,7 +129,8 @@ final readonly class SubscriptionFeed
             && $this->access->isReadable($event);
     }
 
-    private function decorate(Update $update): void
+    /** Add display details to an update already authorized by page(). */
+    public function decorate(Update $update): void
     {
         $subscription = $update->getSubscription();
         if ($subscription !== null && $subscription->getSourceType() !== UpdateSourceTypeEnum::NPUB) {
