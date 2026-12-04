@@ -74,7 +74,7 @@ filtering, sorting, and pagination in the controller.
 
 Published articles with an event ID expose a delete action. The action opens an accessible native dialog that explains the NIP-09 behavior before requesting a signature. On confirmation the Stimulus controller:
 
-1. Builds a kind `5` event with `e` and `a` tags.
+1. Builds a kind `5` event with `e` and `a` tags and a `k` tag naming the target kind `30023`.
 2. Requests a signature from the configured signer.
 3. Publishes the event through `POST /api/settings/event/publish`.
 4. Reports progress and failure through translated toast messages.

@@ -29,7 +29,8 @@ Feature: NIP-09 Event Deletion Requests
   Scenario: My Content applies a published article deletion locally
     Given author "PK1" has a published article and a draft with slug "my-slug"
     When the author sends a signed kind:5 deletion request for the published article from My Content
-    Then the published article is removed from the local inventory
+    Then the signed request includes a "k" tag with value "30023"
+    And the published article is removed from the local inventory
     And the draft remains in the local inventory
 
   Scenario: Deletion request targeting another kind:5 is a no-op

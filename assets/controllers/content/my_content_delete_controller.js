@@ -83,6 +83,7 @@ export default class extends Controller {
             if (this.coordinate) {
                 tags.push(['a', this.coordinate]);
             }
+            tags.push(['k', '30023']);
 
             const skeleton = {
                 kind: 5,
