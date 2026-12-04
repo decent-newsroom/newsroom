@@ -4,6 +4,7 @@
 
 - [Fix] Restore signed deletion from My Content and keep drafts with the same slug when deleting a published article.
 - [Fix] Speed up the signed-in home stream by bounding discussion queries and loading activity and subscription details for the current page.
+- [Fix] Open the article page after an editor publish saves the article locally, even when relay acceptance is unverified.
 - [Fix] Show nested Bookshelf index titles only in their disclosure headings.
 - [Improvement] Match Bookshelf index labels to chapter headings and use smaller headings for nested chapters.
 - [Improvement] Add a Newer updates button to move back one page in Subscriptions.

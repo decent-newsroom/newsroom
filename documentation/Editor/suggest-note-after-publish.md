@@ -2,11 +2,11 @@
 
 ## Overview
 
-After successfully publishing an article (kind 30023), the user is redirected to the article page where a banner suggests they announce the article with a short kind 1 note. This helps authors promote their articles across the Nostr network.
+After the editor saves a published article (kind 30023) locally, it opens the article page even if relay acceptance is unverified. A banner on the article page suggests announcing it with a short kind 1 note. Draft saves stay in the editor.
 
 ## Flow
 
-1. **Article publish API** (`POST /api/article/publish`) sets a Symfony flash message (`article_published`) containing the article's title, slug, and pubkey as JSON.
+1. The **article publish API** (`POST /api/article/publish`) returns the article URL and sets a Symfony flash message (`article_published`) with the title, slug, and pubkey as JSON.
 2. On the **article page**, the flash message is consumed and rendered as a banner with a CTA button: "Announce it with a note".
 3. Clicking the CTA opens a **modal dialog** with a pre-filled textarea containing the article title and a `nostr:naddr1…` link.
 4. The user can edit the text, then click **"Sign & Publish Note"**.

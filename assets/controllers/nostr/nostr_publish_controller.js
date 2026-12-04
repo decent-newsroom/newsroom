@@ -287,15 +287,14 @@ export default class extends Controller {
         this.showSuccess(result.message);
       } else if (result.isDraft) {
         this.showSuccess('Draft saved successfully!');
-        // Stay on editor page for drafts - just show success message
       } else {
         this.showSuccess('Article published successfully!');
-        // Redirect to article page after short delay
-        if (result.redirectUrl) {
-          setTimeout(() => {
-            window.location.href = result.redirectUrl;
-          }, 2000);
-        }
+      }
+
+      if (!result.isDraft && result.redirectUrl) {
+        setTimeout(() => {
+          window.location.href = result.redirectUrl;
+        }, 2000);
       }
 
     } catch (error) {

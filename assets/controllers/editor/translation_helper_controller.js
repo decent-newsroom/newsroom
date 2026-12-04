@@ -282,7 +282,7 @@ export default class extends Controller {
             this.showSuccess(result.localCommit && result.relayConfirmationUnverified
                 ? result.message : 'Translation published successfully!');
 
-            if (result.redirectUrl && !result.relayConfirmationUnverified) {
+            if (result.redirectUrl) {
                 setTimeout(() => {
                     window.location.href = result.redirectUrl;
                 }, 2000);

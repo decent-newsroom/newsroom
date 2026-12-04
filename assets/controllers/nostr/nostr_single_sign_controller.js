@@ -158,16 +158,18 @@ export default class extends Controller {
       const result = await this.publishSigned(signed, requestFields, formData);
       console.log('[nostr_single_sign] Publish request completed');
 
-      // Handle redirect based on whether it's a draft or published article
-      if (result.localCommit && result.relayConfirmationUnverified) {
+      const savedWithUnverifiedDelivery = result.localCommit && result.relayConfirmationUnverified;
+      if (savedWithUnverifiedDelivery) {
         this.showSuccess(result.message);
       } else if (result.isDraft) {
         this.showSuccess('Draft saved successfully!');
-        // Stay on current page for drafts
       } else {
         this.showSuccess(result.message || 'Published successfully! Redirecting...');
-        // Redirect: use URL from response, then from value, then default
-        const redirectUrl = result.redirectUrl || this.redirectUrlValue || '/reading-list';
+      }
+
+      const fallbackUrl = savedWithUnverifiedDelivery ? null : this.redirectUrlValue || '/reading-list';
+      const redirectUrl = result.redirectUrl || fallbackUrl;
+      if (!result.isDraft && redirectUrl) {
         setTimeout(() => {
           window.location.href = redirectUrl;
         }, 1500);
