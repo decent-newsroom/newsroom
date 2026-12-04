@@ -101,7 +101,7 @@ templates/
 
 documentation/      # Feature docs (one file per feature), organized by area subfolders
   NIP/              # Nostr Implementation Possibilities reference
-  NKBIP/            # Nostr Key Binding Implementation Possibilities
+  NKBIP/            # Nostr Knowledge Base Implementation Possibilities
 
 .agents/skills/     # Agent skills (open Agent Skills format): <name>/SKILL.md, auto-discovered
 .github/agents/     # Custom agent profiles (*.agent.md)
