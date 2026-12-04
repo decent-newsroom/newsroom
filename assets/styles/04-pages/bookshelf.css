@@ -444,7 +444,7 @@
 }
 
 .bookshelf-toc {
-    border-block: 1px solid var(--color-border);
+    margin-bottom: var(--spacing-3);
 }
 
 .bookshelf-toc summary {
@@ -549,13 +549,6 @@
     font-family: var(--font-family);
     font-size: clamp(1.05rem, 1.5vw, 1.2rem);
     line-height: 1.8;
-}
-
-.bookshelf-chapter__content h1,
-.bookshelf-chapter__content h2,
-.bookshelf-chapter__content h3,
-.bookshelf-chapter__content h4 {
-    margin-top: 1.8em;
 }
 
 .bookshelf-chapter__content img,
