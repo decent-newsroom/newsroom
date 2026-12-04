@@ -39,6 +39,7 @@ class VisitTrackingListener
         // Partial/preview routes (not full page views)
         '/editor/markdown/preview',
         '/article-editor/preview/',
+        '/article-editor/recovery/',
         // Essayist keepalive pings
         '/essayist/home/keepalive',
     ];
@@ -81,7 +82,7 @@ class VisitTrackingListener
         $request = $event->getRequest();
         $route = $request->getPathInfo();
 
-        if ($route === '/admin' || $this->isExcludedRoute($route)) {
+        if ($route === '/admin' || $route === '/article-editor/recovery' || $this->isExcludedRoute($route)) {
             return;
         }
 

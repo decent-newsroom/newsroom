@@ -15,15 +15,25 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 class VisitTrackingListenerTest extends TestCase
 {
-    public function testAdminAndReaderInteractionRequestsDoNotCreatePageVisits(): void
+    public function testExcludedRequestsDoNotCreatePageVisits(): void
     {
         $repository = $this->createMock(VisitRepository::class);
         $repository->expects(self::never())->method('save');
         $listener = new VisitTrackingListener($repository, new BotDetector());
-        foreach (['/admin', '/admin/analytics/mcp', '/admin/analytics/bot/frame/summary', '/unfold/api/interactions', '/unfold/api/interactions/me', '/unfold/api/interactions/status'] as $path) {
+        foreach ([
+            ['/admin', 'GET'],
+            ['/admin/analytics/mcp', 'GET'],
+            ['/admin/analytics/bot/frame/summary', 'GET'],
+            ['/unfold/api/interactions', 'GET'],
+            ['/unfold/api/interactions/me', 'GET'],
+            ['/unfold/api/interactions/status', 'GET'],
+            ['/article-editor/recovery', 'GET'],
+            ['/article-editor/recovery/123e4567-e89b-12d3-a456-426614174000', 'PUT'],
+            ['/article-editor/recovery/123e4567-e89b-12d3-a456-426614174000', 'DELETE'],
+        ] as [$path, $method]) {
             $listener->onKernelRequest(new RequestEvent(
                 $this->createMock(HttpKernelInterface::class),
-                Request::create($path),
+                Request::create($path, $method),
                 HttpKernelInterface::MAIN_REQUEST,
             ));
         }
@@ -69,7 +79,7 @@ class VisitTrackingListenerTest extends TestCase
             }));
 
         $listener = new VisitTrackingListener($visitRepository, new BotDetector());
-        $request = Request::create('/discover');
+        $request = Request::create('/article-editor/create');
         $request->headers->set('referer', 'https://example.com/from-newsletter');
 
         $listener->onKernelRequest(new RequestEvent(
@@ -79,7 +89,7 @@ class VisitTrackingListenerTest extends TestCase
         ));
 
         self::assertInstanceOf(Visit::class, $capturedVisit);
-        self::assertSame('/discover', $capturedVisit->getRoute());
+        self::assertSame('/article-editor/create', $capturedVisit->getRoute());
         self::assertSame('https://example.com/from-newsletter', $capturedVisit->getReferer());
         self::assertNotNull($capturedVisit->getSessionId());
         self::assertMatchesRegularExpression('/^[a-f0-9]{32}$/', $capturedVisit->getSessionId());

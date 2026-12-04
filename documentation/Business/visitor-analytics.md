@@ -78,6 +78,8 @@ Editor preview routes serve HTML fragments (partials), not full pages. They are 
 - `/editor/markdown/preview` — legacy Markdown preview panel exclusion kept for historical rows and compatibility
 - `/article-editor/preview/` — article editor live preview
 
+Article editor recovery requests to `/article-editor/recovery` and paths under `/article-editor/recovery/` are excluded at capture time. Page-view queries also filter out previously recorded recovery requests.
+
 ## Key files
 
 | File | Role |

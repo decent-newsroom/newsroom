@@ -53,6 +53,8 @@ final class AdminVisitSnapshotTest extends KernelTestCase
                 ('2026-12-03 07:00:00', '/admin/analytics', NULL, 'admin', NULL, FALSE),
                 ('2026-12-03 07:00:00', '/assets/app.js', NULL, 'asset', NULL, FALSE),
                 ('2026-12-03 07:00:00', '/article-editor/preview/latest', NULL, 'partial', NULL, FALSE),
+                ('2026-12-03 07:00:00', '/article-editor/recovery', NULL, 'recovery-list', NULL, FALSE),
+                ('2026-12-03 07:00:00', '/article-editor/recovery/123e4567-e89b-12d3-a456-426614174000', NULL, 'recovery-write', NULL, FALSE),
                 ('2026-12-02 12:00:00', '/topics', NULL, 'one', NULL, FALSE),
                 ('2026-12-02 11:59:59', '/topics', NULL, 'three', NULL, FALSE),
                 ('2026-11-26 12:00:00', '/topics', NULL, 'two', NULL, FALSE),
@@ -64,7 +66,7 @@ final class AdminVisitSnapshotTest extends KernelTestCase
 
         self::assertSame([
             'visits' => 5, 'unique_sessions' => 2, 'referred_visits' => 1, 'bot_requests' => 1,
-            'sampled_records' => 12, 'top_routes' => [
+            'sampled_records' => 14, 'top_routes' => [
                 ['route' => '/topics', 'subdomain' => null, 'count' => 3, 'visitors' => 1],
                 ['route' => '/search', 'subdomain' => null, 'count' => 1, 'visitors' => 0],
                 ['route' => '/topics', 'subdomain' => 'edition', 'count' => 1, 'visitors' => 1],

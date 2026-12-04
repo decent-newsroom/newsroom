@@ -29,10 +29,12 @@ class VisitRepository extends ServiceEntityRepository
         '/unfold-themes/%',
     ];
 
-    /** Partial/preview route prefixes excluded from page-view analytics. */
+    /** Partial, preview, and editor recovery route patterns excluded from page-view analytics. */
     private const PARTIAL_ROUTE_PREFIXES = [
         '/editor/markdown/preview%',
         '/article-editor/preview/%',
+        '/article-editor/recovery',
+        '/article-editor/recovery/%',
         '/preview/%', // deprecated, but want to exclude old items
     ];
 
