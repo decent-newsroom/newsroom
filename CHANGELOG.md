@@ -10,6 +10,7 @@
 - [Fix] Open the article page after an editor publish saves the article locally, even when relay acceptance is unverified.
 - [Fix] Show nested Bookshelf index titles only in their disclosure headings.
 - [Improvement] Match Bookshelf index labels to chapter headings and use smaller headings for nested chapters.
+- [Fix] Show article titles and summaries in Reading Nook tables of contents, load article bodies on demand, and look up missing articles in the background.
 - [Improvement] Add a Newer updates button to move back one page in Subscriptions.
 - [Improvement] Show up to 25 subscription updates per page and add space above the Older updates button.
 - [Improvement] Mark individual subscription updates or all unread subscription updates as read without reloading the page.

@@ -1,0 +1,42 @@
+{% if entry.targetResolution == 'available' %}
+    {% set previewParams = {
+        eventId: tocPage.eventId, position: reference.position,
+        target: entry.target.eventId, targetOccurrence: entry.chapterPreviewOccurrenceId,
+        targetCoordinate: entry.target.coordinate, targetSignature: entry.chapterPreviewSignature
+    } %}
+    {% if tocPage.occurrenceId is not null %}
+        {% set previewParams = previewParams|merge({
+            page: tocPage.page, path: tocPage.ancestorPath|join(','),
+            occurrence: tocPage.occurrenceId, coordinate: tocPage.coordinate,
+            signature: tocPage.discoverySignature
+        }) %}
+    {% endif %}
+    <twig:Molecules:LazyDisclosure
+        disclosureClass="event-toc-disclosure event-toc-article"
+        :frameId="'nook-chapter-' ~ (tocPage.occurrenceId ?? tocPage.eventId) ~ '-' ~ reference.position"
+        :url="path('reading_nook_publication_toc_chapter_preview', previewParams)"
+        :summary="entry.target.title ?: 'event_workspace.preview.untitled'|trans"
+        :loadLabel="'reading_nook.toc.load_article'|trans"
+    />
+    {% if entry.target.summary %}
+        <p class="event-toc-article-summary">{{ entry.target.summary }}</p>
+    {% endif %}
+{% else %}
+    <details class="event-toc-article-reference">
+        <summary>{{ 'reading_nook.toc.article_unavailable'|trans }}</summary>
+        {% if reference.rawValue is not null %}
+            <code>{{ reference.rawValue }}</code>
+        {% endif %}
+        {% if reference.versionEventId is not null %}
+            <div>{{ 'reading_nook.toc.pinned_version'|trans }} <code>{{ reference.versionEventId }}</code></div>
+        {% elseif entry.invalidVersionPin %}
+            <div>{{ 'reading_nook.toc.invalid_pin'|trans }}{% if entry.rawVersionPin is not null %} <code>{{ entry.rawVersionPin }}</code>{% endif %}</div>
+        {% endif %}
+    </details>
+    {% if tocDiscoveryEnabled|default(false) and entry.targetResolution == 'missing'
+        and reference.versionEventId is null and not entry.invalidVersionPin %}
+        <button type="button" data-content--toc-discovery-target="button" data-action="content--toc-discovery#discover">
+            {{ 'reading_nook.toc.discovery.request'|trans }}
+        </button>
+    {% endif %}
+{% endif %}

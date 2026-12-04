@@ -461,7 +461,7 @@ final class FetchEventFromRelaysHandlerTest extends TestCase
         if ($outcome === 'malformed-scope') $raw->tags[] = ['h'];
         $identifier = $outcome === 'empty-d' ? '' : 'section:one';
         $repository = $this->createMock(EventRepository::class);
-        $repository->expects(self::once())->method('findByNaddr')
+        $repository->expects($kind === 30023 ? self::never() : self::once())->method('findByNaddr')
             ->with($kind, $pubkey, $identifier)->willReturn(null);
         $repository->expects(self::never())->method('findById');
         $client = $this->createMock(NostrClient::class);
@@ -483,7 +483,10 @@ final class FetchEventFromRelaysHandlerTest extends TestCase
         $books->expects(self::never())->method('findLocally');
         $authorRelays = $this->createMock(UserRelayListService::class);
         $authorRelays->expects(self::never())->method('getRelaysForFetching');
-        $this->handler($client, $repository, $projector, $hub, $authorRelays, booksLookup: $books)(
+        $articleProjector = $this->createMock(ArticleEventProjector::class);
+        $articleProjector->expects($persisted && $kind === 30023 ? self::once() : self::never())
+            ->method('projectArticleFromEvent')->with($raw, 'wss://1.example');
+        $this->handler($client, $repository, $projector, $hub, $authorRelays, booksLookup: $books, articleProjector: $articleProjector)(
             new FetchEventFromRelaysMessage(
                 lookupKey: EventLookupKey::forNaddr($kind, $pubkey, $identifier),
                 type: 'naddr', kind: $kind, pubkey: $pubkey, identifier: $identifier,
@@ -495,7 +498,7 @@ final class FetchEventFromRelaysHandlerTest extends TestCase
 
     public static function workspaceResults(): iterable
     {
-        foreach ([30040, 30041] as $kind) {
+        foreach ([30023, 30040, 30041] as $kind) {
             yield 'latest-' . $kind => [$kind, 'found', true];
             yield 'scoped-' . $kind => [$kind, 'scoped', false];
             yield 'malformed-scope-' . $kind => [$kind, 'malformed-scope', false];

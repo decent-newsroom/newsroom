@@ -17,10 +17,11 @@
         <ol class="event-toc-list" start="{{ tocPage.start }}">
             {% for entry in tocPage.entries %}
                 {% set reference = entry.reference %}
+                {% set autoDiscover = reference.targetKind == 30023 %}
                 {% set discoverable = tocDiscoveryEnabled|default(false) and reference.type.value == 'address'
-                    and reference.targetKind in [30040, 30041] and reference.status.value == 'unresolved'
+                    and reference.targetKind in [30023, 30040, 30041] and reference.status.value == 'unresolved'
                     and reference.versionEventId is null and not entry.invalidVersionPin
-                    and entry.targetResolution != 'available' %}
+                    and (autoDiscover ? entry.targetResolution == 'missing' : entry.targetResolution != 'available') %}
                 <li data-source-tag-position="{{ reference.position }}"
                     {% if discoverable %}
                         {% set discoveryParams = {eventId: tocPage.eventId, position: reference.position, page: tocPage.page} %}
@@ -31,6 +32,7 @@
                             }) %}
                         {% endif %}
                         data-controller="content--toc-discovery"
+                        {% if autoDiscover %}data-content--toc-discovery-auto-value="true"{% endif %}
                         data-content--toc-discovery-url-value="{{ path('reading_nook_publication_toc_discovery', discoveryParams) }}"
                         data-content--toc-discovery-token-value="{{ csrf_token('toc-discovery:' ~ tocPage.eventId ~ ':' ~ reference.position) }}"
                         data-content--toc-discovery-loading-value="{{ 'reading_nook.toc.discovery.loading'|trans }}"

@@ -168,14 +168,16 @@ final class FetchEventFromRelaysHandler
     private function fetchWorkspaceAddress(FetchEventFromRelaysMessage $message): void
     {
         if ($message->type !== 'naddr'
-            || !in_array($message->kind, [30040, 30041], true)
+            || !in_array($message->kind, [30023, 30040, 30041], true)
             || !is_string($message->pubkey)
             || preg_match('/^[0-9a-f]{64}$/', $message->pubkey) !== 1
             || !is_string($message->identifier)) {
             return;
         }
-        $local = $this->eventRepository->findByNaddr($message->kind, $message->pubkey, $message->identifier);
-        if ($local !== null) {
+        // Article misses were checked against the Article store by the
+        // request. A raw Event alone does not establish Article entitlement.
+        if ($message->kind !== KindsEnum::LONGFORM->value
+            && $this->eventRepository->findByNaddr($message->kind, $message->pubkey, $message->identifier) !== null) {
             return;
         }
         try {
@@ -192,8 +194,8 @@ final class FetchEventFromRelaysHandler
             }
             $identifier = null;
             foreach ($raw->tags ?? [] as $tag) {
-                if (($tag[0] ?? null) === 'd' && is_string($tag[1] ?? null)) {
-                    $identifier = $tag[1];
+                if (is_array($tag) && ($tag[0] ?? null) === 'd') {
+                    $identifier = is_string($tag[1] ?? null) ? $tag[1] : null;
                     break;
                 }
             }
@@ -205,6 +207,9 @@ final class FetchEventFromRelaysHandler
                 return;
             }
             $this->genericEventProjector->projectEventFromNostrEvent($raw, $relays[0]);
+            if ($message->kind === KindsEnum::LONGFORM->value) {
+                $this->articleEventProjector->projectArticleFromEvent($raw, $relays[0]);
+            }
         } catch (\Throwable $e) {
             $this->logger->warning('Workspace address discovery failed', ['error' => $e->getMessage()]);
         }

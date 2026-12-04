@@ -43,8 +43,61 @@ class ArticleRepository extends ServiceEntityRepository
                 'kind' => KindsEnum::LONGFORM->value,
             ],
         )->fetchAssociative();
-        if ($row === false
-            || !is_string($row['event_id'] ?? null)
+
+        return $row === false ? null : $this->hydrateWorkspaceArticle($row);
+    }
+
+    /**
+     * Read one page of Article identities, including articles imported without
+     * a matching Event row. The same selection handles exact revisions and
+     * coordinate winners. Only raw tag metadata crosses the database boundary.
+     *
+     * @param array<string, array{pubkey: string, slug: string, eventId: ?string}> $targets
+     * @return array<string, Article>
+     */
+    public function findWorkspaceArticleMetadata(array $targets): array
+    {
+        if ($targets === []) {
+            return [];
+        }
+        if (count($targets) > 50) {
+            throw new \InvalidArgumentException('Article metadata lookup is limited to one page.');
+        }
+
+        $values = [];
+        $parameters = [];
+        foreach ($targets as $key => $target) {
+            $values[] = '(?, ?, ?, CAST(? AS text))';
+            array_push($parameters, $key, $target['pubkey'], $target['slug'], $target['eventId']);
+        }
+        $sql = sprintf(<<<'SQL'
+            SELECT requested.target_key, selected.*
+            FROM (VALUES %s) AS requested(target_key, pubkey, slug, event_id)
+            CROSS JOIN LATERAL (
+                SELECT a.event_id, a.pubkey, a.slug, a.kind, a.created_at, a.essayist_exclusive,
+                       json_build_object('tags', a.raw->'tags') AS raw
+                FROM article a
+                WHERE a.kind = 30023 AND a.pubkey = requested.pubkey AND a.slug = requested.slug
+                  AND (requested.event_id IS NULL OR lower(a.event_id) = requested.event_id)
+                ORDER BY a.created_at DESC NULLS LAST, a.event_id ASC, a.id ASC
+                LIMIT 1
+            ) selected
+            SQL, implode(', ', $values));
+
+        $articles = [];
+        foreach ($this->getEntityManager()->getConnection()->executeQuery($sql, $parameters)->iterateAssociative() as $row) {
+            $article = $this->hydrateWorkspaceArticle($row);
+            if ($article !== null) {
+                $articles[$row['target_key']] = $article;
+            }
+        }
+
+        return $articles;
+    }
+
+    private function hydrateWorkspaceArticle(array $row): ?Article
+    {
+        if (!is_string($row['event_id'] ?? null)
             || !is_string($row['pubkey'] ?? null)
             || !is_string($row['slug'] ?? null)
             || !is_numeric($row['kind'] ?? null)

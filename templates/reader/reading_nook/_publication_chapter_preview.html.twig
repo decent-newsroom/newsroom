@@ -1,6 +1,8 @@
 <turbo-frame id="{{ frameId }}">
     <article class="event-chapter-preview">
-        {% if chapter.title %}
+        {% if articlePreview|default(false) %}
+            <h3>{{ chapter.title ?: 'event_workspace.preview.untitled'|trans }}</h3>
+        {% elseif chapter.title %}
             <h3>{{ chapter.title }}</h3>
         {% else %}
             <h3>{{ chapter.identifier }}</h3>

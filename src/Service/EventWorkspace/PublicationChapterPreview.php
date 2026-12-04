@@ -14,8 +14,7 @@ use App\Repository\EventRepository;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * Loads one locally stored kind-30041 occurrence from an already-authorized
- * publication index. This is a leaf preview; it never expands chapter links.
+ * Loads one local chapter or article occurrence from an authorized index.
  */
 final readonly class PublicationChapterPreview
 {
@@ -23,6 +22,7 @@ final readonly class PublicationChapterPreview
         private EventRepository $events,
         private EventPresentationFactory $presentations,
         private PublicationTocSourceAccess $sourceAccess,
+        private ?PublicationTocArticles $articles = null,
     ) {}
 
     /**
@@ -65,7 +65,7 @@ final readonly class PublicationChapterPreview
             || $reference->sourceEventId !== strtolower($source->getId())
             || $reference->role !== EventReferenceRole::Content
             || $reference->type->value !== 'address'
-            || $reference->targetKind !== KindsEnum::PUBLICATION_CONTENT->value
+            || !in_array($reference->targetKind, [KindsEnum::PUBLICATION_CONTENT->value, KindsEnum::LONGFORM->value], true)
             || $reference->target === null
             || $reference->targetPubkey === null
             || $reference->targetIdentifier === null
@@ -73,6 +73,22 @@ final readonly class PublicationChapterPreview
             || ($reference->versionEventId !== null && $reference->versionEventId !== $resolvedTargetEventId)
             || $reference->status !== EventReferenceStatus::Unresolved) {
             throw new NotFoundHttpException();
+        }
+
+        if ($reference->targetKind === KindsEnum::LONGFORM->value) {
+            $presentation = $this->articles?->loadBody($reference, $resolvedTargetEventId) ?? throw new NotFoundHttpException();
+
+            return [
+                'eventId' => $presentation->eventId,
+                'title' => $presentation->title,
+                'summary' => null,
+                'content' => $presentation->textContent ?? '',
+                'createdAt' => $presentation->createdAt,
+                'authorPubkey' => $presentation->authorPubkey,
+                'identifier' => $reference->targetIdentifier,
+                'sensitive' => false,
+                'warningReason' => null,
+            ];
         }
 
         $targets = $this->events->findWorkspacePreviewTargets(

@@ -1,17 +1,38 @@
 import { Controller } from '@hotwired/stimulus';
 
-// Shared bound across occurrences. Clicking is the only trigger; connecting a
-// row never schedules discovery, polls, subscribes to SSE, or fetches media.
 let active = 0;
 const MAX_ACTIVE = 4;
 const MAX_POLLS = 20;
+const visibleArticles = new Set();
+
+function discoverVisibleArticles() {
+    for (const article of visibleArticles) {
+        if (active >= MAX_ACTIVE) break;
+        visibleArticles.delete(article);
+        void article.discover();
+    }
+}
 
 export default class extends Controller {
     static targets = ['panel', 'button', 'status'];
-    static values = { url: String, token: String, loading: String, failed: String, limited: String, retry: String, available: String, unavailable: String };
+    static values = { url: String, token: String, loading: String, failed: String, limited: String, retry: String, available: String, unavailable: String, auto: Boolean };
+
+    connect() {
+        this.disconnected = false;
+        if (!this.autoValue || !this.hasButtonTarget || typeof IntersectionObserver === 'undefined') return;
+        this.observer = new IntersectionObserver(entries => {
+            if (this.disconnected || !entries.some(entry => entry.isIntersecting)) return;
+            this.observer.disconnect();
+            visibleArticles.add(this);
+            discoverVisibleArticles();
+        });
+        this.observer.observe(this.element);
+    }
 
     disconnect() {
         this.disconnected = true;
+        this.observer?.disconnect();
+        visibleArticles.delete(this);
         this.abort?.abort();
         if (this.timer) {
             clearTimeout(this.timer);
@@ -20,17 +41,21 @@ export default class extends Controller {
     }
 
     async discover(event) {
-        event.preventDefault();
+        event?.preventDefault();
+        if (!this.hasButtonTarget) return;
         if (this.busy || active >= MAX_ACTIVE) {
             if (!this.busy) this.statusTarget.textContent = this.limitedValue;
             return;
         }
+        this.observer?.disconnect();
+        visibleArticles.delete(this);
         this.busy = true;
-        this.disconnected = false;
         active++;
         this.abort = new AbortController();
         this.buttonTarget.disabled = true;
         this.statusTarget.textContent = this.loadingValue;
+        const automatic = this.autoValue && !event;
+        if (automatic) this.panelTarget.hidden = true;
         try {
             let data = await this.request('POST');
             for (let poll = 0; data.status === 'loading' && poll < MAX_POLLS; poll++) {
@@ -46,7 +71,7 @@ export default class extends Controller {
                 const hadFocus = this.element.contains(document.activeElement);
                 // Only this occurrence; never reload the source frame or page.
                 this.panelTarget.innerHTML = data.html;
-                this.statusTarget.textContent = this.availableValue;
+                this.statusTarget.textContent = automatic ? '' : this.availableValue;
                 if (hadFocus) {
                     const focus = this.panelTarget.querySelector('summary, button, a');
                     if (focus) focus.focus({ preventScroll: true });
@@ -69,7 +94,11 @@ export default class extends Controller {
         } finally {
             active--;
             this.busy = false;
-            if (this.hasButtonTarget) this.buttonTarget.disabled = false;
+            if (!this.disconnected) {
+                if (automatic) this.panelTarget.hidden = false;
+                if (this.hasButtonTarget) this.buttonTarget.disabled = false;
+            }
+            discoverVisibleArticles();
         }
     }
 

@@ -1,4 +1,7 @@
 {% set reference = entry.reference %}
+{% if tocChapterPreviewEnabled|default(false) and reference.targetKind == 30023 %}
+    {% include 'reader/reading_nook/_publication_toc_article.html.twig' %}
+{% else %}
 {% set compactBookshelfTarget = tocBookshelfLinks|default(false)
     and reference.targetKind in [30023, 30040]
     and entry.targetResolution == 'available' and entry.target is not null %}
@@ -101,4 +104,5 @@
             {{ 'reading_nook.toc.discovery.request'|trans }}
         </button>
     {% endif %}
+{% endif %}
 {% endif %}

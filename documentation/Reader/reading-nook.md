@@ -201,13 +201,20 @@ referenced kind, author, and `d` identifier. A missing or mismatched pin never
 falls back to a different revision. Duplicate references remain independent
 occurrences, and a repeated event on the current ancestry path is shown as a
 cycle instead of recursively expanded. Nesting is capped at six index levels.
-Other reference kinds and unresolved or invalid targets remain reference-only.
+Article rows show the signed title and summary after the exact Article projection
+passes the existing entitlement and visibility checks. Opening a title loads
+the article body in its own lazy frame, with access rechecked for that occurrence.
+Unavailable articles retain a collapsed reference in the original list position.
 
 Target titles and summaries are exposed only after hidden-coordinate, reader
 mute, author-suppression, and NIP-09 deletion checks. Sensitive target metadata
-is gated. Initial TOC rendering does not load target bodies or start relay work.
-Chapter bodies require a separate authorized lazy request; discovery of missing
-unpinned publication addresses requires an explicit action. Traversal path and nested-page state are signed
+is gated. The TOC response includes metadata only. As unpinned article misses
+come into view, the browser queues bounded background discovery through the
+configured content relays and updates each resolved row in place. Readers can
+retry a failed lookup. Pinned articles use the exact local revision when available.
+Chapter bodies require a separate authorized lazy request, and discovery of
+missing publication indexes and chapters requires an explicit action.
+Traversal path and nested-page state are signed
 with the application secret to preserve occurrence identity and prevent path
 reset/tampering, but the signature is not authorization: every fragment
 rechecks source access. Responses use `Cache-Control: private, no-store`.

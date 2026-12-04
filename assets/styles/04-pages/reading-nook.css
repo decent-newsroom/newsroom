@@ -476,6 +476,27 @@
     display: block;
 }
 
+.event-toc-article > summary {
+    font-weight: 600;
+}
+
+.event-toc-article-summary {
+    margin: var(--spacing-1) 0 0;
+    color: var(--color-text-mid);
+}
+
+.event-toc-article[open] + .event-toc-article-summary {
+    display: none;
+}
+
+.event-toc-article-reference {
+    color: var(--color-text-mid);
+}
+
+.event-toc-article-reference > summary {
+    cursor: pointer;
+}
+
 .reading-nook-empty {
     display: grid;
     min-height: 15rem;

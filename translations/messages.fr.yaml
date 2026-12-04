@@ -1462,6 +1462,8 @@ reading_nook:
         expand_nested: 'Développer la table des matières de %title%'
         preview_chapter: 'Aperçu du chapitre : %title%'
         load_chapter: 'Charger l’aperçu du chapitre'
+        load_article: 'Charger l’article'
+        article_unavailable: 'Article indisponible'
         chapter_warning: 'Contenu sensible du chapitre'
         cycle: 'Cycle détecté ; cet index est déjà ouvert dans ce parcours.'
         depth_limit: 'Profondeur maximale des index imbriqués atteinte.'

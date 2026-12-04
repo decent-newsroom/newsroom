@@ -35,10 +35,10 @@ final class PublicationTocDiscoveryTest extends TestCase
         $redis->expects(self::once())->method('eval')->willReturnCallback(
             static function (string $script, array $keys, int $number) use ($reservation, $reader): array {
                 self::assertSame(3, $number);
-                self::assertCount(4, $keys);
+                self::assertCount(5, $keys);
                 self::assertStringContainsString("redis.call('INCR', KEYS[2])", $script);
                 self::assertStringContainsString('>= 2', $script);
-                self::assertStringContainsString('>= 4', $script);
+                self::assertSame(4, $keys[4]);
                 self::assertStringNotContainsString($reader, implode(',', $keys));
                 self::assertStringNotContainsString('chapter:one', implode(',', $keys));
                 return $reservation;
@@ -132,12 +132,13 @@ final class PublicationTocDiscoveryTest extends TestCase
         $redis->expects(self::exactly(2))->method('eval')->willReturnCallback(
             static function (string $script, array $keys, int $number) use (&$token): int|array {
                 self::assertSame(3, $number);
-                self::assertCount(4, $keys);
                 if ($token === null) {
+                    self::assertCount(5, $keys);
                     self::assertStringContainsString("redis.call('SET', KEYS[1], ARGV[1], 'EX', 60)", $script);
                     $token = $keys[3];
                     return [1, 60];
                 }
+                self::assertCount(4, $keys);
                 self::assertSame($token, $keys[3]);
                 self::assertStringContainsString("redis.call('GET', KEYS[1]) ~= ARGV[1]", $script);
                 self::assertStringContainsString("redis.call('DECR', KEYS[i])", $script);

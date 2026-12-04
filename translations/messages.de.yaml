@@ -1475,6 +1475,8 @@ reading_nook:
         expand_nested: 'Inhaltsverzeichnis von %title% öffnen'
         preview_chapter: 'Kapitelvorschau: %title%'
         load_chapter: 'Kapitelvorschau laden'
+        load_article: 'Artikel laden'
+        article_unavailable: 'Artikel nicht verfügbar'
         chapter_warning: 'Sensibler Kapitelinhalt'
         cycle: 'Zyklus erkannt; dieses Inhaltsverzeichnis ist in diesem Pfad bereits geöffnet.'
         depth_limit: 'Maximale Verschachtelungstiefe erreicht.'

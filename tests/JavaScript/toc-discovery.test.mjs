@@ -7,8 +7,14 @@ const source = await readFile(new URL('../../assets/controllers/content/toc_disc
 
 async function fixture(responses) {
     const requests = [];
+    const observers = [];
     const context = createContext({
         AbortController, console,
+        IntersectionObserver: class {
+            constructor(callback) { observers.push(callback); }
+            observe() {}
+            disconnect() {}
+        },
         document: { activeElement: {} },
         setTimeout(callback, delay) {
             if (delay === 3000) queueMicrotask(callback);
@@ -44,10 +50,30 @@ async function fixture(responses) {
         });
         return { controller, sibling, focused };
     };
-    return { make, requests, context };
+    return { make, requests, context, observers };
 }
 
 const click = controller => controller.discover({ preventDefault() {} });
+
+test('only visible article rows discover automatically and replace their reference in place', async () => {
+    const f = await fixture([{ status: 'available', html: '<details>Article title</details>' }]);
+    const article = f.make().controller;
+    article.autoValue = true;
+    article.connect();
+    const chapter = f.make().controller;
+    chapter.connect();
+    assert.equal(f.observers.length, 1);
+    f.observers[0]([{ isIntersecting: false }]);
+    assert.equal(f.requests.length, 0);
+
+    f.observers[0]([{ isIntersecting: true }]);
+    assert.equal(article.panelTarget.hidden, true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(article.panelTarget.hidden, false);
+    assert.equal(article.panelTarget.innerHTML, '<details>Article title</details>');
+    assert.equal(chapter.panelTarget.innerHTML, 'missing occurrence');
+    assert.deepEqual(f.requests.map(request => request.options.method), ['POST']);
+});
 
 test('updates only the occurrence with one POST and read-only polling, preserving sibling and focus', async () => {
     const f = await fixture([{ status: 'loading' }, { status: 'available', html: '<details>child</details>' }]);

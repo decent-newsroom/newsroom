@@ -1841,6 +1841,8 @@ reading_nook:
         expand_nested: 'Expand table of contents of %title%'
         preview_chapter: 'Preview chapter: %title%'
         load_chapter: 'Load chapter preview'
+        load_article: 'Load article'
+        article_unavailable: 'Article unavailable'
         chapter_warning: 'Sensitive chapter content'
         cycle: 'Cycle detected; this index is already open in this path.'
         depth_limit: 'Maximum nested index depth reached.'

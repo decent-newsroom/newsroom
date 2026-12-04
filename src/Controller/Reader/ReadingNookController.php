@@ -29,6 +29,7 @@ use App\Service\EventWorkspace\PublicationTocSourceAccess;
 use App\Service\EventWorkspace\TargetPreviewResolver;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\UserMuteListService;
+use App\Util\CommonMark\Converter;
 use AsciiDocConverter;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 use Psr\Log\LoggerInterface;
@@ -315,7 +316,7 @@ final class ReadingNookController extends AbstractController
         $mutedPubkeys = $userMuteList->getMutedPubkeysStrict($pubkey);
 
         $response = $this->render('reader/reading_nook/_publication_toc.html.twig', [
-            'tocPage' => $toc->fromAuthorizedEvent($event, $page, readerMutedPubkeys: $mutedPubkeys),
+            'tocPage' => $toc->fromAuthorizedEvent($event, $page, readerMutedPubkeys: $mutedPubkeys, includeArticles: true),
             'tocDiscoveryEnabled' => true,
             'tocChapterPreviewEnabled' => true,
         ]);
@@ -336,6 +337,7 @@ final class ReadingNookController extends AbstractController
         UserMuteListService $userMuteList,
         AsciiDocConverter $asciidocConverter,
         LoggerInterface $logger,
+        ?Converter $converter = null,
     ): Response {
         if (!$this->expansionEnabled) {
             throw $this->createNotFoundException();
@@ -381,7 +383,7 @@ final class ReadingNookController extends AbstractController
             || !is_string($targetOccurrence)
             || preg_match('/^[0-9a-f]{64}$/', $targetOccurrence) !== 1
             || !is_string($targetCoordinate)
-            || !$this->isCanonicalChapterCoordinate($targetCoordinate)) {
+            || !$this->isCanonicalLeafCoordinate($targetCoordinate)) {
             throw new \Symfony\Component\HttpKernel\Exception\BadRequestHttpException('Invalid chapter preview identity.');
         }
         $expectedTargetOccurrence = hash(
@@ -416,10 +418,15 @@ final class ReadingNookController extends AbstractController
         );
 
         $contentHtml = null;
+        $articlePreview = str_starts_with($targetCoordinate, KindsEnum::LONGFORM->value . ':');
         try {
-            // Use the leaf AsciiDoc renderer, not the general embed converter:
-            // chapter references in a chapter body are not expanded here.
-            $contentHtml = $asciidocConverter->convert($chapter['content']);
+            if ($articlePreview) {
+                $contentHtml = $converter?->withLocalRendering(fn (): string => $this->redisCacheService->withLocalMetadataOnly(
+                    fn (): string => $converter->convertToHTML($chapter['content'], format: 'markdown', renderMedia: false),
+                ));
+            } else {
+                $contentHtml = $asciidocConverter->convert($chapter['content']);
+            }
         } catch (\Throwable $exception) {
             $logger->warning('Reading Nook chapter preview conversion failed.', [
                 'event_id' => $chapter['eventId'],
@@ -430,6 +437,7 @@ final class ReadingNookController extends AbstractController
         $response = $this->render('reader/reading_nook/_publication_chapter_preview.html.twig', [
             'chapter' => $chapter,
             'contentHtml' => $contentHtml,
+            'articlePreview' => $articlePreview,
             'frameId' => 'nook-chapter-' . ($occurrence ?? $eventId) . '-' . $tagPosition,
         ]);
         $response->headers->set('Cache-Control', 'private, no-store');
@@ -522,6 +530,7 @@ final class ReadingNookController extends AbstractController
                 $occurrenceId,
                 'reading_nook_nested_publication_toc',
                 $mutedPubkeys,
+                includeArticles: true,
             ),
             'tocDiscoveryEnabled' => true,
             'tocChapterPreviewEnabled' => true,
@@ -578,6 +587,7 @@ final class ReadingNookController extends AbstractController
             $event, $page, $path, $occurrence,
             $path === [] ? 'reading_nook_publication_toc' : 'reading_nook_nested_publication_toc', $muted,
             $tagPosition,
+            includeArticles: true,
         );
         $entry = null;
         foreach ($tocPage['entries'] as $candidate) {
@@ -589,17 +599,26 @@ final class ReadingNookController extends AbstractController
         if ($entry === null || $entry['invalidVersionPin']
             || $entry['reference']->type->value !== 'address'
             || $entry['reference']->status->value !== 'unresolved'
-            || !in_array($entry['reference']->targetKind, [30040, 30041], true)) {
+            || !in_array($entry['reference']->targetKind, [30023, 30040, 30041], true)) {
             throw $this->createNotFoundException();
         }
         $reference = $entry['reference'];
         // Derivation is exclusively from the re-read signed tag position.
         // Browser target/relay/body fields are never read.
-        $resolution = $targets->resolvePage([$reference])[$tagPosition] ?? null;
-        if ($resolution === null || !in_array($resolution->status->value, ['available', 'missing'], true)) {
-            throw $this->createNotFoundException();
+        $isArticle = $reference->targetKind === KindsEnum::LONGFORM->value;
+        if ($isArticle) {
+            $available = $entry['targetResolution'] === 'available';
+            if (!$available && $entry['targetResolution'] !== 'missing') {
+                throw $this->createNotFoundException();
+            }
+        } else {
+            $resolution = $targets->resolvePage([$reference])[$tagPosition] ?? null;
+            if ($resolution === null || !in_array($resolution->status->value, ['available', 'missing'], true)) {
+                throw $this->createNotFoundException();
+            }
+            $available = $resolution->status->value === 'available';
         }
-        if ($resolution->status->value === 'available') {
+        if ($available) {
             if ($reference->targetKind === 30040 && $entry['targetResolution'] !== 'available') {
                 // A row may have arrived between the two local reads. Re-read
                 // only this occurrence to obtain its cycle/depth/signature data.
@@ -723,12 +742,12 @@ final class ReadingNookController extends AbstractController
             && $coordinate === $this->publicationCoordinateParts($parts[1], $parts[2]);
     }
 
-    private function isCanonicalChapterCoordinate(string $coordinate): bool
+    private function isCanonicalLeafCoordinate(string $coordinate): bool
     {
         $parts = explode(':', $coordinate, 3);
 
         return count($parts) === 3
-            && $parts[0] === (string) KindsEnum::PUBLICATION_CONTENT->value
+            && in_array($parts[0], [(string) KindsEnum::PUBLICATION_CONTENT->value, (string) KindsEnum::LONGFORM->value], true)
             && preg_match('/^[0-9a-f]{64}$/', $parts[1]) === 1
             && $coordinate === $parts[0] . ':' . strtolower($parts[1]) . ':' . $parts[2];
     }

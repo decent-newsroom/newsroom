@@ -11,17 +11,34 @@ use App\Twig\Components\Molecules\EventMemberDisclosure;
 use App\Twig\Components\Molecules\EventPreview;
 use App\Twig\Components\Molecules\EventTocDisclosure;
 use App\Twig\Components\Molecules\LazyDisclosure;
+use App\Entity\Article;
 use App\Entity\Event;
+use App\Repository\ArticleRepository;
 use App\Repository\DeletedEventRepository;
 use App\Repository\EventRepository;
+use App\Repository\HiddenCoordinateRepository;
+use App\Service\EventWorkspace\AuthoredArticlePreview;
 use App\Service\EventWorkspace\EventPresentationFactory;
+use App\Service\EventWorkspace\EventPreviewAccessPolicy;
 use App\Service\EventWorkspace\EventWorkspaceSourceAdapter;
+use App\Service\EventWorkspace\PublicationTocArticles;
 use App\Service\EventWorkspace\PublicationTocPage;
 use App\Service\EventWorkspace\PublicationTocTraversalSigner;
 use App\Service\Graph\RecordIdentityService;
+use App\Service\Nostr\NostrEventVerifier;
+use App\Service\Nostr\NostrIdentityService;
+use App\Service\Nostr\NostrKeyService;
 use App\Service\Nostr\NostrNip19Service;
+use App\Service\Nostr\NostrSigner;
+use App\Service\Reader\ArticleAccessService;
 use App\Service\Reader\ContentAuthorAccessPolicy;
+use App\Service\UserMuteListService;
+use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19DecoderInterface;
+use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19EncoderInterface;
+use Innis\Nostr\Core\Infrastructure\Adapter\Secp256k1SignatureAdapter;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
+use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Bundle\TwigBundle\TwigBundle;
@@ -137,6 +154,77 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertSame('bookshelf-directory-references', $crawler->filter('turbo-frame')->attr('id'));
         self::assertSame('bookshelf-directory-references', $crawler->filter('details')->attr('data-event-workspace-disclosure'));
         self::assertSame('/bookshelf/my-books/references', $crawler->filter('turbo-frame a')->attr('href'));
+    }
+
+    public function testReadingListShowsArticleOnlyImportsAndKeepsMissingOccurrences(): void
+    {
+        self::bootKernel();
+        $request = new \Symfony\Component\HttpFoundation\Request();
+        $request->setSession(new \Symfony\Component\HttpFoundation\Session\Session(
+            new \Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage(),
+        ));
+        self::getContainer()->get('request_stack')->push($request);
+        $signer = new NostrSigner(Secp256k1SignatureAdapter::create());
+        $raw = $signer->signWithPrivateKey(30023, [
+            ['d', 'story'], ['title', 'Signed article'], ['summary', 'A useful summary'],
+        ], '# Only load this body on demand', str_repeat('0', 63) . '1', 123)->toArray();
+        $article = (new Article())->setKind(30023)->setEventId($raw['id'])->setPubkey($raw['pubkey'])
+            ->setSlug('story')->setCreatedAt(123);
+        $article->setRaw($raw);
+        $metadata = clone $article;
+        $metadata->setRaw(['tags' => $raw['tags']]);
+        $coordinate = '30023:' . $raw['pubkey'] . ':story';
+        $missing = '30023:' . $raw['pubkey'] . ':missed';
+        $source = new Event();
+        $source->setId(self::ID);
+        $source->setPubkey($raw['pubkey']);
+        $source->setKind(30040);
+        $source->setCreatedAt(123);
+        $source->setTags([['d', 'list'], ['a', $coordinate], ['a', $missing], ['a', $coordinate, '', $raw['id']]]);
+
+        $articles = $this->createMock(ArticleRepository::class);
+        $articles->method('findWorkspaceArticleMetadata')->willReturnCallback(static fn (array $targets): array => array_map(
+            static fn (array $target): Article => $metadata,
+            array_filter($targets, static fn (array $target): bool => $target['slug'] === 'story'),
+        ));
+        $articles->expects(self::once())->method('findOneBy')->willReturn($article);
+        $ids = new RecordIdentityService();
+        $presentations = new EventPresentationFactory($ids, new NostrNip19Service());
+        $logger = new NullLogger();
+        $deletions = $this->createStub(DeletedEventRepository::class);
+        $authors = $this->createStub(ContentAuthorAccessPolicy::class);
+        $hidden = $this->createStub(HiddenCoordinateRepository::class);
+        $access = new EventPreviewAccessPolicy(
+            $authors, $deletions, $hidden, $ids, $this->createStub(Security::class),
+            $this->createStub(UserMuteListService::class), new NostrKeyService(), $logger,
+            new ArticleAccessService(new NostrIdentityService(
+                $this->createStub(Nip19DecoderInterface::class), $this->createStub(Nip19EncoderInterface::class),
+            )),
+        );
+        $tocArticles = new PublicationTocArticles($articles, $access, new AuthoredArticlePreview($presentations), new NostrEventVerifier($signer), $logger);
+        $events = $this->createMock(EventRepository::class);
+        $events->expects(self::never())->method('findById');
+        $page = (new PublicationTocPage(
+            new EventWorkspaceSourceAdapter($ids), $presentations, $events, $deletions, $authors, $hidden,
+            new PublicationTocTraversalSigner('secret'), articles: $tocArticles,
+        ))->fromAuthorizedEvent($source, includeArticles: true);
+
+        try {
+            $html = self::getContainer()->get('twig')->render('reader/reading_nook/_publication_toc.html.twig', [
+                'tocPage' => $page, 'tocChapterPreviewEnabled' => true, 'tocDiscoveryEnabled' => true,
+            ]);
+        } finally {
+            self::getContainer()->get('request_stack')->pop();
+        }
+        $crawler = new Crawler($html);
+        self::assertSame(['1', '2', '3'], $crawler->filter('li')->extract(['data-source-tag-position']));
+        self::assertSame(['Signed article', 'Signed article'], $crawler->filter('.event-toc-article > summary')->each(static fn (Crawler $row) => $row->text()));
+        self::assertCount(2, $crawler->filter('.event-toc-article turbo-frame[loading="lazy"]'));
+        self::assertCount(1, $crawler->filter('[data-content--toc-discovery-auto-value="true"]'));
+        self::assertSame([$missing], $crawler->filter('code')->each(static fn (Crawler $row) => $row->text()));
+        self::assertStringContainsString('A useful summary', $html);
+        self::assertStringNotContainsString('Only load this body on demand', $html);
+        self::assertSame('# Only load this body on demand', $tocArticles->loadBody($page['entries'][2]['reference'], $raw['id'])->textContent);
     }
 
     /** @dataProvider expansionFlags */

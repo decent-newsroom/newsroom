@@ -8,6 +8,7 @@ use App\Dto\EventWorkspace\EventReference;
 use App\Dto\EventWorkspace\EventReferenceRole;
 use App\Dto\EventWorkspace\EventReferenceStatus;
 use App\Dto\EventWorkspace\EventPresentation;
+use App\Entity\Article;
 use App\Entity\Event;
 use App\Enum\KindsEnum;
 use App\Repository\DeletedEventRepository;
@@ -37,6 +38,7 @@ final readonly class PublicationTocPage
         private HiddenCoordinateRepository $hiddenCoordinates,
         private PublicationTocTraversalSigner $traversalSigner,
         private ?WorkspaceMetrics $metrics = null,
+        private ?PublicationTocArticles $articles = null,
     ) {}
 
     /**
@@ -63,6 +65,7 @@ final readonly class PublicationTocPage
         ?int $resolutionPosition = null,
         bool $separateFeaturedArticle = false,
         bool $filterDeletedTargets = true,
+        bool $includeArticles = false,
     ): array
     {
         if ($event->getKind() !== KindsEnum::PUBLICATION_INDEX->value || $page < 1) {
@@ -160,6 +163,9 @@ final readonly class PublicationTocPage
             $occurrenceId,
             $filterDeletedTargets,
         );
+        if ($includeArticles) {
+            $this->resolveArticles($result['entries'], $eventPath, $occurrenceId, $resolutionPosition);
+        }
         if ($result['hasNext'] && $occurrenceId !== null && $page < PHP_INT_MAX) {
             $result['pageSignatures']['next'] = $this->traversalSigner->sign(
                 $source->eventId,
@@ -181,6 +187,61 @@ final readonly class PublicationTocPage
         }
 
         return $result;
+    }
+
+    /**
+     * Article entitlement is checked before showing any metadata or preview URL.
+     *
+     * @param list<array<string, mixed>> $entries
+     * @param list<string> $eventPath
+     */
+    private function resolveArticles(array &$entries, array $eventPath, ?string $occurrenceId, ?int $position): void
+    {
+        $references = [];
+        foreach ($entries as $entry) {
+            $reference = $entry['reference'];
+            if ($reference->targetKind === KindsEnum::LONGFORM->value
+                && $reference->target !== null
+                && $reference->status === EventReferenceStatus::Unresolved
+                && !$entry['invalidVersionPin']
+                && ($position === null || $reference->position === $position)) {
+                $references[] = $reference;
+            }
+        }
+        if ($references === []) {
+            return;
+        }
+
+        $targets = $this->articles?->resolve($references) ?? [];
+        foreach ($entries as &$entry) {
+            $reference = $entry['reference'];
+            $resolution = $targets[$reference->position] ?? null;
+            if ($resolution === null) {
+                continue;
+            }
+            $entry['targetResolution'] = $resolution['status'];
+            $target = $resolution['article'];
+            $eventId = $target?->getEventId();
+            $coordinate = $reference->target;
+            if ($target === null || $eventId === null || $coordinate === null) {
+                continue;
+            }
+
+            $entry['target'] = [
+                'eventId' => $eventId,
+                'coordinate' => $coordinate,
+                'title' => $this->textTag($target, 'title', 300),
+                'summary' => $this->textTag($target, 'summary', 500),
+            ];
+            $entry['chapterPreviewOccurrenceId'] = hash(
+                'sha256',
+                ($occurrenceId ?? 'root:' . strtolower($reference->sourceEventId))
+                    . ':chapter:' . $reference->position . ':' . $eventId,
+            );
+            $entry['chapterPreviewSignature'] = $this->traversalSigner->sign(
+                $eventId, 1, $eventPath, $entry['chapterPreviewOccurrenceId'], $coordinate,
+            );
+        }
     }
 
     /** @param list<EventReference> $references */
@@ -560,9 +621,10 @@ final readonly class PublicationTocPage
             . $this->dTagFromEvent($event);
     }
 
-    private function textTag(Event $event, string $name, int $maxLength): ?string
+    private function textTag(Event|Article $event, string $name, int $maxLength): ?string
     {
-        foreach ($event->getTags() as $tag) {
+        $tags = $event instanceof Event ? $event->getTags() : ($event->getRaw()['tags'] ?? []);
+        foreach ($tags as $tag) {
             if (($tag[0] ?? null) === $name && is_string($tag[1] ?? null)) {
                 return mb_substr($tag[1], 0, $maxLength);
             }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service\EventWorkspace;
 
 use App\Dto\EventWorkspace\EventReference;
+use App\Enum\KindsEnum;
 use App\Message\FetchEventFromRelaysMessage;
 use App\Service\Nostr\EventLookupKey;
 use App\Service\Nostr\RelayRegistry;
@@ -57,17 +58,18 @@ final readonly class PublicationTocDiscovery
     private function requestInternal(string $reader, EventReference $reference): array
     {
         if ($reference->type->value !== 'address'
-            || !in_array($reference->targetKind, [30040, 30041], true)
+            || !in_array($reference->targetKind, [30023, 30040, 30041], true)
             || $reference->target === null
             || $reference->status->value !== 'unresolved') {
-            throw new \InvalidArgumentException('Only public publication addresses can be discovered.');
+            throw new \InvalidArgumentException('Only public publication and article addresses can be discovered.');
         }
         if ($reference->versionEventId !== null) {
             return ['status' => 'unavailable', 'retryAfter' => 0];
         }
 
-        // One reservation per coordinate; two attempts per reader/target
-        // in ten minutes; at most four new requests per reader per minute.
+        // Article discovery can start as a TOC page opens. Give it a separate
+        // page-sized budget so it cannot starve explicit chapter discovery.
+        $budget = $reference->targetKind === KindsEnum::LONGFORM->value ? PublicationTocPage::PAGE_SIZE : 4;
         $reservationToken = bin2hex(random_bytes(16));
         $result = $this->redis->eval(<<<'LUA'
 local ttl = redis.call('TTL', KEYS[1])
@@ -75,14 +77,14 @@ if ttl > 0 then return {0, ttl} end
 if tonumber(redis.call('GET', KEYS[2]) or '0') >= 2 then
     return {-1, math.max(1, redis.call('TTL', KEYS[2]))}
 end
-if tonumber(redis.call('GET', KEYS[3]) or '0') >= 4 then
+if tonumber(redis.call('GET', KEYS[3]) or '0') >= tonumber(ARGV[2]) then
     return {-1, math.max(1, redis.call('TTL', KEYS[3]))}
 end
 redis.call('SET', KEYS[1], ARGV[1], 'EX', 60)
 if redis.call('INCR', KEYS[2]) == 1 then redis.call('EXPIRE', KEYS[2], 600) end
 if redis.call('INCR', KEYS[3]) == 1 then redis.call('EXPIRE', KEYS[3], 60) end
 return {1, 60}
-LUA, [...$this->keys($reader, $reference), $reservationToken], 3);
+LUA, [...$this->keys($reader, $reference), $reservationToken, $budget], 3);
         if (!is_array($result)) {
             throw new \RuntimeException('Discovery reservation unavailable.');
         }
@@ -144,10 +146,11 @@ LUA, [...$this->keys($reader, $reference), $reservationToken], 3);
     {
         $target = hash('sha256', $reference->target);
         $prefix = 'workspace:toc:' . $this->environment . ':';
+        $budget = $reference->targetKind === KindsEnum::LONGFORM->value ? 'article-budget:' : 'budget:';
         return [
             $prefix . 'pending:' . $target,
             $prefix . 'attempts:' . hash('sha256', $reader) . ':' . $target,
-            $prefix . 'budget:' . hash('sha256', $reader),
+            $prefix . $budget . hash('sha256', $reader),
         ];
     }
 }

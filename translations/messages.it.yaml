@@ -1076,6 +1076,8 @@ reading_nook:
         expand_nested: 'Espandi l’indice dei contenuti di %title%'
         preview_chapter: 'Anteprima del capitolo: %title%'
         load_chapter: 'Carica l’anteprima del capitolo'
+        load_article: 'Carica l’articolo'
+        article_unavailable: 'Articolo non disponibile'
         chapter_warning: 'Contenuto sensibile del capitolo'
         cycle: 'Ciclo rilevato: questo indice è già aperto in questo percorso.'
         depth_limit: 'Raggiunta la profondità massima degli indici nidificati.'
