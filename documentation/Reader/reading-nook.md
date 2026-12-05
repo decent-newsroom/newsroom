@@ -55,10 +55,20 @@ to use the main `/my-interests` editor.
   search, timespan, and tag filters keep their current values when changing
   sections. Popular tags are also available beside the filters on every screen
   size.
+  Each server request derives the first 25 matching rows for All and each
+  category from the same authorized inventory scan. Inactive category pages
+  remain in inert HTML templates, so their disclosures do not fetch fragments.
+  Ordinary tab clicks swap these existing rows without HTTP requests, database
+  rescans, profile reads, or relay work. The selected server page is retained
+  when returning to its tab; other tabs begin on page 1. Counts, pagination links,
+  filter forms and the URL follow the selected category. Hover-prefetch is
+  disabled for tabs. Without JavaScript, links still work normally.
 - **Pagination** shows 25 authorized inventory rows per page; section counts
   and tag facets are calculated from the authorized inventory. Access checks
   run in bounded batches; an unavailable policy lookup produces an error
   rather than an incomplete or misleading empty inventory.
+  Search/filter submissions, pagination and full refreshes reauthorize normally;
+  tab snapshots exist only in the current document, not Redis or browser storage.
 - **Inventory rows** use a single readable layout rather than a multi-column
   table, with a title, optional summary and tags, section, kind or subscription
   type, date, available counts, and an action menu for opening or managing the

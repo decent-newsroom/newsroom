@@ -962,6 +962,41 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertStringContainsString('page=' . (PHP_INT_MAX - 1), $crawler->filter('a[rel="prev"]')->attr('href'));
     }
 
+    public function testTabSnapshotsRenderOnlyTheirBoundedItemsAndMatchingPagination(): void
+    {
+        self::bootKernel();
+        $twig = self::getContainer()->get('twig');
+        $twig->setLoader(new ChainLoader([
+            new ArrayLoader(['reading-nook-layout.html.twig' => '{% block body %}{% endblock %}']),
+            $twig->getLoader(),
+        ]));
+        $twig->addFunction(new TwigFunction('ux_icon', static fn (): string => ''));
+        $item = [
+            'title' => 'Saved bookmark', 'url' => '/open', 'manageUrl' => null, 'kind' => 3,
+            'section' => 'bookmarks', 'createdAt' => new \DateTimeImmutable(), 'updatedAt' => null,
+            'summary' => null, 'tags' => [], 'meta' => [],
+        ];
+        $html = $twig->render('reader/reading_nook/index.html.twig', [
+            'filters' => ['q' => '', 'section' => 'all', 'timespan' => 'all', 'tag' => ''],
+            'allTags' => [], 'totalCount' => 30, 'filteredCount' => 30,
+            'sectionKeys' => ['bookmarks'], 'sectionLabels' => ['bookmarks' => 'reading_nook.section.bookmarks'],
+            'sectionCounts' => ['bookmarks' => 30], 'timespanOptions' => ['all' => 'reading_nook.timespan.all'],
+            'items' => [], 'page' => 2, 'totalPages' => 2,
+            'tabPages' => [
+                'all' => ['items' => [], 'page' => 2, 'totalPages' => 2, 'filteredCount' => 30],
+                'bookmarks' => ['items' => [$item], 'page' => 1, 'totalPages' => 2, 'filteredCount' => 30],
+            ],
+        ]);
+        $crawler = new Crawler($html);
+        $snapshot = $crawler->filter('template[data-section="bookmarks"]');
+        self::assertSame('Saved bookmark', $snapshot->filter('h2 a')->text());
+        self::assertStringContainsString('section=bookmarks', $snapshot->filter('a[rel="next"]')->attr('href'));
+        self::assertStringContainsString('page=2', $snapshot->filter('a[rel="next"]')->attr('href'));
+        self::assertCount(0, $snapshot->filter('a[rel="prev"]'));
+        self::assertCount(0, $crawler->filter('template[data-section="all"] article'));
+        self::assertCount(2, $crawler->filter('.reading-nook-tabs a[data-turbo-prefetch="false"]'));
+    }
+
     /** @dataProvider expansionFlags */
     public function testInventoryKeepsTitleOpenManageAndIndependentActionMenu(bool $enabled): void
     {

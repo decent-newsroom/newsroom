@@ -20,7 +20,9 @@
 {% block body %}
 <section
     class="reading-nook-page"
-    data-controller="ui--event-workspace-state"
+    data-controller="ui--event-workspace-state content--reading-nook-tabs"
+    data-content--reading-nook-tabs-section-value="{{ filters.section }}"
+    data-content--reading-nook-tabs-page-value="{{ page }}"
     data-ui--event-workspace-state-user-value="{{ workspacePubkey|default('') }}"
     data-ui--event-workspace-state-context-value="reading-nook"
 >
@@ -58,6 +60,10 @@
             <nav class="reading-nook-tabs" aria-label="{{ 'reading_nook.filters.section'|trans }}">
                 <a
                     href="{{ path('reading_nook', filterQuery|merge({section: 'all'})) }}"
+                    data-turbo-prefetch="false"
+                    data-action="content--reading-nook-tabs#switch"
+                    data-content--reading-nook-tabs-target="tab"
+                    data-section="all"
                     {% if filters.section == 'all' %}aria-current="page"{% endif %}
                 >
                     <span>{{ 'reading_nook.section.all'|trans }}</span>
@@ -66,6 +72,10 @@
                 {% for section in sectionKeys %}
                     <a
                         href="{{ path('reading_nook', filterQuery|merge({section: section})) }}"
+                        data-turbo-prefetch="false"
+                        data-action="content--reading-nook-tabs#switch"
+                        data-content--reading-nook-tabs-target="tab"
+                        data-section="{{ section }}"
                         {% if filters.section == section %}aria-current="page"{% endif %}
                     >
                         <span>{{ sectionLabels[section]|trans }}</span>
@@ -75,7 +85,7 @@
             </nav>
 
             <form class="reading-nook-toolbar" action="{{ path('reading_nook') }}" method="get">
-                <input type="hidden" name="section" value="{{ filters.section }}">
+                <input type="hidden" name="section" value="{{ filters.section }}" data-content--reading-nook-tabs-target="section">
 
                 <label class="reading-nook-search">
                     <span class="visually-hidden">{{ 'reading_nook.filters.search'|trans }}</span>
@@ -111,11 +121,10 @@
 
                 <button class="btn btn-sm" type="submit">{{ 'reading_nook.filters.apply'|trans }}</button>
 
-                {% if activeFilterCount > 0 %}
-                    <a class="reading-nook-toolbar__clear" href="{{ path('reading_nook') }}">
+                    <a class="reading-nook-toolbar__clear" href="{{ path('reading_nook') }}"
+                       data-content--reading-nook-tabs-target="reset"{% if activeFilterCount == 0 %} hidden{% endif %}>
                         {{ 'reading_nook.filters.reset'|trans }}
                     </a>
-                {% endif %}
             </form>
 
             {% if topTags is not empty %}
@@ -123,7 +132,7 @@
                     <span>{{ 'reading_nook.aside.top_tags'|trans }}</span>
                     <div class="reading-nook-aside__tags">
                         {% for tag in topTags %}
-                            <a href="{{ path('reading_nook', {
+                            <a data-content--reading-nook-tabs-target="filterLink" href="{{ path('reading_nook', {
                                 q: filters.q,
                                 section: filters.section,
                                 timespan: filters.timespan,
@@ -134,6 +143,11 @@
                 </div>
             {% endif %}
 
+            <div data-content--reading-nook-tabs-target="panel">
+            {% block inventory %}
+            {% set activeFilterCount = (filters.section != 'all' ? 1 : 0)
+                + (filters.q is not empty ? 1 : 0) + (filters.tag is not empty ? 1 : 0)
+                + (filters.timespan != 'all' ? 1 : 0) %}
             <div class="reading-nook-results">
                 <p>{{ 'reading_nook.results_count'|trans({'%count%': filteredCount}) }}</p>
 
@@ -340,6 +354,17 @@
                     {% endif %}
                 </nav>
             {% endif %}
+            {% endblock %}
+            </div>
+            {% for tabSection, tabPage in tabPages|default({}) %}
+                <template data-content--reading-nook-tabs-target="snapshot" data-section="{{ tabSection }}" data-page="{{ tabPage.page }}">
+                    {% if tabSection != filters.section %}
+                        {% with tabPage|merge({filters: filters|merge({section: tabSection})}) %}
+                            {{ block('inventory') }}
+                        {% endwith %}
+                    {% endif %}
+                </template>
+            {% endfor %}
         </div>
     </div>
 </section>

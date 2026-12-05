@@ -160,6 +160,7 @@ final class ReadingNookController extends AbstractController
             'filteredCount' => $inventory['filteredCount'],
             'page' => $inventory['page'],
             'totalPages' => $inventory['totalPages'],
+            'tabPages' => $inventory['tabPages'],
         ], new Response(headers: ['Cache-Control' => 'private, no-store']));
     }
 
@@ -865,6 +866,8 @@ final class ReadingNookController extends AbstractController
         $cutoff = $this->resolveTimespanCutoff($filters['timespan']);
         $total = $filtered = $subscriptionIndex = $sequence = 0;
         $items = $tail = $tags = [];
+        $tabItems = array_fill_keys(['all', ...array_keys(self::SECTION_LABELS)], []);
+        $tabCounts = array_fill_keys(array_keys($tabItems), 0);
 
         while ($events->valid() || isset($subscriptions[$subscriptionIndex])) {
             $subscription = $subscriptions[$subscriptionIndex] ?? null;
@@ -892,10 +895,18 @@ final class ReadingNookController extends AbstractController
                 ++$tags[$tag]['count'];
             }
             ++$sequence;
-            if (($filters['section'] !== 'all' && $item['section'] !== $filters['section'])
-                || ($filters['tag'] !== '' && !in_array($filters['tag'], $item['tags'], true))
+            if (($filters['tag'] !== '' && !in_array($filters['tag'], $item['tags'], true))
                 || ($cutoff !== null && $item['createdAt'] < $cutoff)
                 || ($query !== '' && !str_contains((string) $item['search'], $query))) {
+                continue;
+            }
+            foreach (['all', $item['section']] as $tab) {
+                ++$tabCounts[$tab];
+                if (count($tabItems[$tab]) < $pageSize) {
+                    $tabItems[$tab][] = $item;
+                }
+            }
+            if ($filters['section'] !== 'all' && $item['section'] !== $filters['section']) {
                 continue;
             }
             ++$filteredSectionCounts[$item['section']];
@@ -917,6 +928,18 @@ final class ReadingNookController extends AbstractController
             $lastPageSize = $filtered % $pageSize ?: min($pageSize, $filtered);
             $items = $lastPageSize === 0 ? [] : array_slice($tail, -$lastPageSize);
         }
+        $tabPages = [];
+        foreach ($tabItems as $section => $firstPage) {
+            $tabPages[$section] = [
+                'items' => $firstPage,
+                'filteredCount' => $tabCounts[$section],
+                'page' => 1,
+                'totalPages' => max(1, (int) ceil($tabCounts[$section] / $pageSize)),
+            ];
+        }
+        $tabPages[$filters['section']] = [
+            'items' => $items, 'filteredCount' => $filtered, 'page' => $page, 'totalPages' => $totalPages,
+        ];
 
         return [
             'items' => $items,
@@ -927,6 +950,7 @@ final class ReadingNookController extends AbstractController
             'filteredCount' => $filtered,
             'page' => $page,
             'totalPages' => $totalPages,
+            'tabPages' => $tabPages,
         ];
     }
 

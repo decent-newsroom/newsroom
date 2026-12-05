@@ -456,6 +456,10 @@ final class ReadingNookControllerTest extends TestCase
         self::assertSame('Replacement', $first['items'][0]['title']);
         self::assertNotContains('secret-old', $first['allTags']);
         self::assertNotContains('foreign', $first['allTags']);
+        self::assertCount(25, $first['tabPages']['reading_lists']['items']);
+        self::assertSame(430, $first['tabPages']['reading_lists']['filteredCount']);
+        self::assertSame(18, $first['tabPages']['reading_lists']['totalPages']);
+        self::assertSame(0, $first['tabPages']['bookmarks']['filteredCount']);
 
         $last = $this->renderOwnedInventory($user, $events, ['page' => '18']);
         self::assertSame(['Guide 426', 'Guide 427', 'Guide 428', 'Guide 429', 'Guide 430'], array_column($last['items'], 'title'));
@@ -475,6 +479,10 @@ final class ReadingNookControllerTest extends TestCase
         self::assertContains('replacement', $filtered['allTags']);
         self::assertSame(29, $filtered['filteredSectionCounts']['reading_lists']);
         self::assertSame(430, $filtered['sectionCounts']['reading_lists']);
+        self::assertCount(25, $filtered['tabPages']['all']['items']);
+        self::assertSame(29, $filtered['tabPages']['all']['filteredCount']);
+        self::assertSame(2, $filtered['tabPages']['reading_lists']['page']);
+        self::assertSame($filtered['items'], $filtered['tabPages']['reading_lists']['items']);
     }
 
     public function testMoreThanFourHundredDrivesRemainAuthorizedAndCounted(): void
