@@ -11,6 +11,9 @@ use App\Twig\Components\Molecules\EventMemberDisclosure;
 use App\Twig\Components\Molecules\EventPreview;
 use App\Twig\Components\Molecules\EventTocDisclosure;
 use App\Twig\Components\Molecules\LazyDisclosure;
+use App\Twig\Components\Molecules\UserFromNpub;
+use App\Dto\UserMetadata;
+use App\Service\Cache\RedisCacheService;
 use App\Entity\Article;
 use App\Entity\Event;
 use App\Repository\ArticleRepository;
@@ -64,7 +67,9 @@ final class EventMemberDisclosureTest extends KernelTestCase
     /** @param array<string, mixed> $options */
     protected static function createKernel(array $options = []): KernelInterface
     {
-        return new EventMemberDisclosureTestKernel('test', true);
+        return ($options['member_profiles'] ?? false)
+            ? new FollowPackProfilesTestKernel('test', true)
+            : new EventMemberDisclosureTestKernel('test', true);
     }
 
     public function testDisclosureIsNativeSeparateAndLazyWithFallbackLink(): void
@@ -75,7 +80,7 @@ final class EventMemberDisclosureTest extends KernelTestCase
             'url' => '/members',
         ])->crawler();
 
-        self::assertSame('Members of People <unsafe> (npubs)', $crawler->filter('details > summary')->text());
+        self::assertSame('Members of People <unsafe>', $crawler->filter('details > summary')->text());
         self::assertSame(0, $crawler->filter('details[open], details[name], .reading-nook-menu')->count());
         self::assertSame('lazy', $crawler->filter('turbo-frame')->attr('loading'));
         self::assertSame('nook-members-' . self::ID, $crawler->filter('turbo-frame')->attr('id'));
@@ -84,16 +89,24 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertSame(0, $crawler->filter('unsafe')->count());
     }
 
-    public function testFragmentPreservesOccurrencesAndEscapesInvalidValues(): void
+    /** @dataProvider memberProfileNames */
+    public function testFragmentPreservesOccurrencesAndEscapesInvalidValues(UserMetadata $metadata, ?string $expectedName): void
     {
-        self::bootKernel();
+        self::bootKernel(['member_profiles' => true]);
+        $npub = (new NostrNip19Service())->encodeNpub(str_repeat('b', 64));
+        $cache = $this->createMock(RedisCacheService::class);
+        $cache->expects(self::exactly(2))->method('getMetadata')
+            ->with(str_repeat('b', 64), false)
+            ->willReturn($metadata);
+        self::getContainer()->set(RedisCacheService::class, $cache);
+        self::getContainer()->get('twig')->addFilter(new \Twig\TwigFilter('shortenNpub', static fn (string $npub): string => substr($npub, 0, 8) . '...' . substr($npub, -4)));
         $html = self::getContainer()->get('twig')->render('reader/reading_nook/_follow_pack_members.html.twig', [
             'memberPage' => [
                 'eventId' => self::ID, 'page' => 2, 'hasPrevious' => true, 'hasNext' => true,
                 'members' => [
-                    ['position' => 60, 'npub' => 'npub-duplicate', 'rawValue' => 'raw'],
+                    ['position' => 60, 'npub' => $npub, 'rawValue' => 'raw'],
                     ['position' => 61, 'npub' => null, 'rawValue' => '<script>alert(1)</script>'],
-                    ['position' => 62, 'npub' => 'npub-duplicate', 'rawValue' => 'raw'],
+                    ['position' => 62, 'npub' => $npub, 'rawValue' => 'raw'],
                     ['position' => 63, 'npub' => null, 'rawValue' => null],
                 ],
             ],
@@ -102,12 +115,22 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertSame('nook-members-' . self::ID, $crawler->filter('turbo-frame')->attr('id'));
         self::assertSame('51', $crawler->filter('ol')->attr('start'));
         self::assertSame(['60', '61', '62', '63'], $crawler->filter('li')->extract(['data-source-tag-position']));
-        self::assertSame(2, $crawler->filter('li:contains("npub-duplicate")')->count());
+        $label = $expectedName ?? substr($npub, 0, 8) . '...' . substr($npub, -4);
+        self::assertSame([$label, $label], $crawler->filter('li a')->each(static fn (Crawler $link): string => $link->text()));
+        self::assertSame(['/p/' . $npub, '/p/' . $npub], $crawler->filter('li a')->extract(['href']));
+        self::assertSame(['_top', '_top'], $crawler->filter('li a')->extract(['data-turbo-frame']));
         self::assertSame(2, $crawler->filter('li:contains("Invalid member reference")')->count());
-        self::assertSame(0, $crawler->filter('script, img, iframe')->count());
+        self::assertSame(0, $crawler->filter('script, img, iframe, unsafe')->count());
         self::assertStringContainsString('page=1', $crawler->filter('a[rel="prev"]')->attr('href'));
         self::assertStringContainsString('page=3', $crawler->filter('a[rel="next"]')->attr('href'));
         self::assertSame('Member pages', $crawler->filter('nav')->attr('aria-label'));
+    }
+
+    public static function memberProfileNames(): iterable
+    {
+        yield 'display name' => [new UserMetadata(name: 'fallback name', displayName: 'Member <unsafe>'), 'Member <unsafe>'];
+        yield 'name fallback' => [new UserMetadata(name: 'Member name'), 'Member name'];
+        yield 'missing metadata' => [new UserMetadata(), null];
     }
 
     public function testTocDisclosureIsSeparateNativeLazyAndEscaped(): void
@@ -809,11 +832,33 @@ final class EventMemberDisclosureTest extends KernelTestCase
             self::assertSame($frame->getAttribute('src'), $frameCrawler->filter('a')->attr('href'));
             self::assertStringContainsString('signature=', $frame->getAttribute('src'));
         }
-        self::assertSame(2, $crawler->filter('strong:contains("Child index title")')->count());
+        self::assertSame($enabled ? 0 : 2, $crawler->filter('strong:contains("Child index title")')->count());
+        if ($enabled) {
+            self::assertSame(['Child index title', 'Child index title'], $crawler->filter('details.event-toc-disclosure > summary')->each(static fn (Crawler $summary): string => $summary->text()));
+        }
+        self::assertCount(0, $crawler->filter('li code'));
+        self::assertStringNotContainsString('Index reference:', $crawler->text());
+        self::assertStringNotContainsString('Available local index', $crawler->text());
+        self::assertStringNotContainsString('Local event revision:', $crawler->text());
         self::assertSame(2, $crawler->filter('p:contains("Safe child summary")')->count());
         self::assertStringNotContainsString('child body must not render', $html);
         self::assertStringNotContainsString('private.example', $html);
         self::assertSame(0, $crawler->filter('img, video, audio, a[href*="/event/"]')->count());
+
+        foreach ([false, true] as $sensitive) {
+            $fallbackPage = $page;
+            foreach ($fallbackPage['entries'] as &$entry) {
+                $entry['target']['title'] = null;
+                $entry['target']['summary'] = $sensitive ? 'Hidden summary' : null;
+                $entry['target']['sensitive'] = $sensitive;
+            }
+            unset($entry);
+            $fallbackHtml = self::getContainer()->get('twig')->render('reader/reading_nook/_publication_toc.html.twig', ['tocPage' => $fallbackPage]);
+            $fallbackCrawler = new Crawler($fallbackHtml);
+            self::assertCount(0, $fallbackCrawler->filter('li code, li p'));
+            self::assertStringNotContainsString('nested', $fallbackCrawler->text());
+            self::assertStringNotContainsString('Hidden summary', $fallbackCrawler->text());
+        }
 
         // The very same ordered TOC can live in Bookshelf without borrowing
         // Reading Nook's authenticated owner-only fragment URLs.
@@ -1117,7 +1162,7 @@ final class EventMemberDisclosureTest extends KernelTestCase
     }
 }
 
-final class EventMemberDisclosureTestKernel extends Kernel
+class EventMemberDisclosureTestKernel extends Kernel
 {
     use MicroKernelTrait;
 
@@ -1128,7 +1173,7 @@ final class EventMemberDisclosureTestKernel extends Kernel
         yield new TwigComponentBundle();
     }
 
-    private function configureContainer(ContainerConfigurator $container): void
+    protected function configureContainer(ContainerConfigurator $container): void
     {
         $container->extension('framework', [
             'test' => true, 'secret' => 'member-test',
@@ -1148,6 +1193,7 @@ final class EventMemberDisclosureTestKernel extends Kernel
         foreach ([LazyDisclosure::class, BookshelfDirectoryDisclosure::class, EventBookmarkDisclosure::class, EventMemberDisclosure::class, EventTocDisclosure::class, EventPreview::class, PageHeading::class] as $component) {
             $container->services()->set($component)->autowire()->autoconfigure();
         }
+
     }
 
     private function configureRoutes(RoutingConfigurator $routes): void
@@ -1194,5 +1240,20 @@ final class EventMemberDisclosureTestKernel extends Kernel
     public function getLogDir(): string
     {
         return sys_get_temp_dir() . '/newsroom-member-test-' . getmypid() . '/log';
+    }
+}
+
+final class FollowPackProfilesTestKernel extends EventMemberDisclosureTestKernel
+{
+    protected function configureContainer(ContainerConfigurator $container): void
+    {
+        parent::configureContainer($container);
+        $container->services()->set(RedisCacheService::class)->synthetic()->public();
+        $container->services()->set(UserFromNpub::class)->autowire()->autoconfigure();
+    }
+
+    public function getCacheDir(): string
+    {
+        return parent::getCacheDir() . '-profiles';
     }
 }

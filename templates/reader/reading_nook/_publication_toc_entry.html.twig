@@ -5,7 +5,11 @@
 {% set compactBookshelfTarget = tocBookshelfLinks|default(false)
     and reference.targetKind in [30023, 30040]
     and entry.targetResolution == 'available' and entry.target is not null %}
-{% if not compactBookshelfTarget %}
+{% set compactNookIndex = not tocBookshelfLinks|default(false) and reference.targetKind == 30040
+    and entry.targetResolution == 'available' and entry.target is not null %}
+{% set titleInDisclosure = compactNookIndex and entry.nestedOccurrenceId is not null
+    and event_workspace_expansion_enabled %}
+{% if not compactBookshelfTarget and not compactNookIndex %}
 {# Reference identity is always the source's original occurrence. #}
 <strong>
     {% if reference.targetIdentifier is not null and reference.targetIdentifier != '' %}
@@ -31,28 +35,30 @@
 {% endif %}
 {% endif %}
 {% if entry.targetResolution == 'available' and entry.target is not null %}
+    {% if not titleInDisclosure %}
     <div class="event-toc-target">
-        {% if entry.target.sensitive and compactBookshelfTarget %}
+        {% if entry.target.sensitive and (compactBookshelfTarget or compactNookIndex) %}
             <strong>{{ 'reading_nook.toc.sensitive'|trans }}</strong>
         {% elseif entry.target.title is not null and entry.target.title != '' %}
             <strong>{{ entry.target.title }}</strong>
-        {% elseif compactBookshelfTarget %}
+        {% elseif compactBookshelfTarget or compactNookIndex %}
             <strong>{{ 'event_workspace.preview.untitled'|trans }}</strong>
         {% else %}
             <strong>{{ (reference.targetKind == 30040 ? 'reading_nook.toc.index_reference' : 'reading_nook.toc.section_reference')|trans({'%identifier%': reference.targetIdentifier ?? ''}) }}</strong>
         {% endif %}
-        {% if entry.target.sensitive and not compactBookshelfTarget %}
+        {% if entry.target.sensitive and not compactBookshelfTarget and not compactNookIndex %}
             <span>{{ 'reading_nook.toc.sensitive'|trans }}</span>
         {% elseif not entry.target.sensitive and entry.target.summary is not null and entry.target.summary != '' %}
             <p>{{ entry.target.summary }}</p>
         {% endif %}
-        {% if not compactBookshelfTarget %}
+        {% if not compactBookshelfTarget and not compactNookIndex %}
             <span>{{ 'reading_nook.toc.local_revision'|trans }}: <code>{{ entry.target.eventId }}</code></span>
         {% endif %}
         {% if tocBookshelfLinks|default(false) and reference.targetKind == 30040 %}
             <a data-turbo-frame="_top" href="{{ path('bookshelf_index', {eventId: entry.target.eventId}) }}">{{ 'bookshelf.open_index'|trans }}</a>
         {% endif %}
     </div>
+    {% endif %}
     {% if entry.cycle %}
         <span>{{ 'reading_nook.toc.cycle'|trans }}</span>
     {% elseif entry.depthLimited %}
@@ -79,7 +85,7 @@
         />
     {% elseif entry.nestedOccurrenceId is not null %}
         {% set nestedTitle = entry.target.title ?? reference.targetIdentifier ?? '' %}
-        {% if compactBookshelfTarget and (entry.target.sensitive or entry.target.title is null or entry.target.title == '') %}
+        {% if (compactBookshelfTarget or compactNookIndex) and (entry.target.sensitive or entry.target.title is null or entry.target.title == '') %}
             {% set nestedTitle = (entry.target.sensitive ? 'reading_nook.toc.sensitive' : 'event_workspace.preview.untitled')|trans %}
         {% endif %}
         {% set nestedUrl = path(tocNestedRoute|default('reading_nook_nested_publication_toc'), {
@@ -91,9 +97,12 @@
             disclosureClass="event-toc-disclosure"
             :frameId="'nook-toc-nested-' ~ entry.nestedOccurrenceId"
             :url="nestedUrl"
-            :summary="'reading_nook.toc.expand_nested'|trans({'%title%': nestedTitle})"
+            :summary="compactNookIndex ? nestedTitle : 'reading_nook.toc.expand_nested'|trans({'%title%': nestedTitle})"
             :loadLabel="'reading_nook.toc.load'|trans"
         />
+        {% if titleInDisclosure and not entry.target.sensitive and entry.target.summary is not null and entry.target.summary != '' %}
+            <p>{{ entry.target.summary }}</p>
+        {% endif %}
     {% endif %}
 {% elseif reference.type.value == 'address'
     and reference.targetKind in [30040, 30041] and reference.status.value == 'unresolved' and not entry.invalidVersionPin %}

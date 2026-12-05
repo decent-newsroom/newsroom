@@ -1044,7 +1044,7 @@ reading_nook:
             topic: 'Argomento'
             invalid: 'Riferimento al segnalibro non valido'
     members:
-        disclosure: 'Membri di %title% (npub)'
+        disclosure: 'Membri di %title%'
         load: 'Carica membri'
         invalid: 'Riferimento al membro non valido'
         empty: 'Nessun membro in questa pagina.'

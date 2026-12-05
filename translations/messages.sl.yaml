@@ -1432,7 +1432,7 @@ reading_nook:
             topic: 'Tema'
             invalid: 'Neveljaven sklic na zaznamek'
     members:
-        disclosure: 'Člani paketa %title% (npub)'
+        disclosure: 'Člani paketa %title%'
         load: 'Naloži člane'
         invalid: 'Neveljaven sklic na člana'
         empty: 'Na tej strani ni članov.'

@@ -4,7 +4,7 @@
             {% for member in memberPage.members %}
                 <li data-source-tag-position="{{ member.position }}">
                     {% if member.npub %}
-                        <code>{{ member.npub }}</code>
+                        <twig:Molecules:UserFromNpub :ident="member.npub" :refreshOnMiss="false" />
                     {% else %}
                         <span>{{ 'reading_nook.members.invalid'|trans }}</span>
                         {% if member.rawValue is not null %}

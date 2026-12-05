@@ -1433,7 +1433,7 @@ reading_nook:
             topic: 'Tema'
             invalid: 'Referencia de marcador no válida'
     members:
-        disclosure: 'Miembros de %title% (npubs)'
+        disclosure: 'Miembros de %title%'
         load: 'Cargar miembros'
         invalid: 'Referencia de miembro no válida'
         empty: 'No hay miembros en esta página.'

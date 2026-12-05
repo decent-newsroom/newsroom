@@ -1809,7 +1809,7 @@ reading_nook:
             topic: 'Topic'
             invalid: 'Invalid bookmark reference'
     members:
-        disclosure: 'Members of %title% (npubs)'
+        disclosure: 'Members of %title%'
         load: 'Load members'
         invalid: 'Invalid member reference'
         empty: 'No members on this page.'

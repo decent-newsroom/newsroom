@@ -1443,7 +1443,7 @@ reading_nook:
             topic: 'Thema'
             invalid: 'Ungültiger Lesezeichenverweis'
     members:
-        disclosure: 'Mitglieder von %title% (npubs)'
+        disclosure: 'Mitglieder von %title%'
         load: 'Mitglieder laden'
         invalid: 'Ungültiger Mitgliederverweis'
         empty: 'Keine Mitglieder auf dieser Seite.'

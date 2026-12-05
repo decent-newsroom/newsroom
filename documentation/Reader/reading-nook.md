@@ -170,7 +170,10 @@ use `Cache-Control: private, no-store`. Only public tags are shown; opaque event
 content is not decrypted or exposed. A removed event returns not found.
 
 This view uses `EventWorkspaceSourceAdapter` and the presentation factory's
-`FollowPackMember` role. It does not resolve profiles, fetch events, write data,
+`FollowPackMember` role. Valid members render with `Molecules:UserFromNpub`,
+showing a locally stored display name or name and linking to the profile outside
+the Turbo Frame. Missing metadata falls back to a shortened npub. No profile
+refresh or relay lookup is scheduled. It does not fetch events, write data,
 or expand kind `3`, Bookshelf, My Content, or arbitrary `a`/`e` relationships.
 The existing row member count is a deduplicated facet, not the number of ordered
 occurrences on these pages.
@@ -201,6 +204,10 @@ referenced kind, author, and `d` identifier. A missing or mismatched pin never
 falls back to a different revision. Duplicate references remain independent
 occurrences, and a repeated event on the current ancestry path is shown as a
 cycle instead of recursively expanded. Nesting is capped at six index levels.
+Available nested indexes display only their title disclosure and optional
+summary, without reference slugs, coordinates, availability badges, or revision
+IDs. Untitled indexes use the localized untitled label; sensitive metadata stays
+hidden. Missing and invalid references retain their existing status details.
 Article rows show the signed title and summary after the exact Article projection
 passes the existing entitlement and visibility checks. Opening a title loads
 the article body in its own lazy frame, with access rechecked for that occurrence.

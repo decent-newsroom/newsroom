@@ -2,6 +2,7 @@
 
 ## v0.1.1
 
+- [Fix] Show Reading Nook follow-pack members as local profile names and links, and simplify available nested indexes to titles and summaries.
 - [Feature] Fetch missing Reading Nook articles, indexes, and chapters explicitly from browser relays, with verified previews and best-effort local storage.
 - [Fix] Keep Reading Nook nested articles, indexes, and chapters local-only without automatic or explicit relay discovery.
 - [Fix] Fit each subscription update’s Mark as read button to its label.

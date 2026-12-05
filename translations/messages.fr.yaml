@@ -1430,7 +1430,7 @@ reading_nook:
             topic: 'Sujet'
             invalid: 'Référence de signet non valide'
     members:
-        disclosure: 'Membres de %title% (npubs)'
+        disclosure: 'Membres de %title%'
         load: 'Charger les membres'
         invalid: 'Référence de membre non valide'
         empty: 'Aucun membre sur cette page.'
