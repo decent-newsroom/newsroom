@@ -33,10 +33,4 @@
             <div>{{ 'reading_nook.toc.invalid_pin'|trans }}{% if entry.rawVersionPin is not null %} <code>{{ entry.rawVersionPin }}</code>{% endif %}</div>
         {% endif %}
     </details>
-    {% if tocDiscoveryEnabled|default(false) and entry.targetResolution == 'missing'
-        and reference.versionEventId is null and not entry.invalidVersionPin %}
-        <button type="button" data-content--toc-discovery-target="button" data-action="content--toc-discovery#discover">
-            {{ 'reading_nook.toc.discovery.request'|trans }}
-        </button>
-    {% endif %}
 {% endif %}

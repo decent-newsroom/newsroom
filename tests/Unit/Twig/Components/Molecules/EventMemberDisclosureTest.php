@@ -220,7 +220,7 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertSame(['1', '2', '3'], $crawler->filter('li')->extract(['data-source-tag-position']));
         self::assertSame(['Signed article', 'Signed article'], $crawler->filter('.event-toc-article > summary')->each(static fn (Crawler $row) => $row->text()));
         self::assertCount(2, $crawler->filter('.event-toc-article turbo-frame[loading="lazy"]'));
-        self::assertCount(1, $crawler->filter('[data-content--toc-discovery-auto-value="true"]'));
+        self::assertCount(0, $crawler->filter('[data-controller="content--toc-discovery"], [data-content--toc-discovery-auto-value], button[data-action="content--toc-discovery#discover"]'));
         self::assertSame([$missing], $crawler->filter('code')->each(static fn (Crawler $row) => $row->text()));
         self::assertStringContainsString('A useful summary', $html);
         self::assertStringNotContainsString('Only load this body on demand', $html);
@@ -691,7 +691,7 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertStringNotContainsString('raw fallback', $html);
     }
 
-    public function testTocDiscoveryControlsAreOccurrenceScopedAndDoNotExposeTargetOrRelayInputs(): void
+    public function testTocRemainsLocalOnlyEvenWithLegacyDiscoveryFlag(): void
     {
         self::bootKernel();
         $request = new \Symfony\Component\HttpFoundation\Request();
@@ -725,20 +725,12 @@ final class EventMemberDisclosureTest extends KernelTestCase
                 'tocPage' => $pages->fromAuthorizedEvent($event), 'tocDiscoveryEnabled' => true,
             ]);
             $crawler = new Crawler($html);
-            self::assertCount(3, $crawler->filter('li[data-controller="content--toc-discovery"]'));
-            self::assertCount(3, $crawler->filter('button[data-action="content--toc-discovery#discover"]'));
-            self::assertCount(3, $crawler->filter('[role="status"][aria-live="polite"]'));
-            $urls = $crawler->filter('[data-content--toc-discovery-url-value]')->extract(['data-content--toc-discovery-url-value']);
-            self::assertCount(3, array_unique($urls));
-            self::assertStringContainsString('/toc/1/discovery', $urls[0]);
-            self::assertStringContainsString('/toc/2/discovery', $urls[1]);
+            self::assertSame(['1', '2', '3', '4', '5'], $crawler->filter('li')->extract(['data-source-tag-position']));
+            self::assertCount(0, $crawler->filter('[data-controller="content--toc-discovery"], button[data-action="content--toc-discovery#discover"], [data-content--toc-discovery-url-value]'));
+            self::assertCount(0, $crawler->filter('[role="status"][aria-live="polite"]'));
             self::assertStringNotContainsString('wss://evil.example', $html);
             self::assertStringNotContainsString('relayHints', $html);
             self::assertCount(0, $crawler->filter('img, iframe, script'));
-            foreach ($urls as $url) {
-                self::assertStringNotContainsString('coordinate=', $url);
-                self::assertStringNotContainsString('missing', $url);
-            }
         } finally {
             self::getContainer()->get('request_stack')->pop();
         }

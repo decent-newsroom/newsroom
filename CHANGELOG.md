@@ -2,6 +2,7 @@
 
 ## v0.1.1
 
+- [Fix] Keep Reading Nook nested articles, indexes, and chapters local-only without automatic or explicit relay discovery.
 - [Fix] Fit each subscription update’s Mark as read button to its label.
 - [Fix] Keep the article announcement prompt on the article page and hide its raw publish data from Subscriptions.
 - [Fix] Exclude article editor recovery requests from page-view analytics.

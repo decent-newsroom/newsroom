@@ -14,25 +14,20 @@ use App\Repository\HiddenCoordinateRepository;
 use App\Service\Cache\RedisCacheService;
 use App\Service\EventWorkspace\EventPresentationFactory;
 use App\Service\EventWorkspace\EventWorkspaceSourceAdapter;
-use App\Service\EventWorkspace\PublicationTocDiscovery;
 use App\Service\EventWorkspace\PublicationTocPage;
 use App\Service\EventWorkspace\PublicationTocSourceAccess;
 use App\Service\EventWorkspace\PublicationTocTraversalSigner;
 use App\Service\EventWorkspace\TargetPreviewResolver;
 use App\Service\Graph\RecordIdentityService;
 use App\Service\Nostr\NostrNip19Service;
-use App\Service\Nostr\RelayRegistry;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\UserMuteListService;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
-use Symfony\Component\Messenger\Envelope;
-use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
@@ -50,7 +45,7 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
     private array $queued = [];
     private ?array $rendered = null;
 
-    public function testPostDerivesOnlyRawTagPositionAndIgnoresBrowserIdentity(): void
+    public function testLegacyPostReportsLocalMissWithoutRelayDiscovery(): void
     {
         $source = $this->event(self::SOURCE, self::OWNER, [
             ['d', 'book'], ['e', self::CHILD],
@@ -61,12 +56,8 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
             'coordinate' => '30024:' . self::OWNER . ':private',
             'target' => self::SOURCE, 'relayHints' => ['http://internal.example'],
         ]);
-        self::assertSame('loading', json_decode($response->getContent(), true)['status']);
-        self::assertCount(1, $this->queued);
-        self::assertSame(30041, $this->queued[0]->kind);
-        self::assertSame(self::AUTHOR, $this->queued[0]->pubkey);
-        self::assertSame('section:one', $this->queued[0]->identifier);
-        self::assertSame(['wss://configured.example'], $this->queued[0]->relays);
+        self::assertSame(['status' => 'unavailable', 'retryAfter' => 0], json_decode($response->getContent(), true));
+        self::assertSame([], $this->queued);
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
         self::assertTrue($response->headers->hasCacheControlDirective('private'));
         self::assertNull($this->rendered);
@@ -89,7 +80,7 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
     {
         $source = $this->event(self::SOURCE, self::OWNER, [['d', 'book'], ['a', '30040:' . self::AUTHOR . ':missing']]);
         $response = $this->invoke([$source], '1', 'GET');
-        self::assertSame('loading', json_decode($response->getContent(), true)['status']);
+        self::assertSame('unavailable', json_decode($response->getContent(), true)['status']);
         self::assertSame([], $this->queued);
     }
 
@@ -284,16 +275,6 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
         $toc = new PublicationTocPage(
             new EventWorkspaceSourceAdapter(new RecordIdentityService()), $presentations, $events, $deletions, $authors, $hidden, $signer,
         );
-        $redis = $this->createMock(\Redis::class);
-        $redis->method('eval')->willReturn([1, 60]);
-        $redis->method('ttl')->willReturn(60);
-        $bus = $this->createMock(MessageBusInterface::class);
-        $bus->method('dispatch')->willReturnCallback(function (FetchEventFromRelaysMessage $message): Envelope {
-            $this->queued[] = $message;
-            return new Envelope($message);
-        });
-        $relays = $this->createMock(RelayRegistry::class);
-        $relays->method('getContentRelays')->willReturn(['wss://configured.example']);
         $controller = new ReadingNookController($this->createMock(RedisCacheService::class));
         $container = new Container();
         $storage = new TokenStorage();
@@ -317,7 +298,7 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
             $sourceId, $position, $request, $toc,
             new PublicationTocSourceAccess($events, $presentations, $deletions, $hidden, $authors), $signer,
             new TargetPreviewResolver($events, $deletions, $hidden, $authors, $presentations, $security, $mutes),
-            new PublicationTocDiscovery($redis, $bus, $relays, new NullLogger()), $mutes,
+            $mutes,
         );
     }
 

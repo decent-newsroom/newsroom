@@ -20,9 +20,9 @@ proposed contact-list (kind `3`) preview is intentionally skipped. A bounded
 shared DB-only target preview resolver is shipped for bookmarks and the
 Bookshelf directory. General resolution, other expandable sources, and
 selectable viewers remain proposed. A bounded Step 3 subset now provides
-user-triggered asynchronous discovery for Reading Nook TOC public publication
-addresses and separately authorized lazy previews for available kind `30041`
-TOC children.
+separately authorized lazy previews for locally available articles and kind
+`30041` TOC children. Reading Nook relay discovery has been disabled; all root
+and nested TOC resolution is local-only.
 Step 4 has an additive exact-event-ID (`e`) parsed-reference slice: lowercase
 event references are stored separately from coordinates with original tag
 positions, duplicates, and NIP-10 marker/relay context. A migration and all
@@ -58,6 +58,13 @@ discovery or introduce browser fetching into leaf previews. See
 [event fetching](async-event-fetch.md) for the flow and limitations.
 
 ### Delivered bounded Step 3 subset: Reading Nook TOC discovery
+
+**Historical behavior, superseded by local-only Reading Nook resolution.**
+Automatic article discovery and explicit index/chapter discovery controls are
+removed. The legacy occurrence endpoint only rechecks authorized local data and
+returns `unavailable` on a miss without reserving Redis keys or dispatching
+relay-fetch messages. The details below record the original implementation,
+not current Reading Nook behavior.
 
 - Reading Nook root and nested kind `30040` TOCs expose a separate discovery
   button for valid unresolved, unpinned `a` occurrences targeting public

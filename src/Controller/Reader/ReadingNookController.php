@@ -24,7 +24,6 @@ use App\Service\EventWorkspace\FollowPackMemberPage;
 use App\Service\EventWorkspace\PublicationTocPage;
 use App\Service\EventWorkspace\PublicationChapterPreview;
 use App\Service\EventWorkspace\PublicationTocTraversalSigner;
-use App\Service\EventWorkspace\PublicationTocDiscovery;
 use App\Service\EventWorkspace\PublicationTocSourceAccess;
 use App\Service\EventWorkspace\TargetPreviewResolver;
 use App\Service\Reader\ContentAuthorAccessPolicy;
@@ -317,7 +316,6 @@ final class ReadingNookController extends AbstractController
 
         $response = $this->render('reader/reading_nook/_publication_toc.html.twig', [
             'tocPage' => $toc->fromAuthorizedEvent($event, $page, readerMutedPubkeys: $mutedPubkeys, includeArticles: true),
-            'tocDiscoveryEnabled' => true,
             'tocChapterPreviewEnabled' => true,
         ]);
         $response->headers->set('Cache-Control', 'private, no-store');
@@ -532,7 +530,6 @@ final class ReadingNookController extends AbstractController
                 $mutedPubkeys,
                 includeArticles: true,
             ),
-            'tocDiscoveryEnabled' => true,
             'tocChapterPreviewEnabled' => true,
         ]);
         $response->headers->set('Cache-Control', 'private, no-store');
@@ -550,7 +547,6 @@ final class ReadingNookController extends AbstractController
         PublicationTocSourceAccess $sourceAccess,
         PublicationTocTraversalSigner $signer,
         TargetPreviewResolver $targets,
-        PublicationTocDiscovery $discovery,
         UserMuteListService $mutes,
     ): Response {
         if (!$this->expansionEnabled) {
@@ -665,21 +661,16 @@ final class ReadingNookController extends AbstractController
                 'html' => $this->renderView('reader/reading_nook/_publication_toc_entry.html.twig', [
                     'entry' => $entry,
                     'tocPage' => $tocPage,
-                    'tocDiscoveryEnabled' => true,
                     'tocChapterPreviewEnabled' => true,
                 ]),
             ];
         } else {
-            // Missing targets still undergo known author/mute/hidden/pinned
-            // tombstone policy before any work is scheduled. Coordinate
-            // tombstones conservatively block cold discovery.
+            // Legacy discovery requests only recheck local availability.
             $sourceAccess->assertTargetReadable(
                 $reference->targetPubkey, $reference->target,
                 $reference->versionEventId ?? '', 0, $muted,
             );
-            $data = $request->isMethod('POST')
-                ? $discovery->request($reader, $reference)
-                : $discovery->status($reader, $reference);
+            $data = ['status' => 'unavailable', 'retryAfter' => 0];
         }
         $response = $this->json($data);
         $response->headers->set('Cache-Control', 'private, no-store');

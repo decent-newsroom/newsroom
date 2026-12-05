@@ -99,10 +99,6 @@
     and reference.targetKind in [30040, 30041] and reference.status.value == 'unresolved' and not entry.invalidVersionPin %}
     {% if reference.versionEventId is not null %}
         <span>{{ 'reading_nook.toc.discovery.pinned_unavailable'|trans }}</span>
-    {% elseif tocDiscoveryEnabled|default(false) %}
-        <button type="button" data-content--toc-discovery-target="button" data-action="content--toc-discovery#discover">
-            {{ 'reading_nook.toc.discovery.request'|trans }}
-        </button>
     {% endif %}
 {% endif %}
 {% endif %}

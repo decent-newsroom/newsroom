@@ -208,12 +208,15 @@ Unavailable articles retain a collapsed reference in the original list position.
 
 Target titles and summaries are exposed only after hidden-coordinate, reader
 mute, author-suppression, and NIP-09 deletion checks. Sensitive target metadata
-is gated. The TOC response includes metadata only. As unpinned article misses
-come into view, the browser queues bounded background discovery through the
-configured content relays and updates each resolved row in place. Readers can
-retry a failed lookup. Pinned articles use the exact local revision when available.
-Chapter bodies require a separate authorized lazy request, and discovery of
-missing publication indexes and chapters requires an explicit action.
+is gated. The TOC response includes metadata only. Articles are resolved from
+the local PostgreSQL Article projections; indexes and chapters use the local
+Event database. Missing targets remain unavailable in their original positions.
+There is no automatic relay lookup, discovery button, profile refresh, or
+background fetch on root or nested TOCs. Pinned articles use the exact local
+revision when available. Chapter bodies require a separate authorized lazy
+request. The legacy discovery GET/POST endpoint still rechecks source and target
+access and local availability, but reports a local miss as `unavailable` without
+Redis reservations or Messenger dispatch.
 Traversal path and nested-page state are signed
 with the application secret to preserve occurrence identity and prevent path
 reset/tampering, but the signature is not authorization: every fragment
@@ -281,7 +284,7 @@ aggregate-only diagnostics described in
   cached-only names lack signed event evidence for the visibility checks.
 - Computing complete counts and facets scans the local current-revision inventory on each request; subscriptions and distinct facet/drive keys are retained in memory.
 - Member and TOC pagination bound rendered occurrences and npub encoding, but the selected event's JSON tags are still loaded and scanned in memory by the shared presentation factory.
-- Nested index expansion uses locally stored kind `30040` targets. Available kind `30041` chapters have separately authorized lazy previews, and missing unpinned publication addresses can be explicitly discovered asynchronously.
+- Nested index expansion uses locally stored kind `30040` targets. Available articles and kind `30041` chapters have separately authorized lazy previews; missing targets cannot be fetched through Reading Nook.
 - Bookmark expansion retains unresolved references and uses bounded local target previews for supported kinds; it does not expand contact lists.
 - Kind `3` follows and standalone kind `30045` directories are not inventory sections. Directories can be browsed through the Bookshelf disclosure or a readable drive.
 - Locale files still contain placeholder translations for other non-English Reading Nook strings; the TOC disclosure labels are translated in all six enabled locales.
