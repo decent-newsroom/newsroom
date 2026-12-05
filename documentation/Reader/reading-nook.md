@@ -211,12 +211,29 @@ mute, author-suppression, and NIP-09 deletion checks. Sensitive target metadata
 is gated. The TOC response includes metadata only. Articles are resolved from
 the local PostgreSQL Article projections; indexes and chapters use the local
 Event database. Missing targets remain unavailable in their original positions.
-There is no automatic relay lookup, discovery button, profile refresh, or
-background fetch on root or nested TOCs. Pinned articles use the exact local
+There is no automatic relay lookup, profile refresh, or background fetch on
+root or nested TOCs. Pinned articles use the exact local
 revision when available. Chapter bodies require a separate authorized lazy
 request. The legacy discovery GET/POST endpoint still rechecks source and target
 access and local availability, but reports a local miss as `unavailable` without
 Redis reservations or Messenger dispatch.
+
+Missing article, index, and chapter occurrences offer an explicit **Fetch**
+button using the shared browser event fetcher. Clicking first makes a local-only
+`GET` with `prepare=1` to the occurrence endpoint: the server reauthorizes the
+owned root, signed nested traversal, raw tag position, and known target policies
+before returning a NIP-19 lookup identity. Restricted or malformed targets cannot
+prepare a fetch. Signed relay hints are validated and bounded by the browser,
+never contacted by the server. Pins request the exact event ID and additionally
+require a matching kind, author, and identifier before display or upload.
+
+The browser verifies the signed response, displays a generic text-only preview
+within the occurrence, and independently posts to `/api/events/enrich` for
+best-effort storage and Article projection. Upload failure does not remove the
+preview. Successful storage makes the target eligible for subsequent local reads,
+subject to projection and access checks; refresh the TOC/page to use the normal
+local preview. No automatic relay fetch, server relay job, or page reload is added.
+See [browser event fetching](async-event-fetch.md) for bounds and limitations.
 Traversal path and nested-page state are signed
 with the application secret to preserve occurrence identity and prevent path
 reset/tampering, but the signature is not authorization: every fragment
@@ -284,7 +301,7 @@ aggregate-only diagnostics described in
   cached-only names lack signed event evidence for the visibility checks.
 - Computing complete counts and facets scans the local current-revision inventory on each request; subscriptions and distinct facet/drive keys are retained in memory.
 - Member and TOC pagination bound rendered occurrences and npub encoding, but the selected event's JSON tags are still loaded and scanned in memory by the shared presentation factory.
-- Nested index expansion uses locally stored kind `30040` targets. Available articles and kind `30041` chapters have separately authorized lazy previews; missing targets cannot be fetched through Reading Nook.
+- Nested index expansion uses locally stored kind `30040` targets. Available articles and kind `30041` chapters have separately authorized lazy previews; missing targets can only be fetched by an explicit browser action.
 - Bookmark expansion retains unresolved references and uses bounded local target previews for supported kinds; it does not expand contact lists.
 - Kind `3` follows and standalone kind `30045` directories are not inventory sections. Directories can be browsed through the Bookshelf disclosure or a readable drive.
 - Locale files still contain placeholder translations for other non-English Reading Nook strings; the TOC disclosure labels are translated in all six enabled locales.

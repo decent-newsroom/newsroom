@@ -18,6 +18,23 @@
             {% for entry in tocPage.entries %}
                 <li data-source-tag-position="{{ entry.reference.position }}">
                     {% include 'reader/reading_nook/_publication_toc_entry.html.twig' %}
+                    {% set reference = entry.reference %}
+                    {% if tocChapterPreviewEnabled|default(false)
+                        and reference.type.value == 'address' and reference.targetKind in [30023, 30040, 30041]
+                        and reference.status.value == 'unresolved' and not entry.invalidVersionPin
+                        and entry.targetResolution != 'available'
+                        and (reference.targetKind != 30023 or entry.targetResolution == 'missing') %}
+                        {% set fetchParams = {eventId: tocPage.eventId, position: reference.position, page: tocPage.page, prepare: '1'} %}
+                        {% if tocPage.occurrenceId is not null %}
+                            {% set fetchParams = fetchParams|merge({
+                                path: tocPage.ancestorPath|join(','), occurrence: tocPage.occurrenceId,
+                                signature: tocPage.discoverySignature
+                            }) %}
+                        {% endif %}
+                        {% include 'event/_browser_fetch.html.twig' with {
+                            prepareUrl: path('reading_nook_publication_toc_discovery', fetchParams)
+                        } %}
+                    {% endif %}
                 </li>
             {% endfor %}
         </ol>

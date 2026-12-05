@@ -95,6 +95,9 @@ final class EventControllerLocalReadTest extends TestCase
         $template = file_get_contents(dirname(__DIR__, 3) . '/templates/event/local_unavailable.html.twig');
         self::assertIsString($template);
         self::assertStringContainsString('event_workspace.target.missing', $template);
+        self::assertStringContainsString("include 'event/_browser_fetch.html.twig'", $template);
+        $template = file_get_contents(dirname(__DIR__, 3) . '/templates/event/_browser_fetch.html.twig');
+        self::assertIsString($template);
         self::assertStringContainsString('data-controller="content--browser-event-fetch"', $template);
         self::assertStringContainsString('data-action="content--browser-event-fetch#fetch"', $template);
         self::assertStringNotContainsString('<form', $template);

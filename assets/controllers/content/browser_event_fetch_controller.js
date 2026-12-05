@@ -1,5 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
-import { fetchEvent } from './event_fetch.js';
+import { decodeTarget, fetchEvent, matchesTarget } from './event_fetch.js';
 
 function hasSensitiveTags(tags) {
     return tags.some(tag => {
@@ -14,7 +14,7 @@ function hasSensitiveTags(tags) {
 
 export default class extends Controller {
     static targets = ['button', 'status', 'result'];
-    static values = { identifier: String, token: String, kinds: Array, labels: Object };
+    static values = { identifier: String, prepareUrl: String, token: String, kinds: Array, labels: Object };
 
     disconnect() {
         this.operation?.abort();
@@ -31,12 +31,28 @@ export default class extends Controller {
         this.statusTarget.textContent = this.labelsValue.loading;
         this.resultTarget.replaceChildren();
         try {
-            const result = await fetchEvent(this.identifierValue, operation.signal);
+            let identifier = this.identifierValue;
+            let coordinate = null;
+            if (this.hasPrepareUrlValue) {
+                const response = await fetch(this.prepareUrlValue, {
+                    credentials: 'same-origin', cache: 'no-store', signal: operation.signal,
+                    headers: { Accept: 'application/json' },
+                });
+                if (!response.ok || response.redirected) throw new Error('Fetch unavailable');
+                const preparation = await response.json();
+                if (preparation.status !== 'fetchable' || typeof preparation.identifier !== 'string'
+                    || typeof preparation.coordinateIdentifier !== 'string') throw new Error('Fetch unavailable');
+                identifier = preparation.identifier;
+                coordinate = decodeTarget(preparation.coordinateIdentifier);
+            }
+            if (this.operation !== operation || operation.signal.aborted) return;
+            const result = await fetchEvent(identifier, operation.signal);
             if (this.operation !== operation || operation.signal.aborted) return;
             if (result.status !== 'found') {
                 this.statusTarget.textContent = this.labelsValue[result.status] || this.labelsValue.failed;
                 return;
             }
+            if (coordinate && !matchesTarget(result.event, coordinate)) throw new Error('Pinned event does not match its coordinate');
             this.renderEvent(result.event);
             this.statusTarget.textContent = this.labelsValue.found;
             if (this.kindsValue.includes(result.event.kind)) {

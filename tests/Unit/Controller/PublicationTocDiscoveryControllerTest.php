@@ -8,22 +8,35 @@ use App\Controller\Reader\ReadingNookController;
 use App\Entity\Event;
 use App\Entity\User;
 use App\Message\FetchEventFromRelaysMessage;
+use App\Repository\ArticleRepository;
 use App\Repository\DeletedEventRepository;
 use App\Repository\EventRepository;
 use App\Repository\HiddenCoordinateRepository;
 use App\Service\Cache\RedisCacheService;
 use App\Service\EventWorkspace\EventPresentationFactory;
+use App\Service\EventWorkspace\AuthoredArticlePreview;
+use App\Service\EventWorkspace\EventPreviewAccessPolicy;
 use App\Service\EventWorkspace\EventWorkspaceSourceAdapter;
 use App\Service\EventWorkspace\PublicationTocPage;
+use App\Service\EventWorkspace\PublicationTocArticles;
 use App\Service\EventWorkspace\PublicationTocSourceAccess;
 use App\Service\EventWorkspace\PublicationTocTraversalSigner;
 use App\Service\EventWorkspace\TargetPreviewResolver;
 use App\Service\Graph\RecordIdentityService;
 use App\Service\Nostr\NostrNip19Service;
+use App\Service\Nostr\NostrEventVerifier;
+use App\Service\Nostr\NostrIdentityService;
+use App\Service\Nostr\NostrKeyService;
+use App\Service\Nostr\NostrSigner;
+use App\Service\Reader\ArticleAccessService;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\UserMuteListService;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
+use Innis\Nostr\Core\Infrastructure\Adapter\Secp256k1SignatureAdapter;
+use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19DecoderInterface;
+use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19EncoderInterface;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\HttpFoundation\Request;
@@ -84,6 +97,35 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
         self::assertSame([], $this->queued);
     }
 
+    /** @dataProvider browserFetchReferences */
+    public function testBrowserFetchPreparationUsesAuthorizedSignedReference(int $kind, ?string $pin): void
+    {
+        $coordinate = $kind . ':' . self::AUTHOR . ':section:one';
+        $source = $this->event(self::SOURCE, self::OWNER, [
+            ['d', 'book'], ['a', $coordinate, 'wss://relay.example.com', ...($pin === null ? [] : [$pin])],
+        ]);
+        $response = $this->invoke([$source], '1', 'GET', [
+            'prepare' => '1', 'target' => self::SOURCE, 'relayHints' => ['wss://evil.example'],
+        ]);
+        $data = json_decode($response->getContent(), true);
+        $nip19 = new NostrNip19Service();
+        self::assertSame('fetchable', $data['status']);
+        self::assertSame(
+            $nip19->encodeAddr(self::AUTHOR, 'section:one', $kind, ['wss://relay.example.com']),
+            $data['coordinateIdentifier'],
+        );
+        self::assertSame($pin === null ? $data['coordinateIdentifier'] : $nip19->encodeNote($pin), $data['identifier']);
+        self::assertSame([], $this->queued);
+    }
+
+    public static function browserFetchReferences(): iterable
+    {
+        foreach ([30023, 30040, 30041] as $kind) {
+            yield $kind . ' current' => [$kind, null];
+            yield $kind . ' pinned' => [$kind, self::CHILD];
+        }
+    }
+
     /** @dataProvider rejectedTags */
     public function testUnsupportedOrInvalidReferenceNeverQueues(array $tag): void
     {
@@ -100,7 +142,6 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
     {
         yield 'event id' => [['e', self::CHILD]];
         yield 'private draft' => [['a', '30024:' . self::AUTHOR . ':private']];
-        yield 'article entitlement unsupported' => [['a', '30023:' . self::AUTHOR . ':article']];
         yield 'media' => [['a', '30078:' . self::AUTHOR . ':media']];
         yield 'malformed address' => [['a', 'invalid']];
         yield 'malformed pin' => [['a', '30040:' . self::AUTHOR . ':index', '', 'bad-pin']];
@@ -125,13 +166,14 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
         $child = $this->event(self::CHILD, self::AUTHOR, [['d', 'index'], ['a', '30041:' . self::AUTHOR . ':section']]);
         $occurrence = str_repeat('f', 64);
         $query = [
-            'path' => self::SOURCE, 'occurrence' => $occurrence,
+            'prepare' => '1', 'path' => self::SOURCE, 'occurrence' => $occurrence,
             'signature' => (new PublicationTocTraversalSigner('secret'))->sign(
                 self::CHILD, 1, [self::SOURCE], $occurrence, '30040:' . self::AUTHOR . ':index',
             ),
         ];
         $response = $this->invoke([$root, $child], '1', 'GET', $query, sourceId: self::CHILD);
         self::assertSame(200, $response->getStatusCode());
+        self::assertSame('fetchable', json_decode($response->getContent(), true)['status']);
         // A valid signature does not preserve access after the owner disappears.
         $this->expectException(NotFoundHttpException::class);
         $this->invoke([$child], '1', 'GET', $query, sourceId: self::CHILD);
@@ -149,7 +191,7 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
             self::CHILD, self::AUTHOR, [['d', 'restricted'], ['h', 'members'], ['title', 'Secret title']], $kind,
         );
         try {
-            $this->invoke([$source], '1', $method, target: $target);
+            $this->invoke([$source], '1', $method, ['prepare' => '1'], target: $target);
             self::fail('Scoped discovery must fail closed.');
         } catch (NotFoundHttpException) {
             self::assertSame([], $this->queued);
@@ -193,7 +235,7 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
         $source = $this->event(self::SOURCE, self::OWNER, [['d', 'book'], ['a', '30040:' . self::AUTHOR . ':index', '', self::CHILD]]);
         $this->expectException(NotFoundHttpException::class);
         try {
-            $this->invoke([$source], '1', $method, policy: $policy);
+            $this->invoke([$source], '1', $method, ['prepare' => '1'], policy: $policy);
         } finally {
             self::assertSame([], $this->queued);
         }
@@ -272,8 +314,21 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
         $security->method('getUser')->willReturn($user);
         $presentations = new EventPresentationFactory(new RecordIdentityService(), new NostrNip19Service());
         $signer = new PublicationTocTraversalSigner('secret');
+        $articles = $this->createMock(ArticleRepository::class);
+        $articles->method('findWorkspaceArticleMetadata')->willReturn([]);
+        $articleAccess = new EventPreviewAccessPolicy(
+            $authors, $deletions, $hidden, new RecordIdentityService(), $security, $mutes,
+            new NostrKeyService(), new NullLogger(),
+            new ArticleAccessService(new NostrIdentityService(
+                $this->createStub(Nip19DecoderInterface::class), $this->createStub(Nip19EncoderInterface::class),
+            )),
+        );
         $toc = new PublicationTocPage(
             new EventWorkspaceSourceAdapter(new RecordIdentityService()), $presentations, $events, $deletions, $authors, $hidden, $signer,
+            articles: new PublicationTocArticles(
+                $articles, $articleAccess, new AuthoredArticlePreview($presentations),
+                new NostrEventVerifier(new NostrSigner(Secp256k1SignatureAdapter::create())), new NullLogger(),
+            ),
         );
         $controller = new ReadingNookController($this->createMock(RedisCacheService::class));
         $container = new Container();
@@ -298,7 +353,7 @@ final class PublicationTocDiscoveryControllerTest extends TestCase
             $sourceId, $position, $request, $toc,
             new PublicationTocSourceAccess($events, $presentations, $deletions, $hidden, $authors), $signer,
             new TargetPreviewResolver($events, $deletions, $hidden, $authors, $presentations, $security, $mutes),
-            $mutes,
+            $mutes, new NostrNip19Service(),
         );
     }
 

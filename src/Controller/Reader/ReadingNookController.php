@@ -27,6 +27,7 @@ use App\Service\EventWorkspace\PublicationTocTraversalSigner;
 use App\Service\EventWorkspace\PublicationTocSourceAccess;
 use App\Service\EventWorkspace\TargetPreviewResolver;
 use App\Service\Reader\ContentAuthorAccessPolicy;
+use App\Service\Nostr\NostrNip19Service;
 use App\Service\UserMuteListService;
 use App\Util\CommonMark\Converter;
 use AsciiDocConverter;
@@ -548,6 +549,7 @@ final class ReadingNookController extends AbstractController
         PublicationTocTraversalSigner $signer,
         TargetPreviewResolver $targets,
         UserMuteListService $mutes,
+        NostrNip19Service $nip19,
     ): Response {
         if (!$this->expansionEnabled) {
             throw $this->createNotFoundException();
@@ -671,6 +673,18 @@ final class ReadingNookController extends AbstractController
                 $reference->versionEventId ?? '', 0, $muted,
             );
             $data = ['status' => 'unavailable', 'retryAfter' => 0];
+            if ($request->isMethod('GET') && $request->query->get('prepare') === '1') {
+                $address = $nip19->encodeAddr(
+                    $reference->targetPubkey, $reference->targetIdentifier, $reference->targetKind,
+                    $reference->relayHint === null ? [] : [$reference->relayHint],
+                );
+                $data = [
+                    'status' => 'fetchable',
+                    'identifier' => $reference->versionEventId === null
+                        ? $address : $nip19->encodeNote($reference->versionEventId),
+                    'coordinateIdentifier' => $address,
+                ];
+            }
         }
         $response = $this->json($data);
         $response->headers->set('Cache-Control', 'private, no-store');

@@ -7,6 +7,13 @@ event route. A separate explicit Fetch action on a local miss connects to
 relays from the browser, not the application server. Other routes and components
 may still initiate relay work.
 
+Reading Nook missing article, index, and chapter TOC occurrences reuse this
+browser fetcher through an explicit Fetch button. A local-only preparation GET
+rechecks the owned source, signed nested path, and target policies before
+providing the lookup identity. Exact pins must also match their source coordinate
+before preview or enrichment. Page loads and collection expansion remain local;
+successful enrichment can be used by later local reads without an automatic reload.
+
 ## Browser discovery and opportunistic enrichment
 
 The browser verifies the signed relay event and its requested identity before

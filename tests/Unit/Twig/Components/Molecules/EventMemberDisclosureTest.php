@@ -221,6 +221,8 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertSame(['Signed article', 'Signed article'], $crawler->filter('.event-toc-article > summary')->each(static fn (Crawler $row) => $row->text()));
         self::assertCount(2, $crawler->filter('.event-toc-article turbo-frame[loading="lazy"]'));
         self::assertCount(0, $crawler->filter('[data-controller="content--toc-discovery"], [data-content--toc-discovery-auto-value], button[data-action="content--toc-discovery#discover"]'));
+        self::assertCount(1, $crawler->filter('[data-controller="content--browser-event-fetch"]'));
+        self::assertStringContainsString('prepare=1', $crawler->filter('[data-content--browser-event-fetch-prepare-url-value]')->attr('data-content--browser-event-fetch-prepare-url-value'));
         self::assertSame([$missing], $crawler->filter('code')->each(static fn (Crawler $row) => $row->text()));
         self::assertStringContainsString('A useful summary', $html);
         self::assertStringNotContainsString('Only load this body on demand', $html);

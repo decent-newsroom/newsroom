@@ -379,7 +379,12 @@ async function controllerFixture(fetchEventImpl, upload) {
     const module = new SourceTextModule(controllerSource, { context });
     await module.link(specifier => {
         const exports = specifier === '@hotwired/stimulus'
-            ? { Controller: class {} } : { fetchEvent: fetchEventImpl };
+            ? { Controller: class {} } : {
+                fetchEvent: fetchEventImpl,
+                decodeTarget: () => ({ kind: 30041, pubkey: author, identifier: 'chapter' }),
+                matchesTarget: (event, target) => event.kind === target.kind && event.pubkey === target.pubkey
+                    && event.tags.find(tag => tag[0] === 'd')?.[1] === target.identifier,
+            };
         return new SyntheticModule(Object.keys(exports), function () {
             for (const [key, value] of Object.entries(exports)) this.setExport(key, value);
         }, { context });
@@ -393,6 +398,65 @@ async function controllerFixture(fetchEventImpl, upload) {
     });
     return { controller, warnings };
 }
+
+test('Reading Nook waits for a click, authorizes the occurrence locally, then fetches and enriches in the browser', async () => {
+    const calls = [];
+    const event = makeEvent({ kind: 30041, tags: [['d', 'chapter']] });
+    const fixture = await controllerFixture(async identifier => {
+        calls.push(['relay', identifier]);
+        return { status: 'found', event };
+    }, async (url, options) => {
+        calls.push([url, options]);
+        return { ok: true, json: async () => url === '/nook?prepare=1'
+            ? { status: 'fetchable', identifier: 'pinned-note', coordinateIdentifier: 'chapter-naddr' }
+            : { results: [{ status: 'saved' }] } };
+    });
+    Object.assign(fixture.controller, { hasPrepareUrlValue: true, prepareUrlValue: '/nook?prepare=1', kindsValue: [30041] });
+    assert.equal(calls.length, 0);
+    await fixture.controller.fetch();
+    assert.deepEqual(calls.map(call => call[0]), ['/nook?prepare=1', 'relay', '/api/events/enrich']);
+    assert.equal(calls[0][1].cache, 'no-store');
+    assert.equal(calls[1][1], 'pinned-note');
+    assert.equal(fixture.controller.statusTarget.textContent, 'found');
+});
+
+test('Reading Nook denied preparation never connects to relays or uploads', async () => {
+    let relayCalls = 0;
+    const fixture = await controllerFixture(async () => { relayCalls++; }, async () => ({
+        ok: false, status: 404,
+    }));
+    Object.assign(fixture.controller, { hasPrepareUrlValue: true, prepareUrlValue: '/nook' });
+    await fixture.controller.fetch();
+    assert.equal(relayCalls, 0);
+    assert.equal(fixture.controller.resultTarget.children.length, 0);
+});
+
+test('disconnect during Reading Nook preparation prevents relay lookup', async () => {
+    let resolvePreparation, relayCalls = 0;
+    const fixture = await controllerFixture(async () => { relayCalls++; }, () => new Promise(resolve => {
+        resolvePreparation = resolve;
+    }));
+    Object.assign(fixture.controller, { hasPrepareUrlValue: true, prepareUrlValue: '/nook' });
+    const pending = fixture.controller.fetch();
+    fixture.controller.disconnect();
+    resolvePreparation({ ok: true, json: async () => ({
+        status: 'fetchable', identifier: 'pin', coordinateIdentifier: 'naddr',
+    }) });
+    await pending;
+    assert.equal(relayCalls, 0);
+});
+
+test('Reading Nook rejects an exact pin with a mismatched coordinate before preview or enrichment', async () => {
+    let uploads = 0;
+    const fixture = await controllerFixture(async () => ({ status: 'found', event: makeEvent() }), async () => {
+        uploads++;
+        return { ok: true, json: async () => ({ status: 'fetchable', identifier: 'pin', coordinateIdentifier: 'naddr' }) };
+    });
+    Object.assign(fixture.controller, { hasPrepareUrlValue: true, prepareUrlValue: '/nook' });
+    await fixture.controller.fetch();
+    assert.equal(uploads, 1);
+    assert.equal(fixture.controller.resultTarget.children.length, 0);
+});
 
 test('safe preview appears before upload completes and survives upload failure', async () => {
     let rejectUpload, request;

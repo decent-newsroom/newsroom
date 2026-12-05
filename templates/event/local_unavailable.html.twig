@@ -6,27 +6,7 @@
     <div class="w-container">
         <div class="notice info">
             <h1 class="h5">{{ 'event_workspace.target.missing'|trans }}</h1>
-            <div data-controller="content--browser-event-fetch"
-                 data-content--browser-event-fetch-identifier-value="{{ identifier }}"
-                 data-content--browser-event-fetch-token-value="{{ csrf_token('browser_event_enrichment') }}"
-                 data-content--browser-event-fetch-kinds-value="{{ constant('App\\Controller\\Api\\EventEnrichmentController::SUPPORTED_KINDS')|json_encode|e('html_attr') }}"
-                 data-content--browser-event-fetch-labels-value="{{ {
-                     loading: 'event_fetch.loading'|trans,
-                     empty: 'event_fetch.empty'|trans,
-                     failed: 'event_fetch.failed'|trans,
-                     auth: 'event_fetch.auth'|trans,
-                     invalid: 'event_fetch.invalid'|trans,
-                     found: 'event_fetch.found'|trans,
-                     author: 'event_fetch.author'|trans,
-                     kind: 'event_fetch.kind'|trans,
-                     tags: 'event_fetch.tags'|trans,
-                     warning: 'event_fetch.warning'|trans
-                 }|json_encode|e('html_attr') }}">
-                <p>{{ 'event_fetch.description'|trans }}</p>
-                <button type="button" data-action="content--browser-event-fetch#fetch" data-content--browser-event-fetch-target="button">{{ 'event_fetch.action'|trans }}</button>
-                <p role="status" aria-live="polite" data-content--browser-event-fetch-target="status"></p>
-                <div data-content--browser-event-fetch-target="result"></div>
-            </div>
+            {% include 'event/_browser_fetch.html.twig' %}
         </div>
     </div>
 {% endblock %}

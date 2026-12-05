@@ -21,8 +21,9 @@ shared DB-only target preview resolver is shipped for bookmarks and the
 Bookshelf directory. General resolution, other expandable sources, and
 selectable viewers remain proposed. A bounded Step 3 subset now provides
 separately authorized lazy previews for locally available articles and kind
-`30041` TOC children. Reading Nook relay discovery has been disabled; all root
-and nested TOC resolution is local-only.
+`30041` TOC children. Server-side Reading Nook relay discovery has been disabled;
+all root and nested TOC rendering is local-only. Missing occurrences can be
+explicitly fetched from browser-connected relays with best-effort enrichment.
 Step 4 has an additive exact-event-ID (`e`) parsed-reference slice: lowercase
 event references are stored separately from coordinates with original tag
 positions, duplicates, and NIP-10 marker/relay context. A migration and all
@@ -43,7 +44,8 @@ preserves signed pins and occurrence order. See
 
 ### Explicit browser discovery and index enrichment
 
-The standalone local-miss event page has a separate user-triggered browser
+The standalone local-miss event page and Reading Nook missing TOC occurrences
+have a separate user-triggered browser
 relay lookup. It verifies the returned signed identity, shows a safe generic
 preview immediately, and independently attempts to upload the event for local
 index enrichment. Rendering and initial page loads remain local-only; display
@@ -53,8 +55,10 @@ from current-coordinate lookup.
 The server validates uploaded signatures and IDs, applies a supported-kind
 allowlist and existing ingestion/suppression rules, and deduplicates storage.
 This best-effort enrichment is not a durable fetch job and needs no fetch
-outbox or new scope/entitlement system. It does not replace existing TOC
-discovery or introduce browser fetching into leaf previews. See
+outbox or new scope/entitlement system. Reading Nook first rechecks source,
+signed traversal, occurrence identity and target policy through a local-only
+preparation GET. Exact pins must also match the source coordinate in the browser.
+It does not introduce automatic fetching into leaf previews. See
 [event fetching](async-event-fetch.md) for the flow and limitations.
 
 ### Delivered bounded Step 3 subset: Reading Nook TOC discovery
