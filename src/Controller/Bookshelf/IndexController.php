@@ -6,7 +6,6 @@ namespace App\Controller\Bookshelf;
 
 use App\Bookshelf\BookContainingIndexes;
 use App\Bookshelf\BookshelfIndexSource;
-use App\Bookshelf\BookshelfTocArticles;
 use App\Dto\EventWorkspace\EventPresentation;
 use App\Dto\EventWorkspace\EventReferenceRole;
 use App\Dto\UserMetadata;
@@ -15,8 +14,11 @@ use App\Service\Cache\RedisCacheService;
 use App\Service\EventWorkspace\EventPresentationFactory;
 use App\Service\EventWorkspace\PublicationTocPage;
 use App\Service\EventWorkspace\PublicationTocTraversalSigner;
+use App\Service\EventWorkspace\PublicationChapterPreview;
 use App\Service\Magazine\PublicationIndexClassifier;
+use App\Util\CommonMark\Converter;
 use DecentNewsroom\BookshelfBundle\Navigation\BookshelfNavigationTrait;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\Request;
@@ -36,7 +38,6 @@ final class IndexController extends AbstractController
         private readonly PublicationTocTraversalSigner $signer,
         private readonly EventRepository $events,
         private readonly RedisCacheService $profileCache,
-        private readonly BookshelfTocArticles $tocArticles,
         #[Autowire('%env(bool:EVENT_WORKSPACE_EXPANSION_ENABLED)%')]
         private readonly bool $expansionEnabled = true,
     ) {}
@@ -80,12 +81,14 @@ final class IndexController extends AbstractController
         $event = $this->sources->read($eventId);
 
         return $this->render('reader/reading_nook/_publication_toc.html.twig', [
-            'tocPage' => $this->tocArticles->enrich($this->pages->fromAuthorizedEvent(
+            'tocPage' => $this->pages->fromAuthorizedEvent(
                 $event, $page, routeName: 'bookshelf_index_contents',
-                separateFeaturedArticle: true, filterDeletedTargets: false,
-            )),
+                separateFeaturedArticle: true, filterDeletedTargets: false, includeArticles: true,
+            ),
             'tocNestedRoute' => 'bookshelf_index_toc',
             'tocBookshelfLinks' => true,
+            'tocArticlePreviewEnabled' => $this->expansionEnabled,
+            'tocArticlePreviewRoute' => 'bookshelf_index_article_preview',
         ], new Response(headers: ['Cache-Control' => 'private, no-store']));
     }
 
@@ -130,12 +133,98 @@ final class IndexController extends AbstractController
         }
 
         return $this->render('reader/reading_nook/_publication_toc.html.twig', [
-            'tocPage' => $this->tocArticles->enrich($this->pages->fromAuthorizedEvent(
+            'tocPage' => $this->pages->fromAuthorizedEvent(
                 $event, $page, $path, $occurrence, 'bookshelf_index_toc',
-                separateFeaturedArticle: true, filterDeletedTargets: false,
-            )),
+                separateFeaturedArticle: true, filterDeletedTargets: false, includeArticles: true,
+            ),
             'tocNestedRoute' => 'bookshelf_index_toc',
             'tocBookshelfLinks' => true,
+            'tocArticlePreviewEnabled' => true,
+            'tocArticlePreviewRoute' => 'bookshelf_index_article_preview',
+        ], new Response(headers: ['Cache-Control' => 'private, no-store']));
+    }
+
+    #[Route('/bookshelf/index/{eventId}/toc/{position}/article-preview', name: 'bookshelf_index_article_preview', requirements: ['eventId' => '[0-9a-f]{64}', 'position' => '\d+'], methods: ['GET'])]
+    public function articlePreview(
+        string $eventId,
+        string $position,
+        Request $request,
+        PublicationChapterPreview $preview,
+        Converter $converter,
+        LoggerInterface $logger,
+    ): Response {
+        if (!$this->expansionEnabled) {
+            throw $this->createNotFoundException();
+        }
+        $tagPosition = filter_var($position, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        $query = $request->query->all();
+        $page = $this->pageNumber($request);
+        $rawPath = $query['path'] ?? '';
+        $occurrence = $query['occurrence'] ?? null;
+        $coordinate = $query['coordinate'] ?? null;
+        $signature = $query['signature'] ?? null;
+        if ($tagPosition === false || !is_string($rawPath)
+            || strlen($rawPath) > PublicationTocPage::MAX_EXPANSION_DEPTH * 65) {
+            throw new BadRequestHttpException('Invalid article preview path.');
+        }
+        $path = $rawPath === '' ? [] : explode(',', $rawPath);
+        if (count($path) >= PublicationTocPage::MAX_EXPANSION_DEPTH
+            || count(array_unique($path)) !== count($path)
+            || in_array($eventId, $path, true)) {
+            throw new BadRequestHttpException('Invalid article preview path.');
+        }
+        foreach ($path as $id) {
+            if (preg_match('/^[0-9a-f]{64}$/D', $id) !== 1) {
+                throw new BadRequestHttpException('Invalid article preview path.');
+            }
+        }
+        if ($path === []) {
+            if ($occurrence !== null || $coordinate !== null || $signature !== null) {
+                throw new BadRequestHttpException('Unexpected nested TOC state.');
+            }
+        } elseif (!is_string($occurrence) || preg_match('/^[0-9a-f]{64}$/D', $occurrence) !== 1
+            || !is_string($coordinate) || !is_string($signature)
+            || !$this->signer->isValid($eventId, $page, $path, $occurrence, $coordinate, $signature)) {
+            throw new BadRequestHttpException('Invalid nested TOC signature.');
+        }
+
+        $target = $query['target'] ?? null;
+        $targetOccurrence = $query['targetOccurrence'] ?? null;
+        $targetCoordinate = $query['targetCoordinate'] ?? null;
+        $targetSignature = $query['targetSignature'] ?? null;
+        if (!is_string($target) || preg_match('/^[0-9a-f]{64}$/D', $target) !== 1
+            || !is_string($targetOccurrence) || preg_match('/^[0-9a-f]{64}$/D', $targetOccurrence) !== 1
+            || !is_string($targetCoordinate) || !str_starts_with($targetCoordinate, '30023:')
+            || !is_string($targetSignature)
+            || !hash_equals(hash('sha256', ($occurrence ?? 'root:' . $eventId) . ':chapter:' . $tagPosition . ':' . $target), $targetOccurrence)
+            || !$this->signer->isValid($target, 1, [...$path, $eventId], $targetOccurrence, $targetCoordinate, $targetSignature)) {
+            throw new BadRequestHttpException('Invalid article preview identity.');
+        }
+
+        foreach ($path as $id) {
+            $this->sources->read($id);
+        }
+        $source = $this->sources->read($eventId);
+        if ($path !== [] && $this->presentations->fromAuthorizedEvent($source)->coordinate !== $coordinate) {
+            throw $this->createNotFoundException();
+        }
+        $chapter = $preview->fromAuthorizedIndexOccurrence($source, $tagPosition, $target, $targetCoordinate, []);
+        $contentHtml = null;
+        try {
+            $contentHtml = $converter->withLocalRendering(fn (): string => $this->profileCache->withLocalMetadataOnly(
+                fn (): string => $converter->convertToHTML($chapter['content'], format: 'markdown', renderMedia: false),
+            ));
+        } catch (\Throwable $exception) {
+            $logger->warning('Bookshelf article preview conversion failed.', [
+                'event_id' => $chapter['eventId'], 'exception' => $exception,
+            ]);
+        }
+
+        return $this->render('reader/reading_nook/_publication_chapter_preview.html.twig', [
+            'chapter' => $chapter,
+            'contentHtml' => $contentHtml,
+            'articlePreview' => true,
+            'frameId' => 'nook-chapter-' . ($occurrence ?? $eventId) . '-' . $tagPosition,
         ], new Response(headers: ['Cache-Control' => 'private, no-store']));
     }
 

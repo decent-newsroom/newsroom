@@ -14,7 +14,7 @@
     <twig:Molecules:LazyDisclosure
         disclosureClass="event-toc-disclosure event-toc-article"
         :frameId="'nook-chapter-' ~ (tocPage.occurrenceId ?? tocPage.eventId) ~ '-' ~ reference.position"
-        :url="path('reading_nook_publication_toc_chapter_preview', previewParams)"
+        :url="path(tocArticlePreviewRoute|default('reading_nook_publication_toc_chapter_preview'), previewParams)"
         :summary="entry.target.title ?: 'event_workspace.preview.untitled'|trans"
         :loadLabel="'reading_nook.toc.load_article'|trans"
     />

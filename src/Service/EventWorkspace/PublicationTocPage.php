@@ -164,7 +164,15 @@ final readonly class PublicationTocPage
             $filterDeletedTargets,
         );
         if ($includeArticles) {
-            $this->resolveArticles($result['entries'], $eventPath, $occurrenceId, $resolutionPosition);
+            $articleEntries = $result['entries'];
+            if ($result['featuredEntry'] !== null) {
+                $articleEntries[] = $result['featuredEntry'];
+            }
+            $this->resolveArticles($articleEntries, $eventPath, $occurrenceId, $resolutionPosition);
+            if ($result['featuredEntry'] !== null) {
+                $result['featuredEntry'] = array_pop($articleEntries);
+            }
+            $result['entries'] = $articleEntries;
         }
         if ($result['hasNext'] && $occurrenceId !== null && $page < PHP_INT_MAX) {
             $result['pageSignatures']['next'] = $this->traversalSigner->sign(
@@ -232,6 +240,7 @@ final readonly class PublicationTocPage
                 'coordinate' => $coordinate,
                 'title' => $this->textTag($target, 'title', 300),
                 'summary' => $this->textTag($target, 'summary', 500),
+                'sensitive' => false,
             ];
             $entry['chapterPreviewOccurrenceId'] = hash(
                 'sha256',

@@ -2,6 +2,7 @@
 
 ## v0.1.1
 
+- [Fix] Resolve Bookshelf index articles from local article projections and load their verified previews on demand.
 - [Fix] Switch Reading Nook categories immediately using the already-authorized inventory, without rescanning the database or hover-prefetching tab pages.
 - [Fix] Show Reading Nook follow-pack members as local profile names and links, and simplify available nested indexes to titles and summaries.
 - [Feature] Fetch missing Reading Nook articles, indexes, and chapters explicitly from browser relays, with verified previews and best-effort local storage.

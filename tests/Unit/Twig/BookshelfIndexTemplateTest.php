@@ -13,6 +13,7 @@ use App\Service\Graph\RecordIdentityService;
 use App\Service\Nostr\NostrNip19Service;
 use App\Service\ProfileUpdateDispatcher;
 use App\Twig\Components\Molecules\EventPreview;
+use App\Twig\Components\Molecules\LazyDisclosure;
 use App\Twig\Components\Molecules\UserFromNpub;
 use App\Twig\Filters;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
@@ -48,6 +49,7 @@ final class BookshelfIndexTemplateTest extends KernelTestCase
         $twig = self::getContainer()->get('twig');
         self::assertInstanceOf(Environment::class, $twig);
         $twig->addGlobal('app', ['user' => null]);
+        $twig->addGlobal('event_workspace_expansion_enabled', true);
         $twig->setLoader(new ChainLoader([
             new ArrayLoader([
                 '@Bookshelf/bookshelf-layout.html.twig' => '<!DOCTYPE html><html><head><title>{% block title %}{% endblock %}</title></head><body>{% block body %}{% endblock %}</body></html>',
@@ -332,6 +334,39 @@ final class BookshelfIndexTemplateTest extends KernelTestCase
         self::assertCount(0, $rows->filter('code'));
     }
 
+    public function testBookshelfArticlePreviewUsesLazyPublicEndpointForFeaturedAndOrdinaryEntries(): void
+    {
+        $presentation = $this->presentation([
+            ['a', '30023:' . self::AUTHOR . ':featured'],
+            ['a', '30023:' . self::AUTHOR . ':missing'],
+        ]);
+        $entry = $this->tocEntry($presentation->references[0]);
+        $entry['targetResolution'] = 'available';
+        $entry['target'] = [
+            'eventId' => str_repeat('c', 64), 'coordinate' => '30023:' . self::AUTHOR . ':featured',
+            'title' => 'A story', 'summary' => 'A summary',
+        ];
+        $entry['chapterPreviewOccurrenceId'] = str_repeat('d', 64);
+        $entry['chapterPreviewSignature'] = str_repeat('e', 64);
+        $page = [
+            'eventId' => self::EVENT_ID, 'page' => 1, 'start' => 1, 'occurrenceId' => null,
+            'featuredEntry' => $entry, 'entries' => [$entry, $this->tocEntry($presentation->references[1])],
+            'hasPrevious' => false, 'hasNext' => false,
+        ];
+        $html = self::getContainer()->get('twig')->render('reader/reading_nook/_publication_toc.html.twig', [
+            'tocPage' => $page, 'tocBookshelfLinks' => true, 'tocArticlePreviewEnabled' => true,
+            'tocArticlePreviewRoute' => 'bookshelf_index_article_preview',
+        ]);
+        $crawler = new Crawler($html);
+        $frames = $crawler->filter('.event-toc-article turbo-frame');
+        self::assertCount(2, $frames);
+        self::assertSame('lazy', $frames->first()->attr('loading'));
+        self::assertStringStartsWith('/bookshelf/index/' . self::EVENT_ID . '/toc/0/article-preview?', $frames->first()->attr('src'));
+        self::assertSame('A story', $crawler->filter('.event-toc-article > summary')->first()->text());
+        self::assertStringNotContainsString('reading-nook/', $html);
+        self::assertStringNotContainsString('unresolved', strtolower($crawler->filter('.event-toc-article-reference')->text()));
+    }
+
     public function testPublicationContentsLabelsExistInEveryEnabledLocale(): void
     {
         $translator = self::getContainer()->get('translator');
@@ -438,6 +473,7 @@ final class BookshelfIndexTemplateTestKernel extends Kernel
         $services->set(RedisCacheService::class)->synthetic()->public();
         $services->set(ProfileUpdateDispatcher::class)->synthetic()->public();
         $services->set(EventPreview::class)->autowire()->autoconfigure();
+        $services->set(LazyDisclosure::class)->autowire()->autoconfigure();
         $services->set(UserFromNpub::class)->autowire()->autoconfigure();
         $services->set(Filters::class)->autoconfigure();
     }
@@ -448,6 +484,7 @@ final class BookshelfIndexTemplateTestKernel extends Kernel
         $routes->add('bookshelf_index', '/bookshelf/index/{eventId}');
         $routes->add('bookshelf_index_containing_indexes', '/bookshelf/index/{eventId}/containing-indexes');
         $routes->add('bookshelf_index_contents', '/bookshelf/index/{eventId}/contents');
+        $routes->add('bookshelf_index_article_preview', '/bookshelf/index/{eventId}/toc/{position}/article-preview');
         $routes->add('bookshelf_read_native_fallback', '/bookshelf/{id}');
         $routes->add('author-profile', '/p/{npub}');
     }

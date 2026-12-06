@@ -109,7 +109,7 @@ usable for existing callers.
 
 The public index viewer remains distinct: its local-metadata TOC loads through
 `/bookshelf/index/{eventId}/contents`, with 50 occurrences per page. It does
-not load chapter bodies.
+not load chapter or article bodies with the TOC.
 
 Every fragment checks its source and traversal access independently.
 Signed order, duplicate occurrences, exact version pins, and unavailable entries
@@ -201,12 +201,18 @@ pages. Exact pins never fall back to latest or a different author.
 Every page/fragment allows only locally stored public kind `30040` events,
 checking hidden coordinates and author suppression before exposing source data.
 Signed fragment ancestry is also
-re-authorized on each request. Author metadata is read locally. Article metadata
-is shown only when the exact local Event has a matching Article projection and
-passes the existing entitlement, scope, sensitivity, author, mute, hidden
-coordinate, and deletion checks. Missing or mismatched projections and cold
-pins remain references; they never fall back to another revision. No draft
-lookup, relay or profile fetch, body conversion, or write occurs.
+re-authorized on each request. Author metadata is read locally. Article references use the same local Article projection lookup as Reading Nook,
+including articles imported without an Event row. The visible page batches
+coordinate and exact-pin lookups and applies the existing entitlement, scope,
+sensitivity, author, mute, hidden-coordinate, and deletion checks. Missing,
+restricted, invalid and cold pinned occurrences stay visible without exposing
+article metadata; exact pins never fall back to another revision. Available
+articles have a lazy disclosure backed by the public
+`/bookshelf/index/{eventId}/toc/{position}/article-preview` endpoint. That
+endpoint rechecks the source, signed traversal and target access, verifies the
+signed article before loading its body, and converts Markdown locally only when
+opened. Conversion failures fall back to escaped source. No relay or profile
+fetch, draft lookup, or write occurs.
 Sensitive preview metadata stays
 gated by the shared preview/TOC primitives. Responses are private/no-store.
 Nested state uses the existing HMAC traversal signer, occurrence-specific

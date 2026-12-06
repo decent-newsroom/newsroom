@@ -6,25 +6,41 @@ namespace App\Tests\Unit\Controller;
 
 use App\Bookshelf\BookContainingIndexes;
 use App\Bookshelf\BookshelfIndexSource;
-use App\Bookshelf\BookshelfTocArticles;
 use App\Controller\Bookshelf\IndexController;
+use App\Entity\Article;
 use App\Entity\Event;
 use App\Entity\User;
 use App\Repository\DeletedEventRepository;
 use App\Repository\EventRepository;
+use App\Repository\ArticleRepository;
 use App\Repository\HiddenCoordinateRepository;
 use App\Dto\UserMetadata;
 use App\Service\Cache\RedisCacheService;
 use App\Service\EventWorkspace\EventPresentationFactory;
-use App\Service\EventWorkspace\DriveMountEventAccessInterface;
+use App\Service\EventWorkspace\AuthoredArticlePreview;
+use App\Service\EventWorkspace\EventPreviewAccessPolicy;
 use App\Service\EventWorkspace\EventWorkspaceSourceAdapter;
+use App\Service\EventWorkspace\PublicationTocArticles;
+use App\Service\EventWorkspace\PublicationChapterPreview;
 use App\Service\EventWorkspace\PublicationTocPage;
+use App\Service\EventWorkspace\PublicationTocSourceAccess;
 use App\Service\EventWorkspace\PublicationTocTraversalSigner;
 use App\Service\Graph\RecordIdentityService;
 use App\Service\Magazine\PublicationIndexClassifier;
 use App\Service\Nostr\NostrNip19Service;
+use App\Service\Nostr\NostrEventVerifier;
+use App\Service\Nostr\NostrKeyService;
+use App\Service\Nostr\NostrIdentityService;
+use App\Service\Nostr\NostrSigner;
+use App\Service\Reader\ArticleAccessService;
 use App\Service\Reader\ContentAuthorAccessPolicy;
+use App\Service\UserMuteListService;
+use App\Util\CommonMark\Converter;
+use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19DecoderInterface;
+use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19EncoderInterface;
+use Innis\Nostr\Core\Infrastructure\Adapter\Secp256k1SignatureAdapter;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
+use Psr\Log\NullLogger;
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\DependencyInjection\Container;
@@ -34,6 +50,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
+use Symfony\Bundle\SecurityBundle\Security;
 use Twig\Environment;
 
 final class BookshelfIndexControllerTest extends TestCase
@@ -51,8 +68,8 @@ final class BookshelfIndexControllerTest extends TestCase
     private UserMetadata $cachedProfile;
     private EventPresentationFactory $presentations;
     private PublicationTocTraversalSigner $signer;
-    private DriveMountEventAccessInterface&MockObject $articleAccess;
-    /** @var array<int, Event> */
+    private ArticleRepository&MockObject $articles;
+    /** @var list<Article> */
     private array $articleTargets = [];
 
     /** @var array<string, Event> */
@@ -87,8 +104,20 @@ final class BookshelfIndexControllerTest extends TestCase
         });
         $this->presentations = new EventPresentationFactory(new RecordIdentityService(), new NostrNip19Service());
         $this->signer = new PublicationTocTraversalSigner('bookshelf-test-secret');
-        $this->articleAccess = $this->createMock(DriveMountEventAccessInterface::class);
-        $this->articleAccess->method('readableArticleTargets')->willReturnCallback(fn (): array => $this->articleTargets);
+        $this->articles = $this->createMock(ArticleRepository::class);
+        $this->articles->method('findWorkspaceArticleMetadata')->willReturnCallback(function (array $targets): array {
+            $result = [];
+            foreach ($targets as $key => $target) {
+                foreach ($this->articleTargets as $article) {
+                    if ($article->getPubkey() === $target['pubkey'] && $article->getSlug() === $target['slug']
+                        && ($target['eventId'] === null || $article->getEventId() === $target['eventId'])) {
+                        $result[$key] = $article;
+                        break;
+                    }
+                }
+            }
+            return $result;
+        });
     }
 
     public function testRoutesArePublicReadOnlyAndUseExactIdentity(): void
@@ -98,6 +127,7 @@ final class BookshelfIndexControllerTest extends TestCase
             'containingIndexes' => 'bookshelf_index_containing_indexes',
             'contents' => 'bookshelf_index_contents',
             'toc' => 'bookshelf_index_toc',
+            'articlePreview' => 'bookshelf_index_article_preview',
         ] as $method => $name) {
             $reflection = new \ReflectionMethod(IndexController::class, $method);
             $route = $reflection->getAttributes(Route::class)[0]->newInstance();
@@ -392,19 +422,19 @@ final class BookshelfIndexControllerTest extends TestCase
                 ['d', 'child'], ['a', '30023:' . self::FOREIGN . ':story'],
             ]),
         ];
-        $article = $this->event(str_repeat('e', 64), self::FOREIGN, [
-            ['d', 'story'], ['title', 'Story title'], ['summary', 'Story summary'],
-        ]);
-        $article->setKind(30023);
+        $article = (new Article())->setEventId(str_repeat('e', 64))->setPubkey(self::FOREIGN)
+            ->setKind(30023)->setSlug('story')->setCreatedAt(123);
+        $article->setRaw(['tags' => [['d', 'story'], ['title', 'Story title'], ['summary', 'Story summary']]]);
         $this->events->method('findPublicationIndexTargets')
             ->willReturn(['coordinates' => [$childCoordinate => $this->stored[self::CHILD]], 'eventIds' => []]);
-        $this->articleTargets = [2 => $article];
+        $this->articleTargets = [$article];
         $controller = $this->controller();
         $controller->contents(self::ROOT, new Request());
         self::assertSame('Story title', $this->captured['tocPage']['featuredEntry']['target']['title']);
+        self::assertNotNull($this->captured['tocPage']['featuredEntry']['chapterPreviewSignature']);
+        self::assertTrue($this->captured['tocArticlePreviewEnabled']);
         $entry = $this->captured['tocPage']['entries'][0];
 
-        $this->articleTargets = [1 => $article];
         $controller->toc(self::CHILD, new Request([
             'path' => implode(',', $entry['nestedPath']),
             'occurrence' => $entry['nestedOccurrenceId'],
@@ -412,6 +442,130 @@ final class BookshelfIndexControllerTest extends TestCase
             'signature' => $entry['nestedSignature'],
         ]));
         self::assertSame('Story summary', $this->captured['tocPage']['entries'][0]['target']['summary']);
+        self::assertNotNull($this->captured['tocPage']['entries'][0]['chapterPreviewSignature']);
+    }
+
+    public function testArticlePreviewLoadsVerifiedProjectionWithoutAnEventRowAndRechecksAccess(): void
+    {
+        $signer = new NostrSigner(Secp256k1SignatureAdapter::create());
+        $raw = $signer->signWithPrivateKey(30023, [
+            ['d', 'story'], ['title', 'Signed story'],
+        ], '# On demand', str_repeat('0', 63) . '1', 123)->toArray();
+        $article = (new Article())->setEventId($raw['id'])->setPubkey($raw['pubkey'])
+            ->setKind(30023)->setSlug('story')->setCreatedAt(123);
+        $article->setRaw($raw);
+        $metadata = clone $article;
+        $metadata->setRaw(['tags' => $raw['tags']]);
+        $this->articleTargets = [$metadata];
+        $this->articles->method('findOneBy')->willReturn($article);
+        $coordinate = '30023:' . $raw['pubkey'] . ':story';
+        $this->stored = [self::ROOT => $this->event(self::ROOT, self::AUTHOR, [
+            ['d', 'root'], ['a', $coordinate],
+        ])];
+        $this->events->expects(self::never())->method('findWorkspaceDriveArticleTargets');
+        $this->events->expects(self::never())->method('findById');
+        $blocked = false;
+        $this->hidden->method('isHidden')->willReturnCallback(static function (string $value) use (&$blocked, $coordinate): bool {
+            return $blocked && $value === $coordinate;
+        });
+        $controller = $this->controller();
+        $controller->contents(self::ROOT, new Request());
+        $entry = $this->captured['tocPage']['entries'][0];
+        self::assertSame('Signed story', $entry['target']['title']);
+        self::assertStringNotContainsString('On demand', serialize($this->captured));
+        $request = new Request([
+            'target' => $raw['id'], 'targetCoordinate' => $coordinate,
+            'targetOccurrence' => $entry['chapterPreviewOccurrenceId'],
+            'targetSignature' => $entry['chapterPreviewSignature'],
+        ]);
+        $preview = new PublicationChapterPreview(
+            $this->events, $this->presentations,
+            new PublicationTocSourceAccess($this->events, $this->presentations, $this->deletions, $this->hidden, $this->authors),
+            $this->tocArticles(),
+        );
+        $converter = $this->createMock(Converter::class);
+        $converter->method('withLocalRendering')->willThrowException(new \RuntimeException('conversion failed'));
+        $response = $controller->articlePreview(self::ROOT, '1', $request, $preview, $converter, new NullLogger());
+        self::assertSame('reader/reading_nook/_publication_chapter_preview.html.twig', $this->template);
+        self::assertSame('# On demand', $this->captured['chapter']['content']);
+        self::assertNull($this->captured['contentHtml']);
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+
+        $tampered = clone $request;
+        $tampered->query->set('target', str_repeat('f', 64));
+        try {
+            $controller->articlePreview(self::ROOT, '1', $tampered, $preview, $converter, new NullLogger());
+            self::fail('A tampered target must not be previewed.');
+        } catch (BadRequestHttpException) {
+            self::assertTrue(true);
+        }
+
+        $blocked = true;
+        $this->expectException(NotFoundHttpException::class);
+        $controller->articlePreview(self::ROOT, '1', $request, $preview, $converter, new NullLogger());
+    }
+
+    public function testArticleOccurrencesPreserveDuplicatesPinsAndMissingTargets(): void
+    {
+        $id = str_repeat('e', 64);
+        $coordinate = '30023:' . self::FOREIGN . ':story';
+        $this->stored = [self::ROOT => $this->event(self::ROOT, self::AUTHOR, [
+            ['d', 'root'], ['a', $coordinate], ['a', $coordinate, '', $id],
+            ['a', $coordinate, '', str_repeat('f', 64)], ['a', $coordinate, '', 'bad-pin'],
+        ])];
+        $article = (new Article())->setEventId($id)->setPubkey(self::FOREIGN)
+            ->setKind(30023)->setSlug('story')->setCreatedAt(123);
+        $article->setRaw(['tags' => [['d', 'story'], ['title', 'Story']]]);
+        $this->articleTargets = [$article];
+        $this->controller()->contents(self::ROOT, new Request());
+        $entries = $this->captured['tocPage']['entries'];
+        self::assertSame(['available', 'available', 'missing', null], array_column($entries, 'targetResolution'));
+        self::assertNotSame($entries[0]['chapterPreviewOccurrenceId'], $entries[1]['chapterPreviewOccurrenceId']);
+        self::assertSame($id, $entries[1]['target']['eventId']);
+        self::assertTrue($entries[3]['invalidVersionPin']);
+        self::assertNull($entries[2]['target']);
+        self::assertNull($entries[3]['target']);
+    }
+
+    public function testNestedArticlePreviewRechecksAncestorAndRejectsTamperedTraversal(): void
+    {
+        $childCoordinate = '30040:' . self::FOREIGN . ':child';
+        $articleCoordinate = '30023:' . self::FOREIGN . ':story';
+        $target = str_repeat('e', 64);
+        $occurrence = str_repeat('f', 64);
+        $targetOccurrence = hash('sha256', $occurrence . ':chapter:1:' . $target);
+        $this->stored = [
+            self::ROOT => $this->event(self::ROOT, self::AUTHOR, [['d', 'root']]),
+            self::CHILD => $this->event(self::CHILD, self::FOREIGN, [['d', 'child'], ['a', $articleCoordinate]]),
+        ];
+        $this->hidden->method('isHidden')->willReturnCallback(
+            static fn (string $coordinate): bool => $coordinate === '30040:' . self::AUTHOR . ':root',
+        );
+        $query = [
+            'page' => '1', 'path' => self::ROOT, 'occurrence' => $occurrence,
+            'coordinate' => $childCoordinate,
+            'signature' => $this->signer->sign(self::CHILD, 1, [self::ROOT], $occurrence, $childCoordinate),
+            'target' => $target, 'targetCoordinate' => $articleCoordinate,
+            'targetOccurrence' => $targetOccurrence,
+            'targetSignature' => $this->signer->sign($target, 1, [self::ROOT, self::CHILD], $targetOccurrence, $articleCoordinate),
+        ];
+        $preview = new PublicationChapterPreview(
+            $this->events, $this->presentations,
+            new PublicationTocSourceAccess($this->events, $this->presentations, $this->deletions, $this->hidden, $this->authors),
+            $this->tocArticles(),
+        );
+        $converter = $this->createMock(Converter::class);
+        $controller = $this->controller(renders: false);
+        $tampered = $query;
+        $tampered['signature'] = str_repeat('0', 64);
+        try {
+            $controller->articlePreview(self::CHILD, '1', new Request($tampered), $preview, $converter, new NullLogger());
+            self::fail('A tampered traversal must not be previewed.');
+        } catch (BadRequestHttpException) {
+            self::assertTrue(true);
+        }
+        $this->expectException(NotFoundHttpException::class);
+        $controller->articlePreview(self::CHILD, '1', new Request($query), $preview, $converter, new NullLogger());
     }
 
     public function testNestedBookshelfFragmentSeparatesAndPaginatesFeaturedArticle(): void
@@ -631,15 +785,16 @@ final class BookshelfIndexControllerTest extends TestCase
     private function controller(bool $authenticated = false, bool $renders = true, bool $enabled = true): IndexController
     {
         $identities = new RecordIdentityService();
+        $tocArticles = $this->tocArticles();
         $controller = new IndexController(
             new BookshelfIndexSource($this->events, $this->presentations, $this->authors, $this->hidden),
             $this->presentations,
             new PublicationTocPage(
                 new EventWorkspaceSourceAdapter($identities), $this->presentations, $this->events,
                 $this->deletions, $this->authors, $this->hidden, $this->signer,
+                articles: $tocArticles,
             ),
             $this->signer, $this->events, $this->profiles,
-            new BookshelfTocArticles($this->articleAccess),
             $enabled,
         );
         $container = new Container();
@@ -662,6 +817,23 @@ final class BookshelfIndexControllerTest extends TestCase
         $controller->setContainer($container);
 
         return $controller;
+    }
+
+    private function tocArticles(): PublicationTocArticles
+    {
+        $identities = new RecordIdentityService();
+        $logger = new NullLogger();
+        $access = new EventPreviewAccessPolicy(
+            $this->authors, $this->deletions, $this->hidden, $identities, $this->createStub(Security::class),
+            $this->createStub(UserMuteListService::class), new NostrKeyService(), $logger,
+            new ArticleAccessService(new NostrIdentityService(
+                $this->createStub(Nip19DecoderInterface::class), $this->createStub(Nip19EncoderInterface::class),
+            )),
+        );
+        return new PublicationTocArticles(
+            $this->articles, $access, new AuthoredArticlePreview($this->presentations),
+            new NostrEventVerifier(new NostrSigner(Secp256k1SignatureAdapter::create())), $logger,
+        );
     }
 
     private function containingIndexes(): BookContainingIndexes

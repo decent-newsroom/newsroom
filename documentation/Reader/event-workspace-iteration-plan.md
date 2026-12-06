@@ -173,6 +173,10 @@ public sources/fragments (not the owner-only Reading Nook endpoints). See
 for the bounded local-only behavior, including the presentation-only featured
 article grouping. It retains signed occurrence identities and does not alter
 Reading Nook's ordered TOC; generic magazine routing is unchanged.
+Bookshelf article occurrences use Reading Nook's bounded local Article metadata
+resolver, including projections without an Event row. Their bodies are loaded
+only through a separately authorized public Bookshelf disclosure; exact pins,
+access checks, and signed occurrence identities are rechecked on open.
 The public Bookshelf TOC skips viewer-mute and deletion lookups for publication
 indexes and chapters. Reading Nook callers retain both checks.
 

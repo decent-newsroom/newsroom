@@ -84,6 +84,17 @@ final class PublicationChapterPreviewTest extends TestCase
         );
     }
 
+    public function testMalformedPinCannotBeReinterpretedAsLatest(): void
+    {
+        $source = $this->source([['a', self::COORDINATE, '', 'not-an-event-id']]);
+        $events = $this->createMock(EventRepository::class);
+        $events->expects(self::never())->method('findWorkspacePreviewTargets');
+        $this->expectException(NotFoundHttpException::class);
+        $this->preview($events, $this->accessWithoutTargetPolicy($events))->fromAuthorizedIndexOccurrence(
+            $source, 1, self::CHAPTER_ID, self::COORDINATE, [],
+        );
+    }
+
     public function testChangedTargetIdentityFailsBeforeReturningBody(): void
     {
         $source = $this->source([['a', self::COORDINATE]]);

@@ -61,6 +61,8 @@ final readonly class PublicationChapterPreview
                 break;
             }
         }
+        $tag = array_values($source->getTags())[$position] ?? null;
+        $hasPin = is_array($tag) && array_key_exists(3, $tag) && $tag[3] !== '';
         if (!$reference instanceof EventReference
             || $reference->sourceEventId !== strtolower($source->getId())
             || $reference->role !== EventReferenceRole::Content
@@ -70,6 +72,7 @@ final readonly class PublicationChapterPreview
             || $reference->targetPubkey === null
             || $reference->targetIdentifier === null
             || $reference->target !== $resolvedCoordinate
+            || ($hasPin && $reference->versionEventId === null)
             || ($reference->versionEventId !== null && $reference->versionEventId !== $resolvedTargetEventId)
             || $reference->status !== EventReferenceStatus::Unresolved) {
             throw new NotFoundHttpException();

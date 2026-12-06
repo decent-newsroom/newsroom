@@ -1,5 +1,5 @@
 {% set reference = entry.reference %}
-{% if tocChapterPreviewEnabled|default(false) and reference.targetKind == 30023 %}
+{% if (tocChapterPreviewEnabled|default(false) or tocArticlePreviewEnabled|default(false)) and reference.targetKind == 30023 %}
     {% include 'reader/reading_nook/_publication_toc_article.html.twig' %}
 {% else %}
 {% set compactBookshelfTarget = tocBookshelfLinks|default(false)
