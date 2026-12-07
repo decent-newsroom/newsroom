@@ -167,7 +167,8 @@ export function deltaToMarkdown(delta, opts = {}) {
     // header
     if (attrs.header) {
       const level = clampInt(attrs.header, 1, 6);
-      md += `${'#'.repeat(level)} ${line}\n`;
+      if (md && !md.endsWith('\n\n')) md += '\n';
+      md += `${'#'.repeat(level)} ${line}\n\n`;
       line = '';
       return;
     }
@@ -178,7 +179,7 @@ export function deltaToMarkdown(delta, opts = {}) {
       return;
     }
 
-    md += `${line}\n`;
+    md += `${line}\n\n`;
     line = '';
   }
 
@@ -293,6 +294,8 @@ export function markdownToDelta(md, opts = {}) {
 
     // blank line
     if (line.trim() === '') {
+      // One blank line separates Markdown blocks rather than creating an empty Quill paragraph.
+      if (lineIdx > 0 && lines[lineIdx - 1].trim() !== '') continue;
       ops.push({ insert: '\n' });
       continue;
     }

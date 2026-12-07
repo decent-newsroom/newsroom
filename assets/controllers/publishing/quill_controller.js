@@ -713,14 +713,17 @@ function deltaToMarkdown(delta) {
 
     const h = block.header;
     if (h >= 1 && h <= 6) {
-      mdLines.push(`${'#'.repeat(h)} ${content}`);
+      if (mdLines.length && mdLines[mdLines.length - 1] && !mdLines[mdLines.length - 1].endsWith('\n')) {
+        mdLines.push('');
+      }
+      mdLines.push(`${'#'.repeat(h)} ${content}\n`);
       continue;
     }
 
     if (block.list === 'ordered') { mdLines.push(`1. ${content}`); continue; }
     if (block.list === 'bullet')  { mdLines.push(`- ${content}`);  continue; }
 
-    mdLines.push(content);
+    mdLines.push(content ? `${content}\n` : content);
   }
 
   // Normalize spacing: a blank line after headings & code blocks helps some renderers
@@ -736,4 +739,3 @@ function deltaToMarkdown(delta) {
 
 // Make deltaToMarkdown globally available
 window.deltaToMarkdown = deltaToMarkdown;
-

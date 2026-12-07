@@ -2,6 +2,7 @@
 
 ## v0.1.1
 
+- [Fix] Separate Quill paragraphs and headings with blank lines in generated Markdown.
 - [Fix] Resolve Bookshelf index articles from local article projections and load their verified previews on demand.
 - [Fix] Switch Reading Nook categories immediately using the already-authorized inventory, without rescanning the database or hover-prefetching tab pages.
 - [Fix] Show Reading Nook follow-pack members as local profile names and links, and simplify available nested indexes to titles and summaries.

@@ -40,6 +40,9 @@ Uses Quill Snow theme. Key customizations:
 - **Link tooltip fix**: Repositioned as `position: fixed` centered in viewport (the default was clipped by `overflow: hidden` on `.ql-container`)
 - Global `window.quill` reference exposed for cross-controller access
 - Markdown sync via `assets/controllers/editor/conversion.js`
+- Markdown output separates paragraphs and headings with blank lines. When
+  importing Markdown, one blank line between blocks is treated as a separator;
+  additional blank lines remain empty Quill paragraphs.
 
 ## Advanced Metadata
 
