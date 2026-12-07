@@ -23,19 +23,16 @@
                 <li class="featured-people__slide">
                     <a class="featured-people__card" href="{{ path('author-profile', {npub: member.npub}) }}" data-turbo-frame="_top">
                         {% if profile.picture %}
-                            <img class="featured-people__avatar" src="{{ profile.picture }}" alt="" width="56" height="56" loading="lazy" decoding="async">
+                            <img class="featured-people__avatar" src="{{ profile.picture }}" alt="" width="64" height="64" loading="lazy" decoding="async">
                         {% else %}
                             <span class="featured-people__avatar featured-people__avatar--placeholder" aria-hidden="true">
                                 <twig:ux:icon name="iconoir:user" class="icon" />
                             </span>
                         {% endif %}
                         <span class="featured-people__name">{{ profile.displayName ?: (profile.name ?: member.npub|shortenNpub) }}</span>
-                        {% if profile.nip05 is not empty %}<span class="featured-people__identity">{{ profile.nip05|first }}</span>{% endif %}
-                        {% if profile.about %}<span class="featured-people__about">{{ profile.about|length > 120 ? profile.about|slice(0, 120) ~ '…' : profile.about }}</span>{% endif %}
                     </a>
                 </li>
             {% endfor %}
         </ul>
-        <a class="featured-people__pack" href="{{ path('follow_pack_view', {npub: packNpub, dtag: packDtag}) }}" data-turbo-frame="_top">{{ 'content_stream.people.view_pack'|trans }}</a>
     </section>
 {% endif %}

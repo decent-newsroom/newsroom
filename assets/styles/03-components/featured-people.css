@@ -55,10 +55,11 @@
     flex-direction: column;
     gap: var(--spacing-2);
     padding: var(--spacing-3);
-    border: 1px solid var(--color-border-strong);
     color: var(--color-text);
     text-decoration: none;
     overflow-wrap: anywhere;
+    align-items: center;
+    background-color: var(--color-bg-light);
 }
 
 .featured-people__card:hover {
@@ -66,8 +67,8 @@
 }
 
 .featured-people__avatar {
-    width: 56px;
-    height: 56px;
+    width: 64px;
+    height: 64px;
     object-fit: cover;
 }
 
