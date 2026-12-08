@@ -20,6 +20,7 @@ class InternalArticlePresenter
 {
     public function __construct(
         private readonly UrlGeneratorInterface $urlGenerator,
+        private readonly string $publicBaseUrl,
     ) {
     }
 
@@ -117,10 +118,10 @@ class InternalArticlePresenter
         try {
             $npub = (static function (string $pubkey): string { return PublicKey::fromHex(strtolower(trim($pubkey)))?->toBech32() ?? throw new \InvalidArgumentException('Not a valid hex pubkey'); })((string) ($pubkey));
 
-            return $this->urlGenerator->generate(
+            return rtrim($this->publicBaseUrl, '/') . $this->urlGenerator->generate(
                 'author-article-slug',
                 ['npub' => $npub, 'slug' => $slug],
-                UrlGeneratorInterface::ABSOLUTE_URL
+                UrlGeneratorInterface::ABSOLUTE_PATH
             );
         } catch (\Throwable) {
             return null;

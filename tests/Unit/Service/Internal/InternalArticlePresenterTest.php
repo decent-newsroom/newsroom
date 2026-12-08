@@ -9,6 +9,10 @@ use App\Enum\KindsEnum;
 use App\Service\Internal\InternalArticlePresenter;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Component\Routing\Generator\UrlGenerator;
+use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Routing\Route;
+use Symfony\Component\Routing\RouteCollection;
 
 final class InternalArticlePresenterTest extends TestCase
 {
@@ -16,7 +20,7 @@ final class InternalArticlePresenterTest extends TestCase
 
     public function testPresentBuildsNormalizedContractWithNpubAndCoordinate(): void
     {
-        $presenter = new InternalArticlePresenter($this->urlGenerator('https://example.com/article'));
+        $presenter = new InternalArticlePresenter($this->urlGenerator('/article'), 'https://example.com');
 
         $article = (new Article())
             ->setPubkey(self::HEX)
@@ -45,7 +49,7 @@ final class InternalArticlePresenterTest extends TestCase
 
     public function testPresentExcludesContentByDefault(): void
     {
-        $presenter = new InternalArticlePresenter($this->urlGenerator('https://example.com/article'));
+        $presenter = new InternalArticlePresenter($this->urlGenerator('/article'), 'https://example.com');
 
         $article = (new Article())
             ->setPubkey(self::HEX)
@@ -61,7 +65,7 @@ final class InternalArticlePresenterTest extends TestCase
 
     public function testPresentReturnsNullWhenRequiredFieldsMissing(): void
     {
-        $presenter = new InternalArticlePresenter($this->urlGenerator('https://example.com/article'));
+        $presenter = new InternalArticlePresenter($this->urlGenerator('/article'), 'https://example.com');
 
         $article = (new Article())
             ->setPubkey(self::HEX)
@@ -72,7 +76,7 @@ final class InternalArticlePresenterTest extends TestCase
 
     public function testPresentManyDeduplicatesByCoordinateKeepingNewest(): void
     {
-        $presenter = new InternalArticlePresenter($this->urlGenerator('https://example.com/article'));
+        $presenter = new InternalArticlePresenter($this->urlGenerator('/article'), 'https://example.com');
 
         $older = (new Article())
             ->setPubkey(self::HEX)
@@ -94,10 +98,26 @@ final class InternalArticlePresenterTest extends TestCase
         self::assertSame('New', $results[0]['title']);
     }
 
+    public function testUrlUsesPublicOriginRatherThanInternalRequestHost(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('author-article-slug', new Route('/p/{npub}/d/{slug}', requirements: ['slug' => '.+']));
+        $context = new RequestContext(host: 'php', scheme: 'http');
+        $presenter = new InternalArticlePresenter(new UrlGenerator($routes, $context), 'https://decentnewsroom.com/');
+        $article = (new Article())->setPubkey(self::HEX)->setSlug('herbs:tea')->setTitle('Herbs');
+
+        $result = $presenter->present($article);
+
+        self::assertNotNull($result);
+        self::assertSame('https://decentnewsroom.com/p/' . $result['npub'] . '/d/herbs:tea', $result['url']);
+    }
+
     private function urlGenerator(string $url): UrlGeneratorInterface
     {
         $generator = $this->createMock(UrlGeneratorInterface::class);
-        $generator->method('generate')->willReturn($url);
+        $generator->method('generate')
+            ->with('author-article-slug', self::anything(), UrlGeneratorInterface::ABSOLUTE_PATH)
+            ->willReturn($url);
 
         return $generator;
     }

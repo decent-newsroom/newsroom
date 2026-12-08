@@ -65,6 +65,11 @@ Article shape (`InternalArticlePresenter`, stable/additive):
 Drafts (kind 30024) are excluded; results are deduplicated by coordinate keeping
 the newest revision.
 
+Article links use `https://decentnewsroom.com` by default, independently of the
+internal Docker hostname. Other deployments can set `MCP_PUBLIC_BASE_URL` on the
+newsroom PHP service to their public origin. `NEWSROOM_INTERNAL_API_BASE` remains
+the MCP service's separate internal connection URL.
+
 ## MCP tools
 
 Article tools are read-only, thin passthroughs to the token-guarded internal API.

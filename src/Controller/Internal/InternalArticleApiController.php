@@ -98,7 +98,7 @@ class InternalArticleApiController extends AbstractController
             return $this->json(['error' => 'Invalid author: ' . $e->getMessage()], 400);
         }
 
-        if (!PublicKey::fromHex(strtolower(trim((string) ($pubkeyHex)))) !== null) {
+        if (PublicKey::fromHex(strtolower(trim((string) ($pubkeyHex)))) === null) {
             return $this->json(['error' => 'Invalid author. Expected hex pubkey or npub'], 400);
         }
 
@@ -164,7 +164,7 @@ class InternalArticleApiController extends AbstractController
         }
 
         [$kind, $pubkey, $slug] = $parts;
-        if (!ctype_digit($kind) || !PublicKey::fromHex(strtolower(trim((string) ($pubkey)))) !== null || $slug === '') {
+        if (!ctype_digit($kind) || PublicKey::fromHex(strtolower(trim((string) ($pubkey)))) === null || $slug === '') {
             return null;
         }
 

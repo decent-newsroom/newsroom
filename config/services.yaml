@@ -91,6 +91,8 @@ parameters:
     # when empty, all /internal/api requests are rejected.
     internal_api.token_default: ''
     internal_api.token: '%env(default:internal_api.token_default:INTERNAL_API_TOKEN)%'
+    internal_api.public_base_url_default: 'https://decentnewsroom.com'
+    internal_api.public_base_url: '%env(default:internal_api.public_base_url_default:MCP_PUBLIC_BASE_URL)%'
     mcp.domain_default: 'chat.localhost'
     mcp.domain: '%env(default:mcp.domain_default:MCP_DOMAIN)%'
 
@@ -121,6 +123,10 @@ services:
 
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
+    App\Service\Internal\InternalArticlePresenter:
+        arguments:
+            $publicBaseUrl: '%internal_api.public_base_url%'
+
     App\Service\EventWorkspace\Metrics\WorkspaceQueryMiddleware:
         tags:
             - { name: doctrine.middleware }
