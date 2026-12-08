@@ -22,6 +22,7 @@ use App\Service\Reader\HighlightSourceVisibility;
 use App\Service\Reader\PublicationIndexStream;
 use App\Service\Reader\ProfileFeaturedContent;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
+use nostriphant\NIP19\Bech32;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Exception;
@@ -40,6 +41,9 @@ use Symfony\Component\Serializer\SerializerInterface;
 
 class AuthorController extends AbstractController
 {
+    private const NPUB_REQUIREMENT = 'npub1[023456789acdefghjklmnpqrstuvwxyz]{58}';
+    private const NIP05_HINT_REQUIREMENT = '[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+';
+
     public function __construct(
         private readonly LoggerInterface $logger,
         private readonly NostrLinkParser $nostrLinkParser,
@@ -70,6 +74,9 @@ class AuthorController extends AbstractController
         }
 
         if ($npub !== null) {
+            if (!Bech32::isValidNPub($npub)) {
+                throw $this->createNotFoundException('Profile not found.');
+            }
             $this->authorAccess->assertReadable($npub);
             // Npub provided, check if it has a vanity name and redirect
             $vanityObj = $this->vanityNameService->getActiveByNpub($npub);
@@ -90,7 +97,7 @@ class AuthorController extends AbstractController
      * Reading List Index
      */
     #[Route('/{vanity}/lists', name: 'author-vanity-reading-lists')]
-    #[Route('/p/{npub}/lists', name: 'author-reading-lists', requirements: ['npub' => '^npub1.*'])]
+    #[Route('/p/{npub}/lists', name: 'author-reading-lists', requirements: ['npub' => self::NPUB_REQUIREMENT])]
     public function readingLists(
         EntityManagerInterface $em,
         LoggerInterface $logger,
@@ -149,7 +156,7 @@ class AuthorController extends AbstractController
      * @throws Exception
      */
     #[Route('/{vanity}/list/{slug}', name: 'author-vanity-reading-list')]
-    #[Route('/p/{npub}/list/{slug}', name: 'reading-list', requirements: ['npub' => '^npub1.*'])]
+    #[Route('/p/{npub}/list/{slug}', name: 'reading-list', requirements: ['npub' => self::NPUB_REQUIREMENT])]
     public function readingList(
         string $slug,
         EntityManagerInterface $em,
@@ -344,7 +351,7 @@ class AuthorController extends AbstractController
      * @throws Exception
      */
     #[Route('/{vanity}/curation/{kind}/{slug}', name: 'author-vanity-curation-set', requirements: ['kind' => '30004|30005|30006'])]
-    #[Route('/p/{npub}/curation/{kind}/{slug}', name: 'curation-set', requirements: ['npub' => '^npub1.*', 'kind' => '30004|30005|30006'])]
+    #[Route('/p/{npub}/curation/{kind}/{slug}', name: 'curation-set', requirements: ['npub' => self::NPUB_REQUIREMENT, 'kind' => '30004|30005|30006'])]
     public function curationSet(
         int $kind,
         string $slug,
@@ -709,7 +716,7 @@ class AuthorController extends AbstractController
      * @throws Exception
      */
     #[Route('/{vanity}/media/load-more', name: 'author-vanity-media-load-more')]
-    #[Route('/p/{npub}/media/load-more', name: 'author-media-load-more', requirements: ['npub' => '^npub1.*'])]
+    #[Route('/p/{npub}/media/load-more', name: 'author-media-load-more', requirements: ['npub' => self::NPUB_REQUIREMENT])]
     public function mediaLoadMore(Request $request, RedisCacheService $redisCacheService, ?string $npub = null, ?string $vanity = null): Response
     {
         $resolved = $this->resolveVanityOrRedirect($npub, $vanity, 'author-vanity-media-load-more');
@@ -762,7 +769,7 @@ class AuthorController extends AbstractController
      * @throws InvalidArgumentException
      */
     #[Route('/{vanity}/{tab}', name: 'author-vanity-profile-tab', requirements: ['tab' => 'stream|overview|articles|media|highlights|drafts'])]
-    #[Route('/p/{npub}/{tab}', name: 'author-profile-tab', requirements: ['npub' => '^npub1.*', 'tab' => 'stream|overview|articles|media|highlights|drafts'])]
+    #[Route('/p/{npub}/{tab}', name: 'author-profile-tab', requirements: ['npub' => self::NPUB_REQUIREMENT, 'tab' => 'stream|overview|articles|media|highlights|drafts'])]
     public function profileTab(
         string $tab,
         Request $request,
@@ -2222,7 +2229,7 @@ class AuthorController extends AbstractController
      * Author profile - use the same stream for every public entry point.
      */
     #[Route('/{vanity}', name: 'author-vanity-profile', priority: -10)]
-    #[Route('/p/{npub}', name: 'author-profile', requirements: ['npub' => '^npub1.*'])]
+    #[Route('/p/{npub}', name: 'author-profile', requirements: ['npub' => self::NPUB_REQUIREMENT])]
     public function index(?string $npub = null, ?string $vanity = null): Response
     {
         $resolved = $this->resolveVanityOrRedirect($npub, $vanity, 'author-vanity-profile-tab', ['tab' => 'stream']);
@@ -2239,6 +2246,17 @@ class AuthorController extends AbstractController
         }
 
         return $this->redirectToRoute('author-profile-tab', ['npub' => $npub, 'tab' => 'stream']);
+    }
+
+    #[Route('/p/{npub}/{nip05}/{tab}', name: 'author-profile-nip05-tab', requirements: ['npub' => self::NPUB_REQUIREMENT, 'nip05' => self::NIP05_HINT_REQUIREMENT, 'tab' => 'stream|overview|articles|media|highlights|drafts'], methods: ['GET'])]
+    #[Route('/p/{npub}/{nip05}', name: 'author-profile-nip05', requirements: ['npub' => self::NPUB_REQUIREMENT, 'nip05' => self::NIP05_HINT_REQUIREMENT], methods: ['GET'])]
+    public function redirectNip05Profile(string $npub, ?string $tab = null): Response
+    {
+        if ($tab === null) {
+            return $this->redirectToRoute('author-profile', ['npub' => $npub]);
+        }
+
+        return $this->redirectToRoute('author-profile-tab', ['npub' => $npub, 'tab' => $tab]);
     }
 
     /**

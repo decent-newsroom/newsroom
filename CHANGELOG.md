@@ -2,6 +2,7 @@
 
 ## v0.1.1
 
+- [Fix] Accept trailing slashes and NIP-05 hints in profile URLs without passing extra path segments as npubs.
 - [Fix] Separate Quill paragraphs and headings with blank lines in generated Markdown.
 - [Fix] Resolve Bookshelf index articles from local article projections and load their verified previews on demand.
 - [Fix] Switch Reading Nook categories immediately using the already-authorized inventory, without rescanning the database or hover-prefetching tab pages.

@@ -23,6 +23,16 @@ Author profile pages (`/p/{npub}`) show:
 - Tabbed content: articles, highlights, media
 - Articles read from the local database (never from the shared articles view, which may contain owner drafts)
 
+Profile URLs require a lowercase `npub1` followed by 58 Bech32 characters.
+The Bech32 decoder still validates the key and checksum. A trailing slash on the
+profile URL is normalized by Symfony. Compatibility links of the form
+`/p/{npub}/{nip05}` or `/p/{npub}/{nip05}/{tab}` redirect to the existing
+profile or tab URL. The NIP-05 segment is an unverified hint: it is neither
+used to select the profile nor fetched, and cannot override the npub. Normal
+profile access and vanity redirects apply after the redirect. Direct visits to
+non-stream tabs still redirect to the stream; Turbo Frame requests retain their
+existing tab behavior.
+
 ## Author content refresh
 
 Profile page loads are passive. The profile page, its Turbo tab frames, the stream, the follow-pack sidebar and media load-more read existing cached profile-tab views (even when stale) and existing local fallbacks only. They do not dispatch `RevalidateProfileCacheMessage`, profile metadata refreshes, or author-content fetches, and they never write or rebuild shared profile-tab views or the memoized media list. Cold profiles fall back to the existing database reads (media, highlights, owner drafts); the overview stays empty until a worker or explicit flow builds it. Owners and `?refresh` requests read the database directly but keep non-empty cached data if the local read is empty. Drafts remain owner-only. Author and member metadata come from Redis or the local database only; missing members render with default names.
