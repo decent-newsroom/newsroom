@@ -2,6 +2,7 @@
 
 ## v0.1.1
 
+- [Fix] Restore Essayist relay-backed reading and replace payment-based membership with indefinite administrative approval and optional member zaps.
 - [Fix] Accept trailing slashes and NIP-05 hints in profile URLs without passing extra path segments as npubs.
 - [Fix] Separate Quill paragraphs and headings with blank lines in generated Markdown.
 - [Fix] Resolve Bookshelf index articles from local article projections and load their verified previews on demand.

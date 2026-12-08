@@ -9,13 +9,8 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Tracks Essayist membership grants attributed to a specific zap receipt.
- *
- * One row per zap receipt (`zapReceiptEventId` is unique → idempotency / replay
- * protection). Each row extends the membership window by `duration_days`.
- * The latest non-expired row's `expiresAt` is the effective expiry; the
- * companion role `ROLE_ESSAYIST_MEMBER` is granted/revoked by the service
- * layer to match.
+ * Historical payment-backed membership grants retained for audit purposes.
+ * Expiry dates in these records no longer determine membership.
  */
 #[ORM\Entity(repositoryClass: EssayistMembershipRepository::class)]
 #[ORM\Table(name: 'essayist_membership')]
@@ -92,4 +87,3 @@ class EssayistMembership
         return $this->expiresAt > $now;
     }
 }
-

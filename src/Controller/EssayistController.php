@@ -11,13 +11,9 @@ use App\Enum\KindsEnum;
 use App\Enum\RolesEnum;
 use App\Repository\EventRepository;
 use App\Repository\FollowPackSourceRepository;
-use App\Repository\EssayistZapClaimRepository;
 use App\Repository\UserEntityRepository;
 use App\Service\Cache\RedisCacheService;
 use App\Service\Essayist\EssayistMemberActivityService;
-use App\Service\Essayist\EssayistMembershipCacheService;
-use App\Service\Essayist\EssayistMembershipService;
-use App\Service\Essayist\EssayistZapClaimService;
 use App\Service\FollowPackService;
 use App\Service\UserMuteListService;
 use App\Service\Reader\ContentAuthorAccessPolicy;
@@ -33,59 +29,19 @@ use Symfony\Component\Routing\Attribute\Route;
 #[Route('/essayist')]
 class EssayistController extends AbstractController
 {
-    private const LAUNCH_DATE         = '2026-06-01T00:00:00+00:00';
-    private const EARLY_BIRD_DEADLINE = '2026-06-01T00:00:00+00:00';
-
     #[Route('', name: 'app_static_essayist', methods: ['GET'])]
     public function index(Request $request, UserEntityRepository $userRepository): Response
     {
         $user  = $this->getUser();
         $roles = $user instanceof User ? $user->getRoles() : [];
 
-        $launchDate = new \DateTimeImmutable(self::LAUNCH_DATE);
-        $now        = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
-
         return $this->render('static/essayist.html.twig', [
             'isMember'          => in_array(RolesEnum::ESSAYIST_MEMBER->value, $roles, true),
             'isPending'         => in_array(RolesEnum::ESSAYIST_CANDIDATE->value, $roles, true),
-            'isEarlyBird'       => in_array(RolesEnum::ESSAYIST_EARLY_BIRD->value, $roles, true),
             'isAdmin'           => in_array('ROLE_ADMIN', $roles, true),
             'memberCount'       => $userRepository->countByRole(RolesEnum::ESSAYIST_MEMBER->value),
             'joinStatus'        => $request->query->get('join_status'),
-            'launchDate'        => $launchDate,
-            'isLaunched'        => $now >= $launchDate,
-            'earlyBirdDeadline' => new \DateTimeImmutable(self::EARLY_BIRD_DEADLINE),
         ]);
-    }
-
-    #[Route('/early-bird', name: 'app_static_essayist_early_bird', methods: ['POST'])]
-    public function claimEarlyBird(
-        Request $request,
-        EntityManagerInterface $em,
-        EssayistMembershipCacheService $membershipCache,
-    ): Response {
-        $user = $this->getUser();
-        if (!$user instanceof User) {
-            return $this->redirectToRoute('app_static_essayist', ['join_status' => 'login_required']);
-        }
-
-        $token = (string) $request->request->get('_token', '');
-        if (!$this->isCsrfTokenValid('essayist_early_bird', $token)) {
-            return $this->redirectToRoute('app_static_essayist', ['join_status' => 'invalid_csrf']);
-        }
-
-        if (in_array(RolesEnum::ESSAYIST_EARLY_BIRD->value, $user->getRoles(), true)) {
-            return $this->redirectToRoute('app_static_essayist', ['join_status' => 'already_early_bird']);
-        }
-
-        $user->addRole(RolesEnum::ESSAYIST_EARLY_BIRD->value);
-        $user->addRole(RolesEnum::ESSAYIST_MEMBER->value);
-        $em->persist($user);
-        $em->flush();
-
-        $membershipCache->markApproved((string) $user->getNpub());
-
-        return $this->redirectToRoute('app_static_essayist', ['join_status' => 'early_bird_claimed']);
     }
 
     #[Route('/request-access', name: 'app_static_essayist_request_access', methods: ['POST'])]
@@ -119,10 +75,7 @@ class EssayistController extends AbstractController
     }
 
     /**
-     * Members directory — lists current `ROLE_ESSAYIST_MEMBER` users so a
-     * prospective contributor can choose a sponsor to zap. Each row exposes
-     * the existing `ZapButton` Live Component prefilled with the member's
-     * `lud16` lightning address.
+     * Members directory with optional zaps for members with a Lightning address.
      *
      * Access: logged in AND (member | candidate | admin). Anons redirect to
      * the landing page with `join_status=login_required`; logged-in users
@@ -132,8 +85,6 @@ class EssayistController extends AbstractController
     public function members(
         UserEntityRepository $userRepository,
         RedisCacheService $redisCacheService,
-        EssayistMembershipService $membershipService,
-        EssayistZapClaimRepository $claimRepository,
         EventRepository $eventRepository,
         LoggerInterface $logger,
     ): Response {
@@ -159,10 +110,18 @@ class EssayistController extends AbstractController
         $npubToHex  = [];
         foreach ($members as $member) {
             $npub = $member->getNpub();
-            if ($npub && str_starts_with(strtolower(trim((string) ($npub))), 'npub1')) {
-                $hex                = (static function (string $npub): string { $npub = strtolower(trim($npub)); if (str_starts_with($npub, 'nostr:')) { $npub = substr($npub, 6); } return PublicKey::fromBech32($npub)?->toHex() ?? throw new \InvalidArgumentException('Not a valid npub'); })((string) ($npub));
-                $hexPubkeys[]       = $hex;
-                $npubToHex[$npub]   = $hex;
+            $normalized = strtolower(trim((string) $npub));
+            try {
+                $hex = str_starts_with($normalized, 'npub1')
+                    ? PublicKey::fromBech32($normalized)?->toHex()
+                    : null;
+                if ($hex === null) {
+                    throw new \InvalidArgumentException('Missing or invalid npub');
+                }
+                $hexPubkeys[] = $hex;
+                $npubToHex[$npub] = $hex;
+            } catch (\Throwable $e) {
+                $logger->debug('Essayist members: skipping member with invalid npub', ['user_id' => $member->getId()]);
             }
         }
         $metadataMap = !empty($hexPubkeys) ? $redisCacheService->getMultipleMetadata($hexPubkeys, false) : [];
@@ -187,18 +146,17 @@ class EssayistController extends AbstractController
         foreach ($members as $member) {
             $npub = (string) $member->getNpub();
             $hex  = $npubToHex[$npub] ?? null;
-            $meta = $hex ? ($metadataMap[$hex] ?? null) : null;
+            if ($hex === null) {
+                continue;
+            }
+            $npub = PublicKey::fromHex($hex)->toBech32();
+            $meta = $metadataMap[$hex] ?? null;
             $std  = $meta ? (method_exists($meta, 'toStdClass') ? $meta->toStdClass() : $meta) : null;
 
             $lud16 = $member->getLud16() ?: ($std?->lud16 ?? null);
             if (is_array($lud16)) {
                 $lud16 = $lud16[0] ?? null;
             }
-            if (!$lud16) {
-                // Without a Lightning address we can't generate an invoice.
-                continue;
-            }
-
             $memberRoles = $member->getRoles();
             $isFollowed  = $hex !== null && isset($followSet[$hex]);
             $isEarlyBird = in_array(RolesEnum::ESSAYIST_EARLY_BIRD->value, $memberRoles, true);
@@ -230,84 +188,21 @@ class EssayistController extends AbstractController
         $isMember  = in_array(RolesEnum::ESSAYIST_MEMBER->value, $viewerRoles, true);
         $isAdmin   = in_array('ROLE_ADMIN', $viewerRoles, true);
 
-        // Effective expiry date that a payment made *now* would activate / confirm.
-        // Used by the template to render a precise "valid through …" hint.
-        $coverageThrough = \App\Service\Essayist\EssayistMembershipService::endOfNextMonth(new \DateTimeImmutable('now'));
-
-        $claimsToAttest = [];
-        if (str_starts_with(strtolower(trim((string) ((string) $viewer->getNpub()))), 'npub1')) {
-            try {
-                $viewerHex = (static function (string $npub): string { $npub = strtolower(trim($npub)); if (str_starts_with($npub, 'nostr:')) { $npub = substr($npub, 6); } return PublicKey::fromBech32($npub)?->toHex() ?? throw new \InvalidArgumentException('Not a valid npub'); })((string) ((string) $viewer->getNpub()));
-                $claimsToAttest = $claimRepository->findPendingForSponsorPubkey($viewerHex);
-            } catch (\Throwable $e) {
-                $logger->debug('Essayist members: failed loading pending attestation claims', ['error' => $e->getMessage()]);
-            }
-        }
-
         return $this->render('essayist/members.html.twig', [
             'members'         => $rows,
             'isLoggedIn'      => true,
             'isMember'        => $isMember,
             'isAdmin'         => $isAdmin,
-            'minimumSats'     => $membershipService->getMinimumSats(),
-            'coverageThrough' => $coverageThrough,
             'followCount'     => count($followSet),
-            'claimsToAttest'  => $claimsToAttest,
         ]);
     }
 
-    #[Route('/claims/{id}/attest', name: 'app_essayist_claim_attest', methods: ['POST'])]
-    public function attestClaim(
-        int $id,
-        Request $request,
-        EssayistZapClaimRepository $claimRepository,
-        EssayistZapClaimService $claimService,
-    ): Response {
-        /** @var User|null $viewer */
-        $viewer = $this->getUser();
-        if (!$viewer instanceof User) {
-            return $this->redirectToRoute('app_static_essayist', ['join_status' => 'login_required']);
-        }
-
-        if (!$this->isCsrfTokenValid('essayist_attest_claim_' . $id, (string) $request->request->get('_token'))) {
-            $this->addFlash('error', 'Invalid security token.');
-            return $this->redirectToRoute('app_essayist_members');
-        }
-
-        $claim = $claimRepository->find($id);
-        if ($claim === null) {
-            $this->addFlash('error', 'Claim not found.');
-            return $this->redirectToRoute('app_essayist_members');
-        }
-
-        $amount = $request->request->get('amount_sats');
-        $amountSats = is_numeric($amount) ? (int) $amount : null;
-        $eventId = trim((string) $request->request->get('attestation_event_id', ''));
-        $note = trim((string) $request->request->get('note', ''));
-
-        $ok = $claimService->attestByRecipient(
-            $claim,
-            $viewer,
-            $amountSats,
-            $eventId !== '' ? $eventId : null,
-            $note !== '' ? $note : null,
-        );
-
-        if ($ok) {
-            $this->addFlash('success', 'Payment confirmed. Membership has been extended for the payer.');
-        } else {
-            $this->addFlash('error', 'Could not confirm this claim. Ensure you are the zap recipient and provide an amount if missing.');
-        }
-
-        return $this->redirectToRoute('app_essayist_members');
-    }
-
     /**
-     * Members-only article feed, unavailable until trusted local provenance exists.
+     * Members-only article feed from the Essayist relay.
      * Admins can access as a preview regardless of membership status.
      */
     #[Route('/feed', name: 'app_essayist_feed', methods: ['GET'])]
-    public function feed(): Response {
+    public function feed(\App\Service\Essayist\EssayistFeedService $feedService, LoggerInterface $logger): Response {
         /** @var User|null $user */
         $user = $this->getUser();
 
@@ -322,12 +217,15 @@ class EssayistController extends AbstractController
             return $this->redirectToRoute('app_static_essayist', ['join_status' => 'access_denied']);
         }
 
-        return $this->render('essayist/feed.html.twig', [
-            'articles'        => [],
-            'authorsMetadata' => [],
-            'feedUnavailable' => true,
-            'isAdmin'         => $isAdmin,
-        ]);
+        try {
+            $data = $feedService->latest($user, 50);
+            $data['feedUnavailable'] = false;
+        } catch (\Throwable $e) {
+            $logger->warning('Essayist feed unavailable', ['error' => $e->getMessage()]);
+            $data = ['articles' => [], 'authorsMetadata' => [], 'feedUnavailable' => true];
+        }
+
+        return $this->render('essayist/feed.html.twig', $data + ['isAdmin' => $isAdmin]);
     }
 
     /**
@@ -407,6 +305,7 @@ class EssayistController extends AbstractController
         UserMuteListService $userMuteListService,
         ContentAuthorAccessPolicy $authorAccess,
         LoggerInterface $logger,
+        \App\Service\Essayist\EssayistFeedService $feedService,
     ): Response {
         /** @var User|null $user */
         $user = $this->getUser();
@@ -432,7 +331,13 @@ class EssayistController extends AbstractController
         }
 
         if ($tab !== 'activity') {
-            return $this->render('essayist/tabs/_unavailable.html.twig');
+            try {
+                $data = $feedService->tab($user, $tab);
+                return $this->render('essayist/tabs/_' . $tab . '.html.twig', $data + ['isLoggedIn' => true]);
+            } catch (\Throwable $e) {
+                $logger->warning('Essayist tab unavailable', ['tab' => $tab, 'error' => $e->getMessage()]);
+                return $this->render('essayist/tabs/_unavailable.html.twig');
+            }
         }
 
         try {

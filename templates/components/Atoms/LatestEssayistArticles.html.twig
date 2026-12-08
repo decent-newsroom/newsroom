@@ -1,1 +1,19 @@
-<p role="status">{{ 'essayist.feed.unavailable'|trans }}</p>
+{% if unavailable %}
+    <p role="status">{{ 'essayist.feed.unavailable'|trans }}</p>
+{% elseif articles is not empty %}
+    <div class="essayist-latest-essays">
+        <h3 class="essayist-latest-essays__heading">{{ 'essayist.home.latestEssays.heading'|trans }}</h3>
+        <ul class="essayist-latest-essays__list">
+            {% for article in articles %}
+                <li class="essayist-latest-essays__item">
+                    <a href="{{ path('app_essayist_read', {eventId: article.id}) }}" class="essayist-latest-essays__link" data-turbo-frame="_top">
+                        <span class="essayist-latest-essays__title">{{ article.title }}</span>
+                        {% if article.authorName %}
+                            <span class="essayist-latest-essays__meta">{{ article.authorName }} · <time datetime="{{ article.createdAt|date('c') }}">{{ article.createdAt|date('d M') }}</time></span>
+                        {% endif %}
+                    </a>
+                </li>
+            {% endfor %}
+        </ul>
+    </div>
+{% endif %}

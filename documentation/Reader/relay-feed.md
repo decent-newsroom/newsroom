@@ -12,10 +12,11 @@ cost are unknown; this decision is not based on a claimed usage metric.
 The public relay suggestion form, Essayist keepalive endpoint and live updates
 have no replacement. `/relay-feed` and its descendants return an empty HTTP
 410 tombstone for all methods, without invoking profile or relay work.
-Essayist's relay-backed article feed, personalized article tabs and latest
-sidebar are unavailable until a trusted local source is available; local
-member activity, membership, relay ingestion, and other relay infrastructure
-remain in service.
+Essayist's dedicated article feed, personalized article tabs and latest
+sidebar were subsequently restored using the internal Essayist relay as their
+source. This does not restore the retired shared live stream or generic raw
+relay feed. Local member activity, membership, relay ingestion, and other
+relay infrastructure remain in service.
 
 ## Data fate
 

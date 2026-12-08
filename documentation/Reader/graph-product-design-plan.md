@@ -9,6 +9,10 @@ gate subscriptions through Updates Pro are superseded, including the
 five-source free limit and paid-only collection access. The remaining paid
 services are separate products.
 
+Essayist supersession: [Essayist membership](../Essayist/essayist.md) now
+requires an approved request, not a payment or renewal. References below to
+contribution-based membership and expiry describe the earlier design snapshot.
+
 Implementation update, 16 November 2026: the [unified discovery and author
 streams](home-feed-logged-in.md) apply the shared navigation/preview styling and
 editorial direction. The requested single home and mixed profile streams
@@ -375,6 +379,6 @@ Evaluate task success with a small set of readers, curators, and writers: find a
 | Copy | All `translations/messages.{locale}.yaml`, homepage/static metadata, README, onboarding, manifest |
 | Paid offerings and account overview | `templates/static/pricing.html.twig`, `templates/settings/tabs/_subscriptions.html.twig`, `templates/subscription/`, subscription controllers and service/enum terms |
 | Paid update boundaries | `src/Service/Update/UpdateAccessService.php`, `UpdateProService.php`, `src/Enum/UpdateProTier.php` |
-| Membership and member previews | `src/Service/Essayist/EssayistMembershipService.php`, current Essayist controllers/templates, Article entitlement policy and membership relay gateway |
+| Membership and member previews | `src/Controller/Administration/EssayistAdminController.php`, current Essayist controllers/templates, Article entitlement policy and membership relay gateway |
 
 Apply the relevant repository skills when implementing components, Stimulus behavior, translations, event-surface migrations, or viewers. Keep one changelog item per delivered feature/fix. This proposal itself does not warrant a feature release claim.

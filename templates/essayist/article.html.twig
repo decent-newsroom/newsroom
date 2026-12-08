@@ -1,0 +1,23 @@
+{% extends 'layout.html.twig' %}
+
+{% block title %}{{ article.title }} — {{ brand_name }}{% endblock %}
+
+{% block body %}
+    <article class="w-container">
+        <div class="card heading">
+            <div class="card-header"><h1 class="card-title">{{ article.title }}</h1></div>
+            <div class="byline">
+                <span>{{ 'text.by'|trans }} <a href="{{ path('author-profile', {npub: article.npub}) }}">{{ author.display_name|default(author.name|default(article.npub)) }}</a></span>
+                <time datetime="{{ (article.publishedAt ?? article.createdAt)|date('c') }}">{{ (article.publishedAt ?? article.createdAt)|date('F j, Y') }}</time>
+            </div>
+        </div>
+        <div class="card-body">
+            {% if article.summary %}<p class="lede">{{ article.summary }}</p>{% endif %}
+            {% if article.image %}<div class="article__image"><img src="{{ article.image }}" alt="{{ article.title }}"></div>{% endif %}
+            <div class="article-main" data-controller="utility--katex" data-utility--katex-display-value="true">{{ content|raw }}</div>
+            {% if article.topics %}
+                <div class="tags">{% for topic in article.topics %}<a href="{{ path('topics', {tag: topic|url_encode}) }}" class="tag">#{{ topic }}</a>{% endfor %}</div>
+            {% endif %}
+        </div>
+    </article>
+{% endblock %}

@@ -233,87 +233,62 @@ roadmap:
 essayist:
     promo:
         eyebrow:
-            prelaunch: 'Accesso Anticipato'
-            launched: 'Novità'
+            launched: 'Comunità'
         heading:
-            prelaunch: 'Essayist apre il 1° giugno. Un relay value-for-value per saggi, creato per lettrici e lettori a cui mancano la scrittura ponderata e le comunità che le crescono intorno. Scopri autori indipendenti, segui le idee nel web aperto e sostieni direttamente il lavoro che conta per te. Ottieni accesso gratuito per tutto il mese di giugno.'
-            launched: 'Essayist — un relay esclusivo per membri dedicato alla scrittura lunga.'
+            launched: 'Essayist — una comunità per testi lunghi.'
         cta:
-            prelaunch: 'Rivendica il tuo giugno gratuito'
-            launched: 'Unisciti a Essayist'
+            launched: 'Richiedi accesso'
         learnMore: 'Scopri di più'
     landing:
         title: 'Essayist'
         hero:
-            eyebrow: 'Relay finanziato dagli iscritti'
+            eyebrow: 'Essayist'
             heading: 'Un relay curato dalla community per saggi.'
-            lede: "Essayist è un relay per la scrittura di formato lungo. Per ottenere l'accesso, fai un piccolo contributo mensile a un membro esistente a tua scelta. I membri ottengono anche una pagina principale personalizzata basata sui loro preferiti, seguiti e interessi."
+            lede: 'Essayist è una comunità per testi lunghi. Richiedi accesso per la valutazione degli amministratori. I membri possono esplorare una pagina personalizzata.'
             ctaAnon: 'Accedi per unirti'
             ctaLoggedIn: 'Diventa membro'
             ctaMember: 'Visita la pagina principale'
-            ctaEarlyBirdConfirmed: 'Accesso anticipato confermato ✓'
+            ctaAdmin: 'Anteprima amministratore'
             secondaryCta: 'Come funziona'
         status:
             memberLabel: 'Membri attivi'
-            memberBody: 'Membri attivi. Il loro mese è attivo; possono leggere e pubblicare.'
+            memberBody: 'I membri possono leggere e pubblicare.'
             renewalLabel: 'Abbonamento'
-            renewalBody: 'Contribuire questo mese ti dà accesso per il mese successivo. Rinnova ogni mese per rimanere.'
-            countdownLabel: 'Il relay va online tra'
-            countdownBody: 'Iscriviti ora e ottieni tutto il mese di giugno gratuitamente.'
-            countdownDays: 'g'
-            countdownHours: 'h'
-            countdownMinutes: 'min'
-            countdownSeconds: 's'
+            renewalBody: 'La membership non richiede pagamenti ricorrenti né rinnovi programmati.'
         how:
             eyebrow: 'Come funziona'
-            heading: 'Cinque passi'
+            heading: 'Tre passi'
             step1:
                 title: 'Accedi'
                 body: 'Usa la tua chiave Nostr. Non è necessario un account separato.'
             step2:
-                title: 'Paga la tariffa del relay'
-                body: "Una tariffa di inizializzazione una tantum di 100 sat aggiunge la tua chiave pubblica al relay. Gli early bird che si iscrivono prima del %deadline% sono esentati da questa tariffa."
+                title: 'Richiedi accesso'
+                body: 'Invia una richiesta di membership per la valutazione degli amministratori.'
             step3:
-                title: 'Contribuisci ai membri'
-                body: 'Scegli tra i membri attuali e invia a qualcuno 2000 sats.'
-            step4:
-                title: 'Ottieni un mese di accesso'
-                body: 'Una volta verificato il tuo contributo, la tua chiave pubblica ha accesso completo: scrivi sul relay e leggi la tua pagina principale personalizzata per membri.'
-            step5:
-                title: 'Rinnova per restare'
-                body: "L'abbonamento dura un mese. Contribuisci di nuovo per rinnovare. Se scade, il tuo accesso termina. Puoi riscriverti seguendo i passaggi di registrazione."
+                title: 'Entra nella comunità'
+                body: 'Dopo l’approvazione puoi leggere e pubblicare. Gli zap ai membri sono facoltativi.'
         join:
             eyebrow: 'Iscriviti'
             heading: "Richiedi l'accesso"
-            anonBody: "Accedi con il tuo account Nostr per richiedere l'iscrizione anticipata."
+            anonBody: 'Accedi con il tuo account Nostr per richiedere la membership.'
             anonCta: 'Accedi'
             loggedInBody: "Clicca qui sotto per richiedere l'iscrizione."
             requestCta: 'Richiedi abbonamento'
             memberBody: 'Il tuo abbonamento è attivo. Puoi scrivere sul relay e accedere alla tua pagina principale personalizzata.'
             memberCta: 'Visita la pagina principale'
-            pendingBody: 'La tua richiesta è in attesa di revisione. Riceverai una notifica una volta attivato il tuo accesso.'
+            pendingBody: 'La tua richiesta è in attesa di valutazione da parte degli amministratori.'
             status:
                 request_created: 'Richiesta ricevuta.'
                 already_member: 'Il tuo abbonamento è già attivo.'
-                already_pending: 'La tua richiesta è già in attesa di verifica.'
+                already_pending: 'La tua richiesta è già in attesa di valutazione.'
                 invalid_csrf: 'Richiesta fallita a causa di un token di sicurezza non valido. Riprova.'
                 login_required: "Accedi prima per richiedere l'abbonamento."
-                early_bird_claimed: 'Sei dentro per giugno. Il relay va online il %launch_date% — benvenuto tra i membri.'
-                already_early_bird: 'Hai già rivendicato il tuo posto per accesso anticipato.'
-            opensHint: 'Apre il %launch_date%'
-        earlybird:
-            eyebrow: 'Accesso Anticipato'
-            heading: 'Giugno è nostro regalo.'
-            body: 'Il relay va online il %launch_date%. Iscriviti ora e ottieni tutto il mese di giugno gratuitamente — nessun costo, nessun obbligo. Rivendica il tuo posto e sarai membro dal primo giorno.'
-            deadline: 'Accesso gratuito disponibile fino al %deadline%.'
-            ctaClaim: 'Rivendica il tuo giugno gratuito'
-            ctaAnon: 'Accedi per rivendicare il tuo posto'
-            confirmedBody: 'Sei dentro. A presto il %launch_date%.'
+                access_denied: 'Richiedi la membership per vedere la directory.'
         model:
             eyebrow: 'Il modello'
-            heading: "L'iscrizione si sostiene da sola."
-            paragraph1: "Il denaro scorre tra i membri, non attraverso una piattaforma. Tutti i partecipanti sono sia potenziali destinatari che contributori. L'operatore del relay facilita l'accesso e mantiene il relay in funzione — non agisce come guardiano editoriale."
-            paragraph2: "Il relay applica una tariffa di inizializzazione una tantum di 100 sat per diventare membro. La tariffa iniziale è azzerata per i primi iscritti che si iscrivono prima del %deadline%."
+            heading: 'Una comunità di scrittori'
+            paragraph1: 'Gli amministratori valutano le richieste e concedono accesso ai membri.'
+            paragraph2: 'Gli zap sono un sostegno facoltativo e non concedono la membership.'
         faq:
             eyebrow: 'FAQ'
             heading: 'Domande frequenti'
@@ -321,25 +296,26 @@ essayist:
             a1: 'Tutti coloro che hanno accesso attivo sono iscritti.'
             q2: 'Posso solo leggere senza pubblicare?'
             a2: "Sì. L'accesso è accesso. Non sei obbligato a pubblicare nulla."
-            q3: 'Cosa succede se smetto di pagare?'
-            a3: 'Il tuo accesso scade. Puoi riunirti in qualsiasi momento contribuendo di nuovo.'
-            q4: 'Chi decide cosa è accettabile pubblicare?'
-            a4: "L'operatore del relay può rimuovere contenuti e/o l'accesso in casi estremi (ad es., contenuti illegali ai sensi della legge applicabile), ma non vi è alcuno standard editoriale da soddisfare."
-            q5: 'È un paywall?'
-            a5: 'Non nel senso centrato sulla piattaforma. Nessun denaro passa attraverso la piattaforma. Va agli altri membri. Cosa viene pubblicato qui, e quando, è una scelta di ogni autore. Se decidono di dare agli iscritti Essayist accesso anticipato prima di pubblicare altrove, il relay diventa uno strato di primo accesso — un paywall per scelta, non per design.'
-            q6: 'Posso semplicemente scambiare zap con un amico?'
-            a6: 'Puoi. Ma questo è un esperimento di valore per valore. Trattalo di conseguenza.'
+            q3: 'La membership va rinnovata?'
+            a3: 'No. La membership è a tempo indeterminato, salvo decisioni degli amministratori.'
+    members:
+        title: 'Membri Essayist'
+        heading: 'Membri Essayist'
+        lede: 'Scopri i membri. Gli zap sono facoltativi e non concedono la membership.'
+        alreadyMember: 'Sei già membro di Essayist.'
+        empty: 'Non ci sono ancora membri in elenco.'
+        footnote: 'Gli zap sono un sostegno facoltativo ai membri.'
+        badge:
+            follow: 'Segui'
+            earlybird: 'Membro iniziale'
     feed:
         title: 'Feed Essayist'
-        unavailable: 'I feed degli articoli Essayist non sono disponibili mentre vengono preparati dati locali verificati. La visita a questa pagina non interroga alcun relay.'
+        unavailable: 'Il feed Essayist non è al momento disponibile. Riprova più tardi.'
         heading: 'Essayist'
         subheading: 'Ultimi articoli dai membri.'
         empty: 'Nessun articolo ancora. Sii il primo a pubblicare sul relay Essayist.'
         backToLanding: 'Informazioni su Essayist'
         adminNotice: 'Anteprima amministratore — stai visualizzando questo feed come amministratore, non come membro.'
-    claim:
-        heading: 'Richiedi il tuo zap'
-        description: 'Hai pagato un abbonamento ma non lo vedi ancora? Invia la tua richiesta qui sotto.'
     home:
         title: 'Essayist'
         heading: 'Il tuo feed Essayist'
@@ -1584,7 +1560,7 @@ translation_helper:
     local_unavailable: 'L’articolo non è disponibile localmente.'
     unsupported_kind: 'Sono supportate solo le coordinate di articoli lunghi.'
 
-essayist.feed.unavailable: 'I feed di articoli Essayist non sono disponibili finché non sono disponibili dati Essayist locali verificati. Questa pagina non interroga i relay.'
+essayist.feed.unavailable: 'Il feed Essayist non è al momento disponibile. Riprova più tardi.'
 media.local.credentials_unavailable: 'Impossibile elaborare le credenziali.'
 media.follows.local_unavailable: 'La tua lista di profili seguiti non è ancora disponibile localmente.'
 media.follows.local_load_failed: 'Impossibile caricare localmente la lista dei profili seguiti o i media.'

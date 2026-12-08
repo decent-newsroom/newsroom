@@ -7,10 +7,7 @@
         <div class="essayist-members__header">
             <h1>{{ 'essayist.members.heading'|trans }}</h1>
             <p class="essayist-members__lede">
-                {{ 'essayist.members.lede'|trans({
-                    '%min%': minimumSats|number_format,
-                    '%through%': coverageThrough|format_date('long')
-                }) }}
+                {{ 'essayist.members.lede'|trans }}
             </p>
 
             {% if isMember %}
@@ -23,54 +20,6 @@
                 </div>
             {% endif %}
         </div>
-
-        {# Claim zap form for logged-in users #}
-        {% if app.user %}
-            <div class="essayist-members__claim-section">
-                <h2 class="essayist-members__claim-title">{{ 'essayist.claim.heading'|trans }}</h2>
-                <p class="essayist-members__claim-description">{{ 'essayist.claim.description'|trans }}</p>
-                <twig:Molecules:EssayistClaimZapButton />
-            </div>
-        {% endif %}
-
-        {% if claimsToAttest is defined and claimsToAttest is not empty %}
-            <div class="essayist-members__claim-section">
-                <h2 class="essayist-members__claim-title">Confirm incoming membership payments</h2>
-                <p class="essayist-members__claim-description">
-                    These users claim they paid your wallet. Confirming acts like a superchat-style recipient attestation and grants membership.
-                </p>
-
-                <ul class="essayist-members__claims-to-attest">
-                    {% for claim in claimsToAttest %}
-                        <li class="essayist-members__claims-to-attest-item">
-                            <div>
-                                <p><strong>Payer:</strong> <code>{{ claim.payerPubkey|toNpub }}</code></p>
-                                {% if claim.claimedAmountSats %}
-                                    <p><strong>Claimed:</strong> {{ claim.claimedAmountSats|number_format }} sats</p>
-                                {% endif %}
-                                {% if claim.bolt11Invoice %}
-                                    <p><strong>Invoice:</strong> <code>{{ claim.bolt11Invoice|slice(0, 42) ~ '...' }}</code></p>
-                                {% endif %}
-                                {% if claim.zapReceiptEventId %}
-                                    <p><strong>Receipt ID:</strong> <code>{{ claim.zapReceiptEventId }}</code></p>
-                                {% endif %}
-                            </div>
-
-                            <form method="post" action="{{ path('app_essayist_claim_attest', {id: claim.id}) }}" class="essayist-members__attest-form">
-                                <input type="hidden" name="_token" value="{{ csrf_token('essayist_attest_claim_' ~ claim.id) }}">
-                                <label for="essayist-claim-amount-{{ claim.id }}" class="hidden">Amount sats (optional)</label>
-                                <input id="essayist-claim-amount-{{ claim.id }}" type="number" name="amount_sats" min="1" step="100" placeholder="Amount sats (optional)">
-                                <label for="essayist-claim-attestation-{{ claim.id }}" class="hidden">Optional kind:9741 event id</label>
-                                <input id="essayist-claim-attestation-{{ claim.id }}" type="text" name="attestation_event_id" maxlength="64" placeholder="Optional kind:9741 event id">
-                                <label for="essayist-claim-note-{{ claim.id }}" class="hidden">Optional note</label>
-                                <input id="essayist-claim-note-{{ claim.id }}" type="text" name="note" maxlength="255" placeholder="Optional note">
-                                <button type="submit" class="btn btn--primary">Confirm payment</button>
-                            </form>
-                        </li>
-                    {% endfor %}
-                </ul>
-            </div>
-        {% endif %}
 
         {% if members is empty %}
             <p class="essayist-members__empty">{{ 'essayist.members.empty'|trans }}</p>
@@ -101,15 +50,16 @@
                             {% if m.about %}
                                 <p class="essayist-members__about">{{ m.about|u.truncate(180, '…') }}</p>
                             {% endif %}
-                            <p class="essayist-members__lud16"><code>{{ m.lud16 }}</code></p>
+                            {% if m.lud16 %}
+                                <p class="essayist-members__lud16"><code>{{ m.lud16 }}</code></p>
+                            {% endif %}
                         </div>
                         <div class="essayist-members__action">
-                            {% if app.user.userIdentifier != (m.pubkey|toNpub) %}
+                            {% if m.lud16 and m.pubkey and app.user.userIdentifier != m.npub %}
                                 <twig:Molecules:ZapButton
                                     recipientPubkey="{{ m.pubkey }}"
                                     recipientLud16="{{ m.lud16 }}"
                                     :initialAmount="1000"
-                                    :enableMembershipClaim="true"
                                 />
                             {% endif %}
                         </div>
@@ -119,14 +69,10 @@
         {% endif %}
 
         <p class="essayist-members__footnote">
-            {{ 'essayist.members.footnote'|trans({
-                '%min%': minimumSats|number_format,
-                '%through%': coverageThrough|format_date('long')
-            }) }}
+            {{ 'essayist.members.footnote'|trans }}
         </p>
     </section>
 {% endblock %}
-
 
 
 

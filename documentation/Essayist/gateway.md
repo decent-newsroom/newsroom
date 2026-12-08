@@ -424,4 +424,4 @@ If strfry logs `Protected event and no serviceUrl configured`, check that the pu
 
 Unauthenticated HTTP GET requests are proxied to strfry, including NIP-11 metadata requests and ordinary browser requests. That HTTP behavior does not bypass WebSocket membership authentication.
 
-Membership grants and revocations update the Redis cache. The `essayist:expire-memberships` cron calls `expireLapsed()`, which revokes cached membership; this is implemented, not an outstanding gateway task.
+Administrative approvals and revocations update the Redis cache. Membership does not expire on a payment schedule; explicit revocation invalidates the cache and disconnects active relay sessions.

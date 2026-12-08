@@ -14,7 +14,10 @@
             <p>{{ 'essayist.home.follows.noArticlesHint'|trans }}</p>
         </div>
     {% else %}
-        <twig:Organisms:CardList :list="articles" :authorsMetadata="authorsMetadata" class="article-list" />
+        <div class="article-list">
+            {% for article in articles %}
+                {% include 'essayist/_article_card.html.twig' with {article: article, authorsMetadata: authorsMetadata} only %}
+            {% endfor %}
+        </div>
     {% endif %}
 </turbo-frame>
-

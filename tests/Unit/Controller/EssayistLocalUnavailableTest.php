@@ -20,15 +20,16 @@ use Symfony\Component\HttpFoundation\Response;
 final class EssayistLocalUnavailableTest extends TestCase
 {
     /** @dataProvider entitledRoles */
-    public function testFeedUnavailableForMembersAndAdmins(array $roles): void
+    public function testFeedReadsRelayForMembersAndAdmins(array $roles): void
     {
         $controller = $this->controller($roles);
+        $feed = $this->createMock(\App\Service\Essayist\EssayistFeedService::class);
+        $feed->expects(self::once())->method('latest')->willReturn(['articles' => [(object) ['title' => 'Relay']], 'authorsMetadata' => []]);
         $controller->expects(self::once())->method('render')->with(
             'essayist/feed.html.twig',
-            self::callback(static fn (array $data): bool => $data['feedUnavailable']
-                && $data['articles'] === [] && $data['authorsMetadata'] === []),
-        )->willReturn(new Response('unavailable'));
-        self::assertSame('unavailable', $controller->feed()->getContent());
+            self::callback(static fn (array $data): bool => !$data['feedUnavailable'] && count($data['articles']) === 1),
+        )->willReturn(new Response('relay'));
+        self::assertSame('relay', $controller->feed($feed, new NullLogger())->getContent());
     }
 
     public function entitledRoles(): array
@@ -39,6 +40,18 @@ final class EssayistLocalUnavailableTest extends TestCase
         ];
     }
 
+    public function testRelayFailureIsNotReportedAsAnEmptyFeed(): void
+    {
+        $controller = $this->controller([RolesEnum::ESSAYIST_MEMBER->value]);
+        $feed = $this->createMock(\App\Service\Essayist\EssayistFeedService::class);
+        $feed->method('latest')->willThrowException(new \RuntimeException('relay offline'));
+        $controller->expects(self::once())->method('render')->with(
+            'essayist/feed.html.twig',
+            self::callback(static fn (array $data): bool => $data['feedUnavailable'] && $data['articles'] === []),
+        )->willReturn(new Response('unavailable'));
+        self::assertSame('unavailable', $controller->feed($feed, new NullLogger())->getContent());
+    }
+
     /** @dataProvider deniedRoles */
     public function testFeedPreservesEntitlement(?array $roles, string $reason): void
     {
@@ -47,7 +60,9 @@ final class EssayistLocalUnavailableTest extends TestCase
         $controller->expects(self::once())->method('redirectToRoute')
             ->with('app_static_essayist', ['join_status' => $reason])
             ->willReturn(new RedirectResponse('/essayist'));
-        self::assertInstanceOf(RedirectResponse::class, $controller->feed());
+        $feed = $this->createMock(\App\Service\Essayist\EssayistFeedService::class);
+        $feed->expects(self::never())->method('latest');
+        self::assertInstanceOf(RedirectResponse::class, $controller->feed($feed, new NullLogger()));
     }
 
     public function deniedRoles(): array
@@ -60,12 +75,12 @@ final class EssayistLocalUnavailableTest extends TestCase
     }
 
     /** @dataProvider disabledTabs */
-    public function testCuratedTabsDoNotReadOrDispatch(string $tab, array $roles): void
+    public function testCuratedTabsReadRelay(string $tab, array $roles): void
     {
         $controller = $this->controller($roles);
         $controller->expects(self::once())->method('render')
-            ->with('essayist/tabs/_unavailable.html.twig')
-            ->willReturn(new Response('unavailable'));
+            ->with('essayist/tabs/_' . $tab . '.html.twig')
+            ->willReturn(new Response('relay'));
         $events = $this->createMock(\App\Repository\EventRepository::class);
         $events->expects(self::never())->method('findByFilter');
         $users = $this->createMock(\App\Repository\UserEntityRepository::class);
@@ -79,8 +94,10 @@ final class EssayistLocalUnavailableTest extends TestCase
         $mutes->expects(self::never())->method('getMutedPubkeysStrict');
         $access = $this->createMock(ContentAuthorAccessPolicy::class);
         $access->expects(self::never())->method('suppressedPubkeys');
-        self::assertSame('unavailable', $controller->homeFeedTab(
-            $tab, $activity, $mutes, $access, new NullLogger(),
+        $feed = $this->createMock(\App\Service\Essayist\EssayistFeedService::class);
+        $feed->expects(self::once())->method('tab')->with(self::isInstanceOf(User::class), $tab)->willReturn(['articles' => []]);
+        self::assertSame('relay', $controller->homeFeedTab(
+            $tab, $activity, $mutes, $access, new NullLogger(), $feed,
         )->getContent());
     }
 
@@ -113,7 +130,7 @@ final class EssayistLocalUnavailableTest extends TestCase
         );
         $controller->homeFeedTab(
             'activity', $activity, $this->createMock(UserMuteListService::class),
-            $this->createMock(ContentAuthorAccessPolicy::class), new NullLogger(),
+            $this->createMock(ContentAuthorAccessPolicy::class), new NullLogger(), $this->createMock(\App\Service\Essayist\EssayistFeedService::class),
         );
     }
 
@@ -144,7 +161,7 @@ final class EssayistLocalUnavailableTest extends TestCase
                 && $data['activity'][0]['event']->getPubkey() === $viewer),
         )->willReturn(new Response('local'));
         self::assertSame('local', $controller->homeFeedTab(
-            'activity', $activity, $mutes, $access, new NullLogger(),
+            'activity', $activity, $mutes, $access, new NullLogger(), $this->createMock(\App\Service\Essayist\EssayistFeedService::class),
         )->getContent());
     }
 
@@ -192,7 +209,7 @@ final class EssayistLocalUnavailableTest extends TestCase
             ->with('essayist/tabs/_unavailable.html.twig')->willReturn(new Response('unavailable'));
         self::assertSame('unavailable', $controller->homeFeedTab(
             'activity', $activity, $mutes,
-            $this->createMock(ContentAuthorAccessPolicy::class), new NullLogger(),
+            $this->createMock(ContentAuthorAccessPolicy::class), new NullLogger(), $this->createMock(\App\Service\Essayist\EssayistFeedService::class),
         )->getContent());
     }
 

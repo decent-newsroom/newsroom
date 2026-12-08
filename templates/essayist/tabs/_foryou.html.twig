@@ -18,10 +18,9 @@
                 {% if article.slug is not empty and article.title is not empty %}
                     {% set coord = article.pubkey ~ ':' ~ article.slug %}
                     {% set labels = sourceLabels[coord]|default([]) %}
-                    <twig:Molecules:Card :article="article" :authors_metadata="authorsMetadata" :source_labels="labels" />
+                    {% include 'essayist/_article_card.html.twig' with {article: article, authorsMetadata: authorsMetadata, sourceLabels: labels} only %}
                 {% endif %}
             {% endfor %}
         </div>
     {% endif %}
 </turbo-frame>
-

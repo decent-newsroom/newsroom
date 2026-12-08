@@ -21,8 +21,6 @@ The `cron` Docker service runs the schedule in `docker/cron/crontab`. Scripts in
 | At minutes 0 and 59 each hour | `updates-pro:expire-subscriptions` | Maintain historical Updates Pro expiry state and clean up obsolete roles |
 | Every 5 minutes | `vanity:check-receipts` | Vanity name payment checks |
 | Daily at 01:00 | `vanity:process-expired` | Release expired vanity names |
-| Every 5 minutes | `essayist:check-zap-receipts` | Essayist membership receipts |
-| First day of each month at 00:05 | `essayist:expire-memberships` | Expire monthly memberships |
 | Every 10 minutes | `app:cache-sitemap` | XML sitemap cache |
 
 Times follow the cron container's clock. The `*/59` minute expression is minutes 0 and 59 of each hour, not a fixed 59-minute interval.

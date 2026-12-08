@@ -135,11 +135,6 @@
                             <td><code class="essayist-code">{{ entry.npub|shortenNpub }}</code></td>
                             <td>
                                 <strong>{{ entry.articleCount }}</strong>
-                                {% if entry.articleCount >= 3 %}
-                                    <span class="essayist-badge essayist-badge--ok">✓ eligible</span>
-                                {% else %}
-                                    <span class="essayist-badge essayist-badge--warn">below threshold</span>
-                                {% endif %}
                             </td>
                             <td>
                                 <form action="{{ path('admin_essayist_approve', { id: entry.user.id }) }}"
@@ -298,4 +293,3 @@
 }
 </style>
 {% endblock %}
-

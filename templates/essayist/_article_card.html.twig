@@ -1,0 +1,37 @@
+{% set user = authorsMetadata[article.pubkey]|default(null) %}
+{% set displayDate = article.publishedAt ?? article.createdAt %}
+<article class="card article-card{% if not article.image %} article-card--text-only{% endif %}"
+         data-article-id="{{ article.id }}" data-uuid="{{ article.id }}"
+         data-coordinate="30023:{{ article.pubkey }}:{{ article.slug }}" data-npub="{{ article.npub }}">
+    <div class="article-card__body">
+        <div class="article-card__content">
+            <div class="metadata">
+                <span>{{ 'text.by'|trans }} <twig:Molecules:UserFromNpub :user="user" :ident="article.pubkey" /></span>
+                <span><time datetime="{{ displayDate|date('c') }}">{{ displayDate|date('M j, Y') }}</time></span>
+            </div>
+            <h2 class="card-title line-clamp-5"><a class="article-card__title-link" href="{{ path('app_essayist_read', {eventId: article.id}) }}" data-turbo-frame="_top">{{ article.title }}</a></h2>
+            {% if article.summary %}<p class="lede line-clamp-5" data-controller="utility--katex" data-utility--katex-display-value="false">{{ article.summary }}</p>{% endif %}
+        </div>
+        {% if article.image %}
+            <figure class="article-card__media"><img src="{{ article.image }}" alt="{{ 'card.coverImageAlt'|trans({'%title%': article.title}) }}" loading="lazy" decoding="async"></figure>
+        {% endif %}
+    </div>
+    <div class="card-footer">
+        {% for label in sourceLabels|default([]) %}
+            <span class="source-badge source-badge--{{ label }}">{{ ('home_feed.source.' ~ label)|trans }}</span>
+        {% endfor %}
+        {% if app.user %}
+            <button type="button" class="card-bookmark-btn" data-controller="ui--card-bookmark"
+                    data-ui--card-bookmark-target="button" data-action="click->ui--card-bookmark#toggle"
+                    data-ui--card-bookmark-coordinate-value="30023:{{ article.pubkey }}:{{ article.slug }}"
+                    data-ui--card-bookmark-bookmark-fetch-url-value="{{ path('api_bookmarks_current') }}"
+                    data-ui--card-bookmark-bookmark-publish-url-value="{{ path('api_bookmarks_publish') }}"
+                    data-ui--card-bookmark-add-label-value="{{ 'bookmark.add'|trans|e('html_attr') }}"
+                    data-ui--card-bookmark-remove-label-value="{{ 'bookmark.remove'|trans|e('html_attr') }}"
+                    title="{{ 'bookmark.add'|trans }}">
+                {{ ux_icon('iconoir:bookmark', {class: 'icon', 'data-ui--card-bookmark-target': 'icon'}) }}
+                <span data-ui--card-bookmark-target="label">{{ 'bookmark.add'|trans }}</span>
+            </button>
+        {% endif %}
+    </div>
+</article>

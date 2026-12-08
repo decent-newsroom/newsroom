@@ -3,8 +3,6 @@
 {% block title %}{{ 'essayist.landing.title'|trans }} | {{ brand_name }}{% endblock %}
 
 {% block body %}
-    {%- set fmt_launch   = launchDate|format_date('long') -%}
-    {%- set fmt_deadline = earlyBirdDeadline|format_date('long') -%}
     <main class="essayist-page" data-controller="utility--login-modal">
         <section class="essayist-hero">
             <div class="essayist-shell">
@@ -15,7 +13,7 @@
                     {% if isMember %}
                         <a class="btn btn--primary" href="{{ path('app_essayist_home') }}">{{ 'essayist.landing.hero.ctaMember'|trans }}</a>
                     {% elseif isAdmin|default(false) %}
-                        <a class="btn btn--primary" href="{{ path('app_essayist_home') }}">Admin preview</a>
+                        <a class="btn btn--primary" href="{{ path('app_essayist_home') }}">{{ 'essayist.landing.hero.ctaAdmin'|trans }}</a>
                     {% elseif app.user %}
                         {% if isPending %}
                             <span class="btn btn--disabled" aria-disabled="true">{{ 'essayist.landing.join.pendingBody'|trans }}</span>
@@ -61,19 +59,11 @@
                         </li>
                         <li>
                             <strong>{{ 'essayist.landing.how.step2.title'|trans }}</strong>
-                            <p>{{ 'essayist.landing.how.step2.body'|trans({'%deadline%': fmt_deadline}) }}</p>
+                            <p>{{ 'essayist.landing.how.step2.body'|trans }}</p>
                         </li>
                         <li>
                             <strong>{{ 'essayist.landing.how.step3.title'|trans }}</strong>
                             <p>{{ 'essayist.landing.how.step3.body'|trans }}</p>
-                        </li>
-                        <li>
-                            <strong>{{ 'essayist.landing.how.step4.title'|trans }}</strong>
-                            <p>{{ 'essayist.landing.how.step4.body'|trans }}</p>
-                        </li>
-                        <li>
-                            <strong>{{ 'essayist.landing.how.step5.title'|trans }}</strong>
-                            <p>{{ 'essayist.landing.how.step5.body'|trans }}</p>
                         </li>
                     </ol>
                 </div>
@@ -89,7 +79,7 @@
                 <div>
                     {% if joinStatus %}
                         <div class="essayist-alert {{ joinStatus in ['request_created'] ? 'essayist-alert--success' : 'essayist-alert--info' }}">
-                            {{ ('essayist.landing.join.status.' ~ joinStatus)|trans({'%launch_date%': fmt_launch, '%deadline%': fmt_deadline}) }}
+                            {{ ('essayist.landing.join.status.' ~ joinStatus)|trans }}
                         </div>
                     {% endif %}
 
@@ -128,7 +118,7 @@
                 </div>
                 <div class="essayist-copy">
                     <p>{{ 'essayist.landing.model.paragraph1'|trans }}</p>
-                    <p>{{ 'essayist.landing.model.paragraph2'|trans({'%deadline%': fmt_deadline}) }}</p>
+                    <p>{{ 'essayist.landing.model.paragraph2'|trans }}</p>
                 </div>
             </div>
         </section>
@@ -150,14 +140,6 @@
                         <dt>{{ 'essayist.landing.faq.q3'|trans }}</dt>
                         <dd>{{ 'essayist.landing.faq.a3'|trans }}</dd>
 
-                        <dt>{{ 'essayist.landing.faq.q4'|trans }}</dt>
-                        <dd>{{ 'essayist.landing.faq.a4'|trans }}</dd>
-
-                        <dt>{{ 'essayist.landing.faq.q5'|trans }}</dt>
-                        <dd>{{ 'essayist.landing.faq.a5'|trans }}</dd>
-
-                        <dt>{{ 'essayist.landing.faq.q6'|trans }}</dt>
-                        <dd>{{ 'essayist.landing.faq.a6'|trans }}</dd>
                     </dl>
                 </div>
             </div>

@@ -9,11 +9,9 @@ use App\Entity\Article;
 use App\Entity\Event;
 use App\Entity\User;
 use App\Repository\ArticleRepository;
-use App\Repository\EssayistZapClaimRepository;
 use App\Repository\EventRepository;
 use App\Repository\UserEntityRepository;
 use App\Service\Cache\RedisCacheService;
-use App\Service\Essayist\EssayistZapClaimService;
 use App\Service\LNURLResolver;
 use App\Service\Nostr\NostrClient;
 use App\Service\Nostr\NostrSigner;
@@ -155,9 +153,6 @@ final class PassiveMetadataReadTest extends TestCase
             $this->createMock(QRGenerator::class),
             new NullLogger(),
             $cache,
-            (new \ReflectionClass(EssayistZapClaimService::class))->newInstanceWithoutConstructor(),
-            $this->createMock(EssayistZapClaimRepository::class),
-            $this->signedInSecurity(),
         );
     }
 

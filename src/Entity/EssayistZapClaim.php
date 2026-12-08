@@ -9,11 +9,7 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Tracks pending zap claims waiting for verification.
- *
- * Members can claim membership by providing either a zap receipt event ID or a BOLT11 invoice.
- * The claim is initially PENDING, can be VERIFIED (auto or manual), or REJECTED.
- * Once verified, the claim triggers `EssayistMembershipService::recordGrant()`.
+ * Historical zap claims, retained after membership payment verification was retired.
  */
 #[ORM\Entity(repositoryClass: EssayistZapClaimRepository::class)]
 #[ORM\Table(name: 'essayist_zap_claim')]
@@ -277,6 +273,5 @@ class EssayistZapClaim
         return $this->status === 'rejected';
     }
 }
-
 
 

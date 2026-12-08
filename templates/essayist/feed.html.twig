@@ -26,7 +26,11 @@
                 <a class="btn" href="{{ path('app_static_essayist') }}">{{ 'essayist.feed.backToLanding'|trans }}</a>
             </div>
         {% else %}
-            <twig:Organisms:CardList :list="articles" :authorsMetadata="authorsMetadata" class="article-list" />
+            <div class="article-list">
+                {% for article in articles %}
+                    {% include 'essayist/_article_card.html.twig' with {article: article, authorsMetadata: authorsMetadata} only %}
+                {% endfor %}
+            </div>
         {% endif %}
 
     </section>

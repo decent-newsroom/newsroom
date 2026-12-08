@@ -124,7 +124,6 @@ Each page owns one feature or operational topic. Pages explicitly labeled as pro
 
 ### Essayist
 
-- [Essayist zap claims](Essayist/essayist-zap-claims.md)
 - [Essayist](Essayist/essayist.md)
 - [Essayist-exclusive articles](Essayist/exclusive-articles.md)
 - [Essayist Membership Gateway](Essayist/gateway.md)
