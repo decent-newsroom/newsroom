@@ -48,7 +48,7 @@ final class BookshelfBookPresentation
             'authors' => $this->tagValues($tags, 'author'),
             'coverImage' => $this->httpUrlTag($tags, 'image'),
             'source' => $this->httpUrlTag($tags, 'source'),
-            'language' => $this->firstTagValue($tags, 'l'),
+            'language' => $this->language($tags),
             'releaseDate' => $this->firstNonEmptyTagValue($tags, ['release_date', 'published_on']),
             'version' => $this->firstTagValue($tags, 'version'),
             'type' => $this->firstTagValue($tags, 'type') ?? 'book',
@@ -113,6 +113,24 @@ final class BookshelfBookPresentation
         foreach ($tags as $tag) {
             if (($tag[0] ?? null) === $name && is_string($tag[1] ?? null)) {
                 return $trim ? trim($tag[1]) : $tag[1];
+            }
+        }
+
+        return null;
+    }
+
+    /** @param array<int, array<int, mixed>> $tags */
+    private function language(array $tags): ?string
+    {
+        foreach ($tags as $tag) {
+            if (($tag[0] ?? null) !== 'l' || ($tag[2] ?? null) !== 'ISO-639-1'
+                || !is_string($tag[1] ?? null)) {
+                continue;
+            }
+
+            $value = trim($tag[1]);
+            if ($value !== '') {
+                return $value;
             }
         }
 

@@ -2,6 +2,7 @@
 
 ## v0.1.1
 
+- [Fix] Read Bookshelf languages from ISO-639-1 labels rather than unrelated license labels.
 - [Fix] Restore MCP article and author lookups and generate public article links instead of internal Docker-host URLs.
 - [Fix] Restore Essayist relay-backed reading and replace payment-based membership with indefinite administrative approval and optional member zaps.
 - [Fix] Accept trailing slashes and NIP-05 hints in profile URLs without passing extra path segments as npubs.

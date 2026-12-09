@@ -107,6 +107,12 @@ Nested requests retain exact ancestor revisions. The earlier signed URLs at
 `/bookshelf/{id}/chapter/{position}` and `/bookshelf/{id}/index-body` remain
 usable for existing callers.
 
+Bookshelf cards and the continuous reader derive the displayed language from
+the first non-empty NIP-32 `l` label in the `ISO-639-1` namespace. Other
+labels, including licenses and unscoped labels, are not languages. An `L`
+namespace declaration is not required for this lookup, and signed tags remain
+unchanged. See [NIP-32](../NIP/32.md).
+
 The public index viewer remains distinct: its local-metadata TOC loads through
 `/bookshelf/index/{eventId}/contents`, with 50 occurrences per page. It does
 not load chapter or article bodies with the TOC.
