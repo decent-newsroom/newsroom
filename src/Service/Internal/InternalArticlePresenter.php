@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service\Internal;
 
 use App\Entity\Article;
+use App\Enum\KindsEnum;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
@@ -60,12 +61,17 @@ class InternalArticlePresenter
 
     /**
      * Normalize a single article into the internal contract shape.
-     * Returns null when the article lacks the minimum required fields.
+     * Returns null for articles unavailable to anonymous MCP clients or missing required fields.
      *
      * @return array<string, mixed>|null
      */
     public function present(Article $article, bool $includeContent = false): ?array
     {
+        $kind = $article->getKind() ?? KindsEnum::LONGFORM;
+        if ($kind !== KindsEnum::LONGFORM || $article->isEssayistExclusive()) {
+            return null;
+        }
+
         $pubkey = $article->getPubkey();
         $slug = $article->getSlug();
         $title = $article->getTitle();
@@ -74,8 +80,7 @@ class InternalArticlePresenter
             return null;
         }
 
-        $kind = $article->getKind()?->value ?? 30023;
-        $coordinate = $kind . ':' . $pubkey . ':' . $slug;
+        $coordinate = $kind->value . ':' . $pubkey . ':' . $slug;
 
         $topics = $article->getTopics();
         if (!is_array($topics)) {
@@ -84,7 +89,7 @@ class InternalArticlePresenter
 
         $data = [
             'coordinate' => $coordinate,
-            'kind' => $kind,
+            'kind' => $kind->value,
             'title' => $title,
             'summary' => $article->getSummary() ?? '',
             'pubkey' => $pubkey,

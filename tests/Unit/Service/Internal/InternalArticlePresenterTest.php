@@ -74,6 +74,22 @@ final class InternalArticlePresenterTest extends TestCase
         self::assertNull($presenter->present($article));
     }
 
+    public function testPrivateArticlesAreExcludedFromExactAndListResponses(): void
+    {
+        $presenter = new InternalArticlePresenter($this->urlGenerator('/article'), 'https://example.com');
+        $public = (new Article())
+            ->setPubkey(self::HEX)
+            ->setSlug('public-article')
+            ->setTitle('Public article')
+            ->setKind(KindsEnum::LONGFORM);
+        $draft = (clone $public)->setSlug('draft')->setKind(KindsEnum::LONGFORM_DRAFT);
+        $exclusive = (clone $public)->setSlug('member-article')->setEssayistExclusive(true);
+
+        self::assertNull($presenter->present($draft, true));
+        self::assertNull($presenter->present($exclusive, true));
+        self::assertSame(['public-article'], array_column($presenter->presentMany([$public, $draft, $exclusive]), 'slug'));
+    }
+
     public function testPresentManyDeduplicatesByCoordinateKeepingNewest(): void
     {
         $presenter = new InternalArticlePresenter($this->urlGenerator('/article'), 'https://example.com');

@@ -32,6 +32,7 @@ final readonly class ArticlePageResult
         public bool $isDraft = false,
         public ?string $notFoundMessage = null,
         public ?string $searchQuery = null,
+        public ?string $markdown = null,
     ) {
     }
 
@@ -75,6 +76,11 @@ final readonly class ArticlePageResult
     public static function accessRequired(): self
     {
         return new self(status: self::STATUS_ACCESS_REQUIRED);
+    }
+
+    public static function markdown(string $content): self
+    {
+        return new self(status: self::STATUS_READY, markdown: $content);
     }
 
     public static function notFound(string $message, string $searchQuery): self

@@ -1,0 +1,22 @@
+# Decent Newsroom
+
+> A publishing and discovery platform for long-form articles and books on Nostr.
+
+Use the read-only Model Context Protocol (MCP) server over Streamable HTTP for structured access to articles and books. An MCP client can discover available tools with `tools/list` and resource templates with `resources/templates/list`.
+
+Use `search_articles` to discover articles and `get_article` to retrieve full Markdown by its Nostr coordinate (`kind:pubkey:slug`). The `dn://article/{coordinate}` resource template returns the same article data. `list_latest`, `list_by_author`, `list_by_topic`, and `list_topics` provide additional ways to browse articles.
+
+Use `search_books` to find books, `get_book` to retrieve the publication index by its Nostr event ID, and `search_book_sections` to find sections. The `dn://book/{eventId}` resource template returns a publication index.
+
+To retrieve Markdown from a public long-form article URL, send `Accept: text/markdown` and check the response's `Content-Type`. When citing an article, preserve its canonical URL, author public key, and Nostr reference when available.
+
+## Machine access
+
+- [MCP Streamable HTTP endpoint](https://chat.decentnewsroom.com/mcp)
+- [MCP connection guide](https://decentnewsroom.com/mcp)
+
+## Public discovery
+
+- [Discover](https://decentnewsroom.com/discover)
+- [Bookshelf](https://decentnewsroom.com/bookshelf)
+- [Sitemap](https://decentnewsroom.com/sitemap.xml)

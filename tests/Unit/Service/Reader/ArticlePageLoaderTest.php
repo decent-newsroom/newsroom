@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Service\Reader;
 
 use App\Dto\UserMetadata;
 use App\Entity\Article;
+use App\Enum\EventStatusEnum;
 use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
 use App\Service\Cache\RedisCacheService;
@@ -248,7 +249,33 @@ final class ArticlePageLoaderTest extends TestCase
         );
 
         self::assertTrue($loader->loadPublicArticle(self::HEX, 'exclusive', null)->requiresAccess());
-        self::assertTrue($loader->loadPublicArticle(self::HEX, 'exclusive', $this->viewer(str_repeat('f', 64)))->requiresAccess());
+        self::assertTrue($loader->loadPublicArticle(self::HEX, 'exclusive', $this->viewer(str_repeat('f', 64)), preferMarkdown: true)->requiresAccess());
+    }
+
+    /** @dataProvider markdownIneligibleArticles */
+    public function testMarkdownKeepsExistingHtmlForIneligibleArticles(bool $exclusive, EventStatusEnum $status, string $publication): void
+    {
+        $article = (new Article())->setPubkey(self::HEX)->setSlug('example')->setKind(KindsEnum::LONGFORM)
+            ->setEventStatus($status)->setEssayistExclusive($exclusive)->setContent('raw source')->setProcessedHtml('<p>HTML</p>')
+            ->setCreatedAt(new \DateTimeImmutable('2024-04-02T00:00:00Z'))->setPublishedAt(new \DateTimeImmutable($publication));
+        $repository = $this->createMock(ArticleRepository::class);
+        $repository->method('findOneBy')->willReturn($article);
+        $urls = $this->createMock(UrlGeneratorInterface::class);
+        $urls->method('generate')->willReturn('https://example.test/article');
+        $loader = $this->loader($repository, $urls);
+
+        $page = $loader->loadPublicArticle(self::HEX, 'example', $this->viewer(self::HEX), preferMarkdown: true);
+
+        self::assertTrue($page->isReady());
+        self::assertNull($page->markdown);
+        self::assertSame('<p>HTML</p>', $page->articleTemplateParameters()['content']);
+    }
+
+    public static function markdownIneligibleArticles(): iterable
+    {
+        yield 'authorized Essayist reader' => [true, EventStatusEnum::PUBLISHED, '2024-04-02T00:00:00Z'];
+        yield 'scheduled publication' => [false, EventStatusEnum::PUBLISHED, '2999-04-02T00:00:00Z'];
+        yield 'preview' => [false, EventStatusEnum::PREVIEW, '2024-04-02T00:00:00Z'];
     }
 
     public function testDraftRequiresAuthenticatedViewer(): void

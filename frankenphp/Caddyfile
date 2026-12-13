@@ -4,6 +4,7 @@
     {$CADDY_GLOBAL_OPTIONS}
 
     metrics
+    order rate_limit before rewrite
 
     frankenphp {
         {$FRANKENPHP_CONFIG}
@@ -134,6 +135,20 @@
 	handle {
 
 		root /app/public
+
+		# Share one crawl budget across Semrush user agents and source IPs.
+		rate_limit {
+			zone semrush {
+				match {
+					header_regexp semrush User-Agent (?i)(SemrushBot|SiteAuditBot|SplitSignalBot|RyteBot)
+					not path /robots.txt /llms.txt /assets/* /bundles/* /icons/*
+				}
+				key semrush
+				events 6
+				window 1m
+			}
+		}
+
 		# gzip only — zstd and brotli are CPU-heavy (brotli is 5-10× slower).
 		# If behind a reverse proxy, the proxy should handle compression instead.
 		# Exclude Mercure SSE paths — gzip buffering breaks streaming responses
@@ -180,8 +195,16 @@
 		header ?Permissions-Policy "browsing-topics=()"
 		# Diagnostic: if a 502 response does NOT have this header, the proxy generated it
 		header X-Served-By "frankenphp"
-		# Strip Link preload headers — they can exceed proxy header-buffer limits (→ 502).
-		# Assets are already referenced in HTML via <link> and importmap tags.
+		# The inner header handler strips upstream preloads before this one adds a discovery link.
+		@newsroomDiscovery host decentnewsroom.com
+		header @newsroomDiscovery Link "</llms.txt>; rel=\"describedby\"; type=\"text/plain\"" {
+			match {
+				status 2xx
+				header Content-Type text/html*
+				header Content-Type text/markdown*
+			}
+		}
+		# Upstream preload headers can exceed proxy header-buffer limits (→ 502).
 		header -Link
 
 		# Note: For complex routing with dedicated worker pools for slow paths (relay/API/search),

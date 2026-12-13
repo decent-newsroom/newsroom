@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service\Reader;
 
 use App\Entity\Article;
+use App\Enum\EventStatusEnum;
 use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
 use App\Service\Cache\RedisCacheService;
@@ -16,6 +17,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Core\User\UserInterface;
+use Symfony\Component\Yaml\Yaml;
 
 final readonly class ArticlePageLoader
 {
@@ -33,7 +35,7 @@ final readonly class ArticlePageLoader
     ) {
     }
 
-    public function loadPublicArticle(string $npub, string $slug, ?UserInterface $viewer): ArticlePageResult
+    public function loadPublicArticle(string $npub, string $slug, ?UserInterface $viewer, bool $preferMarkdown = false): ArticlePageResult
     {
         $pubkey = $this->resolvePubkey($npub, 'Invalid author identifier.');
         $this->authorAccess->assertReadable($pubkey);
@@ -53,15 +55,14 @@ final readonly class ArticlePageLoader
             return ArticlePageResult::accessRequired();
         }
 
+        if ($preferMarkdown && $this->canServeMarkdown($article)) {
+            return $this->loadMarkdown($article, $pubkey, $npub, $slug);
+        }
+
         $tags = $this->tagsFromRaw($article);
         $advancedMetadata = $tags !== null ? $this->eventParser->parseAdvancedMetadata($tags) : null;
         $htmlContent = $this->resolveHtmlContent($article, $tags);
         $author = $this->redisCacheService->getMetadata((string) $article->getPubkey(), false)->toStdClass();
-        $canonical = $this->urlGenerator->generate(
-            $slug === '' ? 'author-article-empty' : 'author-article-slug',
-            $slug === '' ? ['npub' => $npub] : ['npub' => $npub, 'slug' => $slug],
-            UrlGeneratorInterface::ABSOLUTE_URL,
-        );
 
         return ArticlePageResult::ready(
             article: $article,
@@ -69,8 +70,51 @@ final readonly class ArticlePageLoader
             npub: $npub,
             content: $htmlContent,
             canEdit: $this->articleAccess->canEdit($viewer, $article),
-            canonical: $canonical,
+            canonical: $this->publicCanonicalUrl($npub, $slug),
             advancedMetadata: $advancedMetadata,
+        );
+    }
+
+    private function canServeMarkdown(Article $article): bool
+    {
+        $created = $article->getCreatedAt();
+        $published = $article->getPublishedAt();
+        $now = new \DateTimeImmutable();
+
+        return !$article->isEssayistExclusive()
+            && $article->getEventStatus() === EventStatusEnum::PUBLISHED
+            && $article->getContent() !== null
+            && $created !== null && $created <= $now
+            && ($published === null || $published <= $now);
+    }
+
+    private function loadMarkdown(Article $article, string $pubkey, string $npub, string $slug): ArticlePageResult
+    {
+        $author = $this->redisCacheService->getMetadata($pubkey, false);
+        $kind = KindsEnum::LONGFORM->value;
+        // A NIP-19 TLV can hold at most 255 bytes. Longer d-tags still have a coordinate.
+        $nostr = strlen($slug) <= 255
+            ? $this->identityService->encodeAddressable($slug, $pubkey, $kind)
+            : $kind . ':' . $pubkey . ':' . $slug;
+        $published = $article->getPublishedAt() ?? $article->getCreatedAt();
+        $frontMatter = Yaml::dump([
+            'title' => $article->getTitle(),
+            'author' => $author->getDisplayName() ?: $npub,
+            'author_pubkey' => $pubkey,
+            'published' => $published?->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d'),
+            'canonical' => $this->publicCanonicalUrl($npub, $slug),
+            'nostr' => $nostr,
+        ]);
+
+        return ArticlePageResult::markdown("---\n" . $frontMatter . "---\n\n" . $article->getContent());
+    }
+
+    private function publicCanonicalUrl(string $npub, string $slug): string
+    {
+        return $this->urlGenerator->generate(
+            $slug === '' ? 'author-article-empty' : 'author-article-slug',
+            $slug === '' ? ['npub' => $npub] : ['npub' => $npub, 'slug' => $slug],
+            UrlGeneratorInterface::ABSOLUTE_URL,
         );
     }
 

@@ -49,6 +49,18 @@ final class InternalArticleApiControllerTest extends TestCase
         self::assertSame(404, $controller->get(new Request(['coordinate' => '30023:' . self::PUBKEY . ':missing']))->getStatusCode());
     }
 
+    public function testGetReturnsNotFoundForNonPublishedKindWithoutLookup(): void
+    {
+        $repository = $this->createMock(ArticleRepository::class);
+        $repository->expects(self::never())->method('findByCoordinates');
+        $coordinate = '30024:' . self::PUBKEY . ':draft';
+
+        $response = $this->controller($repository)->get(new Request(['coordinate' => $coordinate]));
+
+        self::assertSame(404, $response->getStatusCode());
+        self::assertSame(['error' => 'Article not found', 'coordinate' => $coordinate], json_decode($response->getContent(), true));
+    }
+
     public function testByAuthorAcceptsHexAndNpubAndRejectsInvalidKeys(): void
     {
         $search = $this->createMock(ContentSearchService::class);

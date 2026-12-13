@@ -1,6 +1,21 @@
 # Versions
 FROM dunglas/frankenphp:1.14.0-php8.5@sha256:b8e0919047838ea32771ef573d74df9a9128de1e908a999366e26c11bc6e7ba4 AS frankenphp_upstream
 
+# Rebuild the upstream binary with the rate-limit module using the matching PHP builder.
+FROM dunglas/frankenphp:1.14.0-builder-php8.5@sha256:4b895befe7234de8826b4d8ab5e93af4ba00ed28b5200baea2edf20a056c1972 AS frankenphp_builder
+
+WORKDIR /go/src/app/caddy/frankenphp
+
+RUN set -eux; \
+	printf '%s\n' 'package main' '' 'import _ "github.com/mholt/caddy-ratelimit"' > ratelimit.go; \
+	../../go.sh get github.com/mholt/caddy-ratelimit@5625512f24f6f59d6f64fb3aafe5eecff0b286db; \
+	frankenphp_version="$(go list -m -f '{{.Version}}' github.com/dunglas/frankenphp)"; \
+	../../go.sh build -buildvcs=false -o /usr/local/bin/frankenphp \
+		-ldflags "-w -s \
+			-X 'github.com/caddyserver/caddy/v2.CustomVersion=FrankenPHP $frankenphp_version PHP $PHP_VERSION Caddy' \
+			-X 'github.com/caddyserver/caddy/v2.CustomBinaryName=frankenphp' \
+			-X 'github.com/caddyserver/caddy/v2/modules/caddyhttp.ServerHeader=FrankenPHP Caddy'" .
+
 # The different stages of this Dockerfile are meant to be built into separate images
 # https://docs.docker.com/develop/develop-images/multistage-build/#stop-at-a-specific-build-stage
 # https://docs.docker.com/compose/compose-file/#target
@@ -8,6 +23,10 @@ FROM dunglas/frankenphp:1.14.0-php8.5@sha256:b8e0919047838ea32771ef573d74df9a912
 
 # Base FrankenPHP image
 FROM frankenphp_upstream AS frankenphp_base
+
+COPY --from=frankenphp_builder /usr/local/bin/frankenphp /usr/local/bin/frankenphp
+RUN setcap cap_net_bind_service=+ep /usr/local/bin/frankenphp \
+	&& frankenphp list-modules | grep -Fx http.handlers.rate_limit
 
 WORKDIR /app
 

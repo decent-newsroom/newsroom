@@ -2,6 +2,10 @@
 
 ## v0.1.1
 
+- [Improvement] Rate-limit Semrush crawlers in Caddy to six requests per minute per server and return `429` with `Retry-After` when they exceed the limit.
+- [Feature] Publish `/llms.txt` with MCP access instructions and advertise it in HTTP `Link` headers on rendered pages.
+- [Feature] Serve original Markdown and attribution from public article URLs when the client prefers `text/markdown`.
+- [Fix] Exclude drafts and Essayist-exclusive articles from public MCP article responses.
 - [Fix] Render the home stream with the page and reuse cached public article selections.
 - [Fix] Reuse curated Topics results and batch author metadata for the visible cards.
 - [Fix] Load editor, administration, settings, and media manager styles only where used, and defer code and math rendering assets.

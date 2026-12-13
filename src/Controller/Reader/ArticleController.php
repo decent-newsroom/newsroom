@@ -21,6 +21,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use App\Service\Nostr\NostrKeyService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\AcceptHeader;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 
@@ -437,6 +439,7 @@ class ArticleController  extends AbstractController
     #[Route('/p/{npub}/d-empty', name: 'author-article-empty', defaults: ['slug' => ''], priority: 10)]
     #[Route('/{vanity}/d/{slug}', name: 'author-vanity-article-slug', requirements: ['slug' => '.+'], priority: 5)]
     public function authorArticle(
+        Request $request,
         $slug,
         ArticlePageLoader $articlePageLoader,
         LoggerInterface $logger,
@@ -454,7 +457,7 @@ class ArticleController  extends AbstractController
         $npub = $resolved['npub'];
 
         try {
-            $page = $articlePageLoader->loadPublicArticle($npub, $slug, $this->getUser());
+            $page = $articlePageLoader->loadPublicArticle($npub, $slug, $this->getUser(), $this->prefersMarkdown($request));
         } catch (\InvalidArgumentException) {
             throw $this->createNotFoundException('Invalid author identifier.');
         }
@@ -471,8 +474,19 @@ class ArticleController  extends AbstractController
             return $this->renderLocally('pages/article_essayist_access_required.html.twig', [], $metadata, $converter);
         }
 
+        if ($page->markdown !== null) {
+            return new Response($page->markdown, headers: [
+                'Content-Type' => 'text/markdown; charset=UTF-8',
+                'Vary' => 'Accept',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+
         try {
-            return $this->renderLocally('pages/article.html.twig', $page->articleTemplateParameters(), $metadata, $converter);
+            $response = $this->renderLocally('pages/article.html.twig', $page->articleTemplateParameters(), $metadata, $converter);
+            $response->setVary('Accept', false);
+
+            return $response;
         } catch (\Throwable $e) {
             $logger->critical('ARTICLE RENDER CRASHED', [
                 'error' => $e->getMessage(),
@@ -485,6 +499,24 @@ class ArticleController  extends AbstractController
             ]);
             throw $e;
         }
+    }
+
+    private function prefersMarkdown(Request $request): bool
+    {
+        $header = implode(',', $request->headers->all('accept'));
+        if (stripos($header, 'text/markdown') === false) {
+            return false;
+        }
+
+        $accept = AcceptHeader::fromString($header);
+        $markdown = $accept->get('text/markdown; charset=UTF-8');
+        if ($markdown === null || strcasecmp($markdown->getValue(), 'text/markdown') !== 0 || $markdown->getQuality() <= 0) {
+            return false;
+        }
+
+        $html = $accept->get('text/html; charset=UTF-8');
+
+        return $markdown->getQuality() > ($html?->getQuality() ?? 0);
     }
 
     private function renderLocally(string $view, array $parameters, RedisCacheService $metadata, Converter $converter, ?Response $response = null): Response

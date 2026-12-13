@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Controller;
 
 use App\Controller\Reader\ArticleController;
+use App\Dto\UserMetadata;
 use App\Entity\Article;
+use App\Enum\EventStatusEnum;
+use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
 use App\Service\Cache\RedisCacheService;
 use App\Service\HighlightService;
@@ -24,6 +27,7 @@ use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19EncoderInterface;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route as RouteAttribute;
@@ -35,6 +39,7 @@ use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Security\Core\User\InMemoryUser;
+use Symfony\Component\Yaml\Yaml;
 use Twig\Environment;
 use Twig\Loader\ArrayLoader;
 use Twig\TwigFilter;
@@ -71,7 +76,8 @@ final class ArticlePageReadTest extends TestCase
         );
         $controller = $this->controller($policy);
 
-        $response = $controller->authorArticle('literal%2Fslug', $loader, new NullLogger(), $metadata, $converter, self::AUTHOR);
+        $request = Request::create('/', server: ['HTTP_ACCEPT' => 'text/markdown']);
+        $response = $controller->authorArticle($request, 'literal%2Fslug', $loader, new NullLogger(), $metadata, $converter, self::AUTHOR);
 
         self::assertSame(404, $response->getStatusCode());
         self::assertSame('pages/article_not_found.html.twig', $controller->view);
@@ -79,6 +85,84 @@ final class ArticlePageReadTest extends TestCase
         self::assertTrue($controller->parameters['translateMessage']);
         self::assertSame('reading_list_editor.article.not_found', $controller->parameters['message']);
         self::assertSame('literal%2Fslug', $controller->parameters['searchQuery']);
+    }
+
+    /** @dataProvider articleAcceptHeaders */
+    public function testPublishedArticleNegotiatesMarkdown(array $accept, bool $expectsMarkdown): void
+    {
+        $title = "An article: about news\n---\nSecond line";
+        $source = "## Article body\n\nText with **emphasis**.\n";
+        $article = (new Article())->setPubkey(self::AUTHOR)->setSlug('example')->setKind(KindsEnum::LONGFORM)
+            ->setEventStatus(EventStatusEnum::PUBLISHED)->setCreatedAt(new \DateTimeImmutable('2024-06-07T08:00:00Z'))
+            ->setTitle($title)->setContent($source);
+        $repository = $this->createMock(ArticleRepository::class);
+        $repository->expects(self::once())->method('findOneBy')->willReturn($article);
+        $metadata = $this->createMock(RedisCacheService::class);
+        $metadata->expects(self::once())->method('getMetadata')->with(self::AUTHOR, false)
+            ->willReturn(new UserMetadata(name: 'A. Writer'));
+        $metadata->expects($expectsMarkdown ? self::never() : self::once())->method('withLocalMetadataOnly')
+            ->willReturnCallback(static fn (callable $read): mixed => $read());
+        $converter = $this->createMock(Converter::class);
+        $converter->expects($expectsMarkdown ? self::never() : self::exactly(2))->method('withLocalRendering')
+            ->willReturnCallback(static fn (callable $render): mixed => $render());
+        $converter->expects($expectsMarkdown ? self::never() : self::once())->method('convertToHTML')->willReturn('<p>HTML</p>');
+
+        $nip19 = new NostrNip19Service();
+        $address = $nip19->encodeAddr(self::AUTHOR, 'example', KindsEnum::LONGFORM->value);
+        $encoder = $this->createMock(Nip19EncoderInterface::class);
+        $encoder->expects($expectsMarkdown ? self::once() : self::never())->method('encode')->willReturn($address);
+        $identity = new NostrIdentityService($this->createMock(Nip19DecoderInterface::class), $encoder);
+        $urls = $this->createMock(UrlGeneratorInterface::class);
+        $urls->expects(self::once())->method('generate')->with(
+            'author-article-slug', ['npub' => self::AUTHOR, 'slug' => 'example'], UrlGeneratorInterface::ABSOLUTE_URL,
+        )->willReturn('https://example.test/p/author/d/example');
+        $policy = $this->createMock(ContentAuthorAccessPolicy::class);
+        $loader = new ArticlePageLoader(
+            $repository, $metadata, $converter, new NullLogger(), new NostrEventParser(),
+            $identity, $urls, new ArticleAccessService($identity), $this->createMock(HighlightService::class), $policy,
+        );
+        $controller = $this->controller($policy);
+        $request = Request::create('/');
+        $request->headers->set('Accept', $accept);
+
+        $response = $controller->authorArticle($request, 'example', $loader, new NullLogger(), $metadata, $converter, self::AUTHOR);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertContains('Accept', $response->getVary());
+        if (!$expectsMarkdown) {
+            self::assertSame('pages/article.html.twig', $controller->view);
+            self::assertSame('<p>HTML</p>', $controller->parameters['content']);
+
+            return;
+        }
+
+        self::assertSame('', $controller->view);
+        self::assertSame('text/markdown; charset=UTF-8', $response->headers->get('Content-Type'));
+        self::assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
+        self::assertStringStartsWith("---\n", $response->getContent());
+        [$frontMatter, $body] = explode("\n---\n\n", substr($response->getContent(), 4), 2);
+        self::assertSame([
+            'title' => $title,
+            'author' => 'A. Writer',
+            'author_pubkey' => self::AUTHOR,
+            'published' => '2024-06-07',
+            'canonical' => 'https://example.test/p/author/d/example',
+            'nostr' => $address,
+        ], Yaml::parse($frontMatter));
+        self::assertSame($source, $body);
+    }
+
+    public static function articleAcceptHeaders(): iterable
+    {
+        yield 'default HTML' => [[], false];
+        yield 'wildcard HTML' => [['*/*'], false];
+        yield 'HTML preferred' => [['text/html, text/markdown;q=0.8'], false];
+        yield 'HTML tie' => [['text/markdown, text/html'], false];
+        yield 'unacceptable Markdown' => [['text/markdown;q=0, */*;q=1'], false];
+        yield 'higher wildcard quality' => [['text/markdown;q=0.5, */*;q=1'], false];
+        yield 'Markdown' => [['text/markdown'], true];
+        yield 'higher Markdown quality' => [['text/html;q=0.3, text/markdown;q=0.8'], true];
+        yield 'charset, case, and repeated header fields' => [['TEXT/MARKDOWN;Charset="utf-8"', 'text/html;q=0.8'], true];
     }
 
     public function testMissingDraftIsLocalOnlyWithoutSearch(): void

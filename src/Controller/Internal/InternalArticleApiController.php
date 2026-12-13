@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller\Internal;
 
+use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
 use App\Service\Internal\InternalArticlePresenter;
 use App\Service\Search\ContentSearchService;
@@ -58,16 +59,15 @@ class InternalArticleApiController extends AbstractController
             return $this->json(['error' => 'Invalid coordinate. Expected kind:pubkey:slug'], 400);
         }
 
-        $map = $this->articleRepository->findByCoordinates([$parsed]);
-        $article = $map[$coordinate] ?? (count($map) > 0 ? reset($map) : null);
-
-        if ($article === null) {
-            return $this->json(['error' => 'Article not found', 'coordinate' => $coordinate], 404);
+        $article = null;
+        if ($parsed['kind'] === KindsEnum::LONGFORM->value) {
+            $map = $this->articleRepository->findByCoordinates([$parsed]);
+            $article = $map[$coordinate] ?? (count($map) > 0 ? reset($map) : null);
         }
 
-        $item = $this->presenter->present($article, true);
+        $item = $article === null ? null : $this->presenter->present($article, true);
         if ($item === null) {
-            return $this->json(['error' => 'Article not presentable', 'coordinate' => $coordinate], 404);
+            return $this->json(['error' => 'Article not found', 'coordinate' => $coordinate], 404);
         }
 
         return $this->json(['result' => $item]);
