@@ -121,8 +121,27 @@ class FollowPackService
      */
     public function getArticlesForPubkeys(array $pubkeys, int $limit = 50, bool $refreshOnMiss = true): array
     {
+        $articles = $this->getArticleCandidatesForPubkeys($pubkeys, $limit);
+        $authorsMetadata = [];
+        $authorPubkeys = array_unique(array_map(static fn (Article $article) => $article->getPubkey(), $articles));
+
+        if ($authorPubkeys !== []) {
+            $metadataMap = $this->redisCacheService->getMultipleMetadata($authorPubkeys, refreshOnMiss: $refreshOnMiss);
+            foreach ($metadataMap as $pubkey => $metadata) {
+                $authorsMetadata[$pubkey] = $metadata instanceof UserMetadata
+                    ? $metadata->toStdClass()
+                    : $metadata;
+            }
+        }
+
+        return ['articles' => $articles, 'authorsMetadata' => $authorsMetadata];
+    }
+
+    /** @return list<Article> */
+    public function getArticleCandidatesForPubkeys(array $pubkeys, int $limit = 50): array
+    {
         if ($pubkeys === []) {
-            return ['articles' => [], 'authorsMetadata' => []];
+            return [];
         }
 
         $articleRepo = $this->em->getRepository(Article::class);
@@ -137,29 +156,14 @@ class FollowPackService
 
         // Deduplicate by slug+pubkey — newest revision wins
         $seen = [];
-        $articles = array_values(array_filter($articles, function (Article $a) use (&$seen) {
-            $key = $a->getPubkey() . ':' . $a->getSlug();
+        return array_values(array_filter($articles, static function (Article $article) use (&$seen): bool {
+            $key = $article->getPubkey() . ':' . $article->getSlug();
             if (isset($seen[$key])) {
                 return false;
             }
             $seen[$key] = true;
             return true;
         }));
-
-        // Resolve author metadata
-        $authorsMetadata = [];
-        $authorPubkeys = array_unique(array_map(fn(Article $a) => $a->getPubkey(), $articles));
-
-        if (!empty($authorPubkeys)) {
-            $metadataMap = $this->redisCacheService->getMultipleMetadata($authorPubkeys, refreshOnMiss: $refreshOnMiss);
-            foreach ($metadataMap as $pubkey => $metadata) {
-                $authorsMetadata[$pubkey] = $metadata instanceof UserMetadata
-                    ? $metadata->toStdClass()
-                    : $metadata;
-            }
-        }
-
-        return ['articles' => $articles, 'authorsMetadata' => $authorsMetadata];
     }
 
     /**

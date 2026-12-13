@@ -21,15 +21,7 @@ final readonly class FeaturedWritersFeed
     /** @return array{articles: array<Article>, authorsMetadata: array<string, \stdClass>} */
     public function load(): array
     {
-        $pubkeys = [];
-        $keys = new NostrKeyService();
-        foreach ($this->users->findFeaturedWriters() as $user) {
-            $npub = $user->getNpub();
-            if (str_starts_with(strtolower(trim((string) $npub)), 'npub1')) {
-                $pubkeys[] = $keys->convertToHex($npub);
-            }
-        }
-        $articles = $pubkeys === [] ? [] : $this->articles->findLatestByPubkeys($pubkeys, 50);
+        $articles = $this->articles();
         $metadata = $this->cache->getMultipleMetadata(array_values(array_unique(
             array_map(static fn ($article) => $article->getPubkey(), $articles),
         )), refreshOnMiss: false);
@@ -39,5 +31,30 @@ final readonly class FeaturedWritersFeed
         }
 
         return ['articles' => $articles, 'authorsMetadata' => $authorsMetadata];
+    }
+
+    /** @return list<Article> */
+    public function articles(?PublicArticleSelection $selection = null): array
+    {
+        $pubkeys = [];
+        $keys = new NostrKeyService();
+        foreach ($this->users->findFeaturedWriters() as $user) {
+            $npub = $user->getNpub();
+            if (str_starts_with(strtolower(trim((string) $npub)), 'npub1')) {
+                $pubkeys[] = $keys->convertToHex($npub);
+            }
+        }
+        if ($pubkeys === []) {
+            return [];
+        }
+
+        $load = fn (): array => $this->articles->findLatestByPubkeys($pubkeys, 50);
+        if ($selection === null) {
+            return $load();
+        }
+
+        sort($pubkeys, SORT_STRING);
+
+        return $selection->load('featured.' . hash('sha256', implode(',', $pubkeys)), $load);
     }
 }

@@ -57,6 +57,7 @@ Each page owns one feature or operational topic. Pages explicitly labeled as pro
 - [Following Feed](Reader/follows-feature-implementation.md)
 - [Highlights](Reader/highlights.md)
 - [Unified discovery and author streams](Reader/home-feed-logged-in.md)
+- [Home and Topics performance](Reader/discovery-performance.md)
 - [JSON-LD Structured Data Implementation](Reader/json-ld-structured-data.md)
 - [Magazine Wizard: Attach Existing Lists Feature](Reader/magazine-existing-list-attachment.md)
 - [Math / LaTeX Rendering](Reader/math-rendering.md)

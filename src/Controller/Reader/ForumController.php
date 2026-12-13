@@ -4,16 +4,19 @@ declare(strict_types=1);
 
 namespace App\Controller\Reader;
 
+use App\Entity\Article;
 use App\Entity\Event as StoredEvent;
 use App\Entity\User;
 use App\Enum\KindsEnum;
 use App\Helper\NavigationBuilderTrait;
 use App\Repository\EventRepository;
+use App\Service\Cache\RedisCacheService;
 use App\Service\Nostr\NostrClient;
 use App\Service\Nostr\NostrEventVerifier;
 use App\Service\Nostr\RelayPublishResult;
 use App\Service\Nostr\UserProfileService;
 use App\Service\Nostr\UserRelayListService;
+use App\Service\Reader\PublicArticleSelection;
 use App\Service\Search\ContentSearchService;
 use App\Util\ForumTopics;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
@@ -33,8 +36,12 @@ class ForumController extends AbstractController
     use NavigationBuilderTrait;
 
     #[Route('/topics', name: 'topics', methods: ['GET'])]
-    public function topics(ContentSearchService $contentSearch, Request $request): Response
-    {
+    public function topics(
+        ContentSearchService $contentSearch,
+        Request $request,
+        PublicArticleSelection $selection,
+        RedisCacheService $metadata,
+    ): Response {
         $topics = [];
         foreach (ForumTopics::TOPICS as $catKey => $cat) {
             foreach (($cat['subcategories'] ?? []) as $subKey => $sub) {
@@ -50,11 +57,14 @@ class ForumController extends AbstractController
         $selectedTag = strtolower(trim((string) $request->query->get('tag', '')));
         $selectedLabel = '';
         $selectedTags = [];
+        $cacheable = false;
 
         if ($selectedTopic !== '' && isset($topics[$selectedTopic])) {
+            $cacheable = true;
             $selectedLabel = $topics[$selectedTopic]['name'];
             $selectedTags = $topics[$selectedTopic]['tags'];
         } elseif ($selectedMain !== '' && isset(ForumTopics::TOPICS[$selectedMain])) {
+            $cacheable = true;
             $category = ForumTopics::TOPICS[$selectedMain];
             $selectedLabel = $category['name'] ?? ucfirst($selectedMain);
             foreach (($category['subcategories'] ?? []) as $sub) {
@@ -66,11 +76,33 @@ class ForumController extends AbstractController
         } elseif ($selectedTag !== '') {
             $selectedLabel = '#' . $selectedTag;
             $selectedTags = [$selectedTag];
+            $cacheable = in_array($selectedTag, ForumTopics::allUniqueTags(), true);
         }
 
         $articles = [];
         if ($selectedTags !== []) {
-            $articles = $contentSearch->searchByTopics($selectedTags, limit: 20);
+            $search = static fn (): array => $contentSearch->searchByTopics($selectedTags, limit: 20);
+            if ($cacheable) {
+                $cacheTags = array_values(array_unique(array_map(static fn (string $tag): string => strtolower(trim($tag)), $selectedTags)));
+                sort($cacheTags, SORT_STRING);
+                $articles = $selection->load('topics.' . hash('sha256', serialize($cacheTags)), $search);
+            } else {
+                $articles = array_values(array_filter($search(), static fn (Article $article): bool => !$article->isEssayistExclusive()));
+            }
+        }
+
+        $pubkeys = [];
+        foreach ($articles as $article) {
+            $pubkey = $article->getPubkey();
+            if (is_string($pubkey) && PublicKey::fromHex(strtolower(trim($pubkey))) !== null) {
+                $pubkeys[$pubkey] = $pubkey;
+            }
+        }
+        $authorsMetadata = [];
+        if ($pubkeys !== []) {
+            foreach ($metadata->getMultipleMetadata(array_values($pubkeys), refreshOnMiss: false) as $pubkey => $profile) {
+                $authorsMetadata[$pubkey] = $profile->toStdClass();
+            }
         }
 
         return $this->render('pages/topics.html.twig', [
@@ -80,6 +112,7 @@ class ForumController extends AbstractController
             'selectedTag' => $selectedTag,
             'selectedLabel' => $selectedLabel,
             'articles' => $articles,
+            'authorsMetadata' => $authorsMetadata,
         ]);
     }
 

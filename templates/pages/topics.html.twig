@@ -66,7 +66,7 @@
 
 {% if selectedLabel and articles %}
     <h2 class="my-4">{{ 'topics.recentIn'|trans({'%topic%': selectedLabel}) }}</h2>
-    <twig:Organisms:CardList :list="articles" class="article-list" />
+    <twig:Organisms:CardList :list="articles" :authorsMetadata="authorsMetadata" class="article-list" />
 {% elseif selectedLabel %}
     <p>{{ 'topics.noArticles'|trans }}</p>
 {% endif %}

@@ -114,3 +114,43 @@ figcaption.picture-description .credits {
     margin: var(--spacing-3) 0;
     color: var(--color-text-mid);
 }
+
+.picture-title {
+    font-size: var(--font-size-xl);
+    margin-bottom: var(--spacing-3);
+}
+
+.picture-gallery {
+    display: block;
+}
+
+.picture-gallery.hidden {
+    display: none;
+}
+
+.picture-item {
+    position: relative;
+    margin-bottom: var(--spacing-3);
+}
+
+.picture-image {
+    max-width: 100%;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+    max-height: calc(100vh - 100px);
+}
+
+.annotated-users {
+    position: relative;
+}
+
+.user-tag {
+    position: absolute;
+    background-color: rgba(0, 0, 0, 0.7);
+    color: var(--color-text);
+    padding: var(--spacing-1) var(--spacing-2);
+    border-radius: 0;
+    font-size: var(--font-size-sm);
+    white-space: nowrap;
+}

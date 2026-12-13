@@ -88,6 +88,14 @@ a.btn:active {
     font-size: var(--font-size-xs);
 }
 
+.btn--small {
+    padding: 4px 8px;
+    font-size: 0.75rem;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
 .btn--lg {
     min-height: 3rem;
     padding: 0.8rem 1.3rem;

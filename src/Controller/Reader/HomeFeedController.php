@@ -27,7 +27,9 @@ use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\Reader\FeaturedWritersFeed;
 use App\Service\Reader\FeaturedWritersRecommendations;
 use App\Service\Reader\HighlightSourceVisibility;
+use App\Service\Reader\PublicArticleSelection;
 use App\Service\Update\SubscriptionFeed;
+use App\Util\ForumTopics;
 use Pagerfanta\Adapter\ArrayAdapter;
 use Pagerfanta\Pagerfanta;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
@@ -46,6 +48,7 @@ class HomeFeedController extends AbstractController
     public function __construct(private readonly SubscriptionFeed $subscriptionFeed) {}
 
     #[Route('/home/stream', name: 'home_feed_stream', methods: ['GET'], priority: 20)]
+    #[Route('/', name: 'home', methods: ['GET'])]
     public function contentStream(
         Request $request,
         RedisCacheService $redisCacheService,
@@ -66,6 +69,7 @@ class HomeFeedController extends AbstractController
         ContentAuthorAccessPolicy $authorAccess,
         PublicationIndexStream $publicationIndexes,
         HighlightSourceVisibility $highlightSources,
+        ?PublicArticleSelection $selection = null,
     ): Response {
         $user = $this->getUser();
         $npub = $user instanceof User ? $user->getNpub() : null;
@@ -83,20 +87,20 @@ class HomeFeedController extends AbstractController
         }
 
         $latest = $this->latestArticlesData($viewStore, $exclusionPolicy, $contentSearch, $eventRepository, $excludedPubkeys);
-        $featured = $featuredWriters->load();
+        $featured = $featuredWriters->articles($selection);
         $highlights = $highlightSources->filter($highlightFeed->loadLatestHighlights(200)['highlights']);
-        $articles = $this->personalArticlesData($articleRepository, $userProfileService, $redisCacheService, $articleSearchFactory, $logger, $reader, $followedPubkeys, $excludedPubkeys);
+        $articles = $this->personalArticlesData($articleRepository, $userProfileService, $articleSearchFactory, $logger, $reader, $followedPubkeys, $excludedPubkeys);
         $coordinate = $user instanceof User ? $user->getFollowPackCoordinate() : null;
-        $pack = $this->selectedPackData($followPackService, $logger, $coordinate);
+        $packArticles = $this->selectedPackArticles($followPackService, $logger, $coordinate);
         $activity = $this->followedActivityData($eventRepository, $logger, $followedPubkeys);
         $updates = $this->subscriptionUpdatesData($user instanceof User ? $user : null, $logger);
         $rows = $streamBuilder->build([
             ['type' => 'article', 'items' => $latest['articles']],
-            ['type' => 'article', 'items' => $featured['articles'], 'label' => 'content_stream.source.featured'],
+            ['type' => 'article', 'items' => $featured, 'label' => 'content_stream.source.featured'],
             ['type' => 'highlight', 'items' => $highlights],
             ['type' => 'magazine', 'items' => $publicationIndexes->load(muted: array_fill_keys($muted, true))['items']],
             ['type' => 'article', 'items' => $articles['articles']],
-            ['type' => 'article', 'items' => $pack['articles'], 'label' => 'content_stream.source.pack'],
+            ['type' => 'article', 'items' => $packArticles, 'label' => 'content_stream.source.pack'],
             ['type' => 'activity', 'items' => $activity],
             ['type' => 'update', 'items' => $updates, 'label' => 'content_stream.source.subscription'],
         ]);
@@ -125,17 +129,48 @@ class HomeFeedController extends AbstractController
             $featuredPeople = null;
         }
 
-        $response = $this->render('home/_stream.html.twig', [
+        $authorsMetadata = $latest['authorsMetadata'];
+        $visibleAuthors = [];
+        foreach ($pageRows as $row) {
+            if ($row['type'] === 'article') {
+                $item = $row['item'];
+                $pubkey = $item instanceof Article ? $item->getPubkey() : ($item->pubkey ?? null);
+                if (is_string($pubkey) && !isset($authorsMetadata[$pubkey]) && PublicKey::fromHex(strtolower(trim($pubkey))) !== null) {
+                    $visibleAuthors[$pubkey] = $pubkey;
+                }
+            }
+        }
+        if ($visibleAuthors !== []) {
+            foreach ($redisCacheService->getMultipleMetadata(array_values($visibleAuthors), refreshOnMiss: false) as $pubkey => $profile) {
+                $authorsMetadata[$pubkey] = $profile->toStdClass();
+            }
+        }
+
+        $parameters = [
             'rows' => $pageRows,
             'featuredPeople' => $featuredPeople,
             'feedBreaks' => $recommendations->positionBreaks($featuredPeople['members'] ?? [], count($pageRows)),
             'pager' => $pager,
-            'authorsMetadata' => array_replace($latest['authorsMetadata'], $featured['authorsMetadata'], $articles['authorsMetadata'], $pack['authorsMetadata']),
+            'authorsMetadata' => $authorsMetadata,
             'sourceLabels' => $articles['sourceLabels'],
             'commentCounts' => $articles['commentCounts'],
-        ]);
+        ];
+        $homeRoute = $request->attributes->get('_route') === 'home';
+        $fullPage = $homeRoute && $request->headers->get('Turbo-Frame') !== 'home-stream-content';
+        if ($fullPage) {
+            $parameters += [
+                'mainTopics' => ForumTopics::TOPICS,
+                'hasInterests' => $reader !== null && $eventRepository->findLatestByPubkeyAndKind($reader, KindsEnum::INTERESTS->value) !== null,
+                'interestSets' => $reader === null ? [] : $userProfileService->getInterestSets($reader),
+            ];
+        }
+
+        $response = $this->render($fullPage ? 'home.html.twig' : 'home/_stream.html.twig', $parameters);
         $response->setPrivate();
         $response->headers->set('Cache-Control', 'private, no-store');
+        if ($homeRoute) {
+            $response->setVary('Turbo-Frame', false);
+        }
         return $response;
     }
 
@@ -378,7 +413,6 @@ class HomeFeedController extends AbstractController
     private function personalArticlesData(
         ArticleRepository $articleRepository,
         UserProfileService $userProfileService,
-        RedisCacheService $redisCacheService,
         ArticleSearchFactory $articleSearchFactory,
         LoggerInterface $logger,
         ?string $pubkeyHex,
@@ -388,7 +422,6 @@ class HomeFeedController extends AbstractController
         if ($pubkeyHex === null) {
             return [
                 'articles' => [],
-                'authorsMetadata' => [],
                 'sourceLabels' => [],
                 'commentCounts' => [],
             ];
@@ -400,8 +433,6 @@ class HomeFeedController extends AbstractController
         $sourceLabels = [];
         // coordinate → comment count (from discussed)
         $commentCounts = [];
-        // All author metadata
-        $authorsMetadata = [];
 
         // ── 1. Discussed articles ──
         try {
@@ -485,25 +516,8 @@ class HomeFeedController extends AbstractController
         // Limit to 60 items
         $articlesArray = array_slice($articlesArray, 0, 60);
 
-        // ── 5. Batch-resolve author metadata ──
-        $authorPubkeys = [];
-        foreach ($articlesArray as $article) {
-            $pk = $article instanceof Article ? $article->getPubkey() : ($article->pubkey ?? '');
-            if ($pk && PublicKey::fromHex(strtolower(trim((string) ($pk)))) !== null) {
-                $authorPubkeys[] = $pk;
-            }
-        }
-        $authorPubkeys = array_unique($authorPubkeys);
-        if (!empty($authorPubkeys)) {
-            $metaRaw = $redisCacheService->getMultipleMetadata($authorPubkeys, refreshOnMiss: false);
-            foreach ($metaRaw as $pk => $m) {
-                $authorsMetadata[$pk] = $m instanceof UserMetadata ? $m->toStdClass() : $m;
-            }
-        }
-
         return [
             'articles' => $articlesArray,
-            'authorsMetadata' => $authorsMetadata,
             'sourceLabels' => $sourceLabels,
             'commentCounts' => $commentCounts,
         ];
@@ -603,7 +617,8 @@ class HomeFeedController extends AbstractController
         ]);
     }
 
-    private function selectedPackData(
+    /** @return list<Article> */
+    private function selectedPackArticles(
         FollowPackService $followPackService,
         LoggerInterface $logger,
         ?string $coordinate,
@@ -611,13 +626,13 @@ class HomeFeedController extends AbstractController
         if ($coordinate !== null && $coordinate !== '') {
             try {
                 $pubkeys = $followPackService->getPubkeysFromCoordinate($coordinate);
-                return $followPackService->getArticlesForPubkeys($pubkeys, 50, refreshOnMiss: false);
+                return $followPackService->getArticleCandidatesForPubkeys($pubkeys);
             } catch (\Throwable $e) {
                 $logger->error('Home stream: failed to load selected follow pack articles', ['exception' => $e]);
             }
         }
 
-        return ['articles' => [], 'authorsMetadata' => []];
+        return [];
     }
 
     /**

@@ -177,7 +177,7 @@ final class LocalInterestReadsTest extends TestCase
         $method = new \ReflectionMethod(HomeFeedController::class, 'personalArticlesData');
 
         $data = $method->invoke(
-            $controller, $articles, $this->profiles($events), $this->createMock(RedisCacheService::class),
+            $controller, $articles, $this->profiles($events),
             $factory, new NullLogger(), self::PUBKEY, [], [self::OTHER],
         );
 

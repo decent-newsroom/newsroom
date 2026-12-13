@@ -24,7 +24,8 @@ final class HomePageTest extends WebTestCase
         self::assertSelectorExists('button.site-header__menu[aria-controls="leftNav"]');
         self::assertSelectorExists('.app-shell[data-controller~="ui--sidebar-toggle"] #leftNav.app-sidebar');
         self::assertSelectorCount(1, '#leftNav');
-        self::assertSelectorExists('#home-stream-content[src="/home/stream?page=1"]');
+        self::assertSelectorExists('#home-stream-content .content-stream');
+        self::assertSelectorNotExists('#home-stream-content[src]');
         self::assertSelectorNotExists('.profile-tabs');
         self::assertSelectorTextContains('h1', 'Follow good ideas further.');
     }
@@ -51,12 +52,14 @@ final class HomePageTest extends WebTestCase
         }
     }
 
-    public function testHomePaginationRetainsItsPageWhenReloaded(): void
+    public function testHomePaginationCanReturnJustTheRequestedFrame(): void
     {
         $client = static::createClient();
-        $client->request('GET', '/?page=2');
+        $client->request('GET', '/?page=2', server: ['HTTP_TURBO_FRAME' => 'home-stream-content']);
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('#home-stream-content[src="/home/stream?page=2"]');
+        self::assertSelectorExists('#home-stream-content .content-stream');
+        self::assertSelectorNotExists('.stream-masthead');
+        self::assertContains('Turbo-Frame', $client->getResponse()->getVary());
     }
 
     public function testPublicStreamRouteDoesNotResolveAsAVanityProfile(): void

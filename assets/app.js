@@ -67,15 +67,11 @@ import './styles/03-components/zine-list.css';
 // Toast notifications
 import './styles/toast.css';
 
-// Editor layout
-import './styles/editor-layout.css';
 import './styles/advanced-metadata.css';
 import './styles/media-discovery.css';
 
 // 04 - Page-specific styles
 import './styles/04-pages/landing.css';
-import './styles/04-pages/admin.css';
-import './styles/04-pages/analytics.css';
 import './styles/04-pages/author-media.css';
 import './styles/04-pages/forum.css';
 import './styles/04-pages/highlights.css';
@@ -85,9 +81,7 @@ import './styles/04-pages/subscription.css';
 import './styles/04-pages/magazine-wizard.css';
 import './styles/04-pages/my-content.css';
 import './styles/04-pages/reading-list-editor.css';
-import './styles/04-pages/media-manager.css';
 import './styles/04-pages/home-feed.css';
-import './styles/04-pages/settings.css';
 import './styles/04-pages/lists.css';
 import './styles/04-pages/follow-packs.css';
 import './styles/04-pages/curation-page.css';
@@ -105,15 +99,26 @@ import './styles/04-pages/bookshelf.css';
 // 05 - Utilities (last for highest specificity)
 import './styles/05-utilities/utilities.css';
 
-console.log('This log comes from assets/app.js - welcome to AssetMapper! ');
+const codeSelector = 'code[class*="language-"], [class*="language-"] code, code[class*="lang-"], [class*="lang-"] code';
+const highlightedCode = new WeakSet();
 
-import Prism from 'prismjs';
+async function highlightCode(root) {
+    const blocks = Array.from(root.querySelectorAll(codeSelector)).filter((block) => !highlightedCode.has(block));
+    if (blocks.length === 0) return;
 
-import 'katex/dist/katex.min.css';
-// KaTeX rendering is handled by the utility--katex Stimulus controller
-// so it works reliably with Turbo navigations and PWA
+    try {
+        const { default: Prism } = await import('prismjs');
+        for (const block of blocks) {
+            if (block.isConnected && !highlightedCode.has(block)) {
+                Prism.highlightElement(block);
+                highlightedCode.add(block);
+            }
+        }
+    } catch (error) {
+        console.warn('Could not load syntax highlighting', error);
+    }
+}
 
-// Run Prism on first load and after every Turbo navigation
-function highlightCode() { Prism.highlightAll(); }
-highlightCode();
-document.addEventListener('turbo:load', highlightCode);
+highlightCode(document);
+document.addEventListener('turbo:load', () => highlightCode(document));
+document.addEventListener('turbo:frame-load', (event) => highlightCode(event.target));

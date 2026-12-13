@@ -61,6 +61,32 @@ input:focus, textarea:focus, select:focus {
     margin-bottom: var(--spacing-1);
 }
 
+.form-group {
+    margin-bottom: var(--spacing-3);
+}
+
+.form-group label {
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 600;
+    margin-bottom: var(--spacing-1);
+}
+
+.form-group input[type="text"],
+.form-group textarea {
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--surface-2);
+    color: var(--text-1);
+    font-size: 0.9rem;
+}
+
+.form-group input[type="checkbox"] {
+    margin-right: var(--spacing-1);
+}
+
 #editor_actions {
     display: flex;
     flex-direction: row-reverse;

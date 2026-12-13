@@ -2,6 +2,9 @@
 
 ## v0.1.1
 
+- [Fix] Render the home stream with the page and reuse cached public article selections.
+- [Fix] Reuse curated Topics results and batch author metadata for the visible cards.
+- [Fix] Load editor, administration, settings, and media manager styles only where used, and defer code and math rendering assets.
 - [Fix] Read Bookshelf languages from ISO-639-1 labels rather than unrelated license labels.
 - [Fix] Restore MCP article and author lookups and generate public article links instead of internal Docker-host URLs.
 - [Fix] Restore Essayist relay-backed reading and replace payment-based membership with indefinite administrative approval and optional member zaps.

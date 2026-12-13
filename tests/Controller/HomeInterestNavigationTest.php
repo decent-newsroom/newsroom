@@ -30,8 +30,9 @@ final class HomeInterestNavigationTest extends WebTestCase
         $client = static::createClient();
         $this->login($client);
         $events = $this->createMock(EventRepository::class);
-        $events->expects(self::once())->method('findLatestByPubkeyAndKind')
-            ->with(self::READER, KindsEnum::INTERESTS->value)->willReturn(new Event());
+        $events->method('findLatestByPubkeyAndKind')->willReturnCallback(
+            static fn (string $pubkey, int $kind): ?Event => $pubkey === self::READER && $kind === KindsEnum::INTERESTS->value ? new Event() : null,
+        );
         static::getContainer()->set(EventRepository::class, $events);
         $profiles = $this->createMock(UserProfileService::class);
         $profiles->expects(self::once())->method('getInterestSets')->with(self::READER)->willReturn($this->sets());
@@ -81,8 +82,9 @@ final class HomeInterestNavigationTest extends WebTestCase
         $owned->setDTag('own');
         $owned->setTags([['title', 'Owned'], ['t', 'bitcoin']]);
         $events = $this->createMock(EventRepository::class);
-        $events->expects(self::exactly(2))->method('findLatestByPubkeyAndKind')
-            ->with(self::READER, KindsEnum::INTERESTS->value)->willReturn($list);
+        $events->method('findLatestByPubkeyAndKind')->willReturnCallback(
+            static fn (string $pubkey, int $kind): ?Event => $pubkey === self::READER && $kind === KindsEnum::INTERESTS->value ? $list : null,
+        );
         $events->expects(self::once())->method('findByNaddr')
             ->with(KindsEnum::INTEREST_SETS->value, self::OTHER, 'followed')->willReturn($followed);
         $events->expects(self::once())->method('findAllByPubkeyAndKind')

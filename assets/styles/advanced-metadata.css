@@ -81,7 +81,9 @@
 
 .upload-error {
     background-color: var(--color-error-bg);
-    color: var(--color-error);
+    color: #c62828;
+    font-size: 0.85rem;
+    text-align: center;
 }
 
 /* Form validation styles */

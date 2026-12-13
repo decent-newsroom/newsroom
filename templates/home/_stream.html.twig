@@ -1,4 +1,4 @@
-<turbo-frame id="home-stream-content">
+<turbo-frame id="home-stream-content" data-content--stream-target="frame">
     {% include 'content_stream/_items.html.twig' %}
-    {% include 'content_stream/_pagination.html.twig' with {route: 'home', routeParams: {}, frame: '_top'} %}
+    {% include 'content_stream/_pagination.html.twig' with {route: 'home', routeParams: {}, turboAction: 'advance'} %}
 </turbo-frame>

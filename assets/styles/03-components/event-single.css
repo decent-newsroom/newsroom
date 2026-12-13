@@ -189,3 +189,7 @@
     font-family: monospace;
     color: var(--color-text-muted, #666);
 }
+.event-card {
+    background: var(--color-bg-light);
+    padding: var(--spacing-3);
+}

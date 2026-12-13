@@ -1,3 +1,4 @@
+/* stimulusFetch: 'lazy' */
 import {Controller} from '@hotwired/stimulus';
 import { deltaToMarkdown, markdownToDelta } from './conversion.js';
 import renderMathInElement from 'katex/dist/contrib/auto-render.mjs';

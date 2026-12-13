@@ -87,9 +87,9 @@ choose their own fallback pack at `/settings/follow-pack`.
 Recommendations are inserted after five and, when there are enough entries and
 profiles, fifteen content rows; short or empty streams still show one carousel.
 They do not consume pagination slots or affect content ordering. Carousel
-navigation supports touch, keyboard and buttons; if the carousel controller is
-unavailable, its profile links remain horizontally scrollable. The home feed
-itself is loaded via Turbo.
+navigation supports touch, keyboard and buttons. If the carousel controller is
+unavailable, its profile links remain horizontally scrollable. The initial home
+response includes the stream cards.
 
 Both streams paginate the merged results at 20 rows per page, not one page per
 content type. Existing source bounds still apply: for example personalized
@@ -113,8 +113,9 @@ own sets with public topic tags. Set links retain their author and identifier,
 including empty identifiers, to distinguish identically named coordinates.
 Nothing is fetched from relays while rendering these shortcuts.
 
-- `DefaultController::index()` always renders `home.html.twig`. Its frame loads
-  `/home/stream`; its explicit route priority avoids the vanity-profile pattern.
+- `HomeFeedController` renders `home.html.twig` for normal home visits and a
+  stream fragment for Turbo frame navigation. `/home/stream` remains the refresh
+  endpoint and retains explicit priority over the vanity-profile pattern.
 - Old `/home/tab/{tab}` links lead to the unified home.
 - Author npub/vanity entry points and ordinary old tab URLs lead to the profile
   `stream` route. Legacy frame endpoints remain compatible for existing callers.
@@ -131,8 +132,8 @@ Nothing is fetched from relays while rendering these shortcuts.
   automatically. Refresh is explicit, and disconnect closes the connection.
 - Personal stream responses are private/no-store. Home/profile pages opt out of
   Turbo snapshot caching; no event bodies are stored in browser feed caches.
-- Pagination URLs survive reload and browser navigation. Home pages carry their
-  page into the initial frame URL; profile pagination stays in its own frame.
+- Pagination URLs survive reload and browser navigation. Home renders the
+  requested page directly on a reload. Profile pagination stays in its own frame.
 - Collection covers use the article card's responsive position beside the text
   and hide at the same narrow container width. Covers remain uncropped, and
   collections without an image use the full row width for their text.

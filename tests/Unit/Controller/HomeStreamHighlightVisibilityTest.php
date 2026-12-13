@@ -44,7 +44,8 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
 
     private const AUTHOR = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
-    public function testGuestStreamFiltersMissingSourcesBeforePaginationAndCounting(): void
+    /** @dataProvider streamRequests */
+    public function testGuestStreamFiltersMissingSourcesBeforePaginationAndCounting(string $path, string $route, array $server, string $view): void
     {
         $items = $highlights = $sources = [];
         for ($number = 1; $number <= 50; ++$number) {
@@ -81,8 +82,10 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
         );
         $controller = new class($subscriptionFeed) extends HomeFeedController {
             public array $parameters = [];
+            public string $view;
             public function render(string $view, array $parameters = [], ?Response $response = null): Response
             {
+                $this->view = $view;
                 $this->parameters = $parameters;
                 return $response ?? new Response();
             }
@@ -96,8 +99,10 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
             $this->createMock(EventRepository::class), $access, $security, new NostrKeyService(),
         );
 
+        $request = Request::create($path . '?page=2', server: $server);
+        $request->attributes->set('_route', $route);
         $response = $controller->contentStream(
-            Request::create('/home/stream?page=2'), $cache, $views,
+            $request, $cache, $views,
             $this->createMock(LatestArticlesExclusionPolicy::class), $this->createMock(ArticleSearchFactory::class),
             $articles, $events, $this->createMock(UserProfileService::class),
             $this->createMock(UserMuteListService::class), $this->createMock(FollowPackService::class),
@@ -107,7 +112,9 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
             $this->makeHighlightVisibility($events, security: $security),
         );
 
+        self::assertSame($view, $controller->view);
         self::assertSame(25, $controller->parameters['pager']->getNbResults());
+        self::assertSame(2, $controller->parameters['pager']->getCurrentPage());
         self::assertSame(2, $controller->parameters['pager']->getNbPages());
         self::assertSame(
             array_map(self::id(...), range(46, 50)),
@@ -115,6 +122,13 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
         );
         self::assertTrue($response->headers->hasCacheControlDirective('private'));
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+    }
+
+    public static function streamRequests(): iterable
+    {
+        yield 'refresh URL' => ['/home/stream', 'home_feed_stream', [], 'home/_stream.html.twig'];
+        yield 'direct page URL' => ['/', 'home', [], 'home.html.twig'];
+        yield 'Turbo frame page URL' => ['/', 'home', ['HTTP_TURBO_FRAME' => 'home-stream-content'], 'home/_stream.html.twig'];
     }
 
     public function testCachedLatestArticlesUseTheirProfileWhenMetadataEventIsMissing(): void

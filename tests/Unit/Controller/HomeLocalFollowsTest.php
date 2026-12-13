@@ -93,7 +93,7 @@ final class HomeLocalFollowsTest extends TestCase
         $articles->method('findLatestByPubkeys')->willReturn([$article]);
         $articles->method('findArticlesWithComments')->willReturn(['articles' => [$article], 'commentCounts' => []]);
         $cache = $this->createMock(RedisCacheService::class);
-        $cache->expects(self::exactly(3))->method('getMultipleMetadata')
+        $cache->expects(self::exactly(2))->method('getMultipleMetadata')
             ->with([self::AUTHOR], false)
             ->willReturn([self::AUTHOR => UserMetadata::createDefault(self::AUTHOR)]);
         $mutes = $this->createMock(UserMuteListService::class);
@@ -109,10 +109,10 @@ final class HomeLocalFollowsTest extends TestCase
         $this->call($controller, 'discussedTab', $articles, $cache, $excluded, $mutes);
         self::assertArrayHasKey(self::AUTHOR, $controller->parameters['authorsMetadata']);
         $personal = $this->call(
-            $controller, 'personalArticlesData', $articles, $profiles, $cache,
+            $controller, 'personalArticlesData', $articles, $profiles,
             $this->createMock(ArticleSearchFactory::class), new NullLogger(), self::READER, [self::AUTHOR], [],
         );
-        self::assertArrayHasKey(self::AUTHOR, $personal['authorsMetadata']);
+        self::assertSame([$article], $personal['articles']);
     }
 
     public function testLocalActivityRemainsNewestFirst(): void

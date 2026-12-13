@@ -47,6 +47,17 @@
     {% block javascripts %}
         {% block importmap %}{{ importmap('app') }}{% endblock %}
     {% endblock %}
+    {% block page_stylesheets %}
+        {% if app.request.pathInfo == '/admin' or app.request.pathInfo starts with '/admin/' %}
+            <link rel="stylesheet" href="{{ asset('styles/04-pages/admin.css') }}" data-turbo-track="dynamic">
+        {% endif %}
+        {% if app.request.pathInfo starts with '/admin/analytics' %}
+            <link rel="stylesheet" href="{{ asset('styles/04-pages/analytics.css') }}" data-turbo-track="dynamic">
+        {% endif %}
+        {% if app.request.pathInfo == '/settings' or app.request.pathInfo starts with '/settings/' %}
+            <link rel="stylesheet" href="{{ asset('styles/04-pages/settings.css') }}" data-turbo-track="dynamic">
+        {% endif %}
+    {% endblock %}
     <meta name="mercure-hub" content="{{ mercure_public_hub_url }}" />
 </head>
 <body data-controller="service-worker visit-analytics" data-visit-analytics-path-value="{{ app.request.pathInfo }}">

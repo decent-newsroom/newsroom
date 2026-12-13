@@ -42,15 +42,6 @@
     border-bottom-color: var(--color-primary);
 }
 
-/* ===== Panels ===== */
-.settings-panel {
-    display: none;
-}
-
-.settings-panel.active {
-    display: block;
-}
-
 /* ===== Sections ===== */
 .settings-section__header {
     display: flex;
@@ -235,11 +226,6 @@
 .event-cards {
     display: grid;
     gap: var(--spacing-3);
-}
-
-.event-card {
-    background: var(--color-bg-light);
-    padding: var(--spacing-3);
 }
 
 .event-card__header {

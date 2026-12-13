@@ -6,7 +6,6 @@ const RUNTIME_CACHE = 'newsroom-runtime-v2';
 
 // Assets to cache immediately on install
 const PRECACHE_ASSETS = [
-  '/',
   '/assets/app.js',
   '/assets/bootstrap.js',
   '/assets/icons/favicon.ico',
@@ -122,6 +121,9 @@ self.addEventListener('activate', (event) => {
       );
 
       await Promise.all(oldCaches.map(name => caches.delete(name)));
+      // Older installations pre-cached the home document. The home feed depends on the viewer.
+      const assets = await caches.open(ASSETS_CACHE);
+      await assets.delete('/', { ignoreVary: true });
       console.log('Cleaned up old caches:', oldCaches);
 
       // Take control of all clients
@@ -139,6 +141,8 @@ self.addEventListener('fetch', (event) => {
 
   // Skip chrome-extension and other non-http requests
   if (!url.protocol.startsWith('http')) return;
+
+  if (url.origin === self.location.origin && (url.pathname === '/' || url.pathname === '/home/stream')) return;
 
   // Exception: Never cache article-editor/edit/{slug}
   if (/\/article-editor\/edit\/[^/]+$/.test(url.pathname)) {

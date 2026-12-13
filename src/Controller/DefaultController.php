@@ -30,7 +30,6 @@ use App\Service\Nostr\NostrEventVerifier;
 use App\Service\Search\ArticleSearchFactory;
 use App\Service\Search\ContentSearchService;
 use App\Util\CommonMark\Converter;
-use App\Util\ForumTopics;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 use Doctrine\ORM\EntityManagerInterface;
 use Exception;
@@ -38,7 +37,6 @@ use Psr\Cache\CacheItemPoolInterface;
 use Psr\Cache\InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use App\Service\Nostr\NostrKeyService;
-use App\Service\Nostr\UserProfileService;
 use App\Service\Nostr\NostrNip19Service;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\Reader\FeaturedWritersFeed;
@@ -63,28 +61,6 @@ class DefaultController extends AbstractController
 
     /** Public event kinds that have no specialist naddr preview yet. */
     private const API_PREVIEW_GENERIC_NADDR_KINDS = [30040];
-
-    /**
-     * @throws Exception
-     */
-    #[Route('/', name: 'home')]
-    public function index(EventRepository $eventRepository, UserProfileService $userProfileService, NostrKeyService $keys): Response
-    {
-        $hasInterests = false;
-        $interestSets = [];
-        $user = $this->getUser();
-        if ($user instanceof User && $user->getNpub() !== null) {
-            $pubkey = $keys->convertToHex($user->getNpub());
-            $hasInterests = $eventRepository->findLatestByPubkeyAndKind($pubkey, KindsEnum::INTERESTS->value) !== null;
-            $interestSets = $userProfileService->getInterestSets($pubkey);
-        }
-
-        return $this->render('home.html.twig', [
-            'mainTopics' => ForumTopics::TOPICS,
-            'hasInterests' => $hasInterests,
-            'interestSets' => $interestSets,
-        ], new Response(headers: ['Cache-Control' => 'private, no-store']));
-    }
 
     /**
      * @throws Exception

@@ -57,3 +57,10 @@
         font-size: 0.7rem;
     }
 }
+.settings-panel {
+    display: none;
+}
+
+.settings-panel.active {
+    display: block;
+}

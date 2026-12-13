@@ -1,5 +1,10 @@
 {% extends 'newsroom-layout.html.twig' %}
 
+{% block page_stylesheets %}
+    {{ parent() }}
+    <link rel="stylesheet" href="{{ asset('styles/04-pages/media-manager.css') }}" data-turbo-track="dynamic">
+{% endblock %}
+
 {% block title %}Media Manager{% endblock %}
 
 {% block ogtags %}

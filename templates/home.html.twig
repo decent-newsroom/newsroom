@@ -58,10 +58,7 @@
                         data-action="content--stream#refresh">{{ 'content_stream.refresh'|trans }}</button>
             </div>
             <p role="alert" data-content--stream-target="error" hidden>{{ 'content_stream.error'|trans }}</p>
-            <turbo-frame id="home-stream-content" src="{{ path('home_feed_stream', {page: app.request.query.getInt('page', 1)}) }}"
-                         data-content--stream-target="frame">
-                <p class="home-feed__loading" role="status">{{ 'home_feed.loading'|trans }}</p>
-            </turbo-frame>
+            {% include 'home/_stream.html.twig' %}
         </div>
     </section>
 {% endblock %}

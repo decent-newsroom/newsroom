@@ -1,5 +1,10 @@
 {% extends 'base.html.twig' %}
 
+{% block page_stylesheets %}
+    {{ parent() }}
+    <link rel="stylesheet" href="{{ asset('styles/editor-layout.css') }}" data-turbo-track="dynamic">
+{% endblock %}
+
 {% form_theme form _self 'pages/_advanced_metadata.html.twig' %}
 
 {% block quill_widget %}

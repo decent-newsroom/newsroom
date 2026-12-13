@@ -1,5 +1,4 @@
 import { Controller } from "@hotwired/stimulus";
-import renderMathInElement from 'katex/dist/contrib/auto-render.mjs';
 
 /**
  * Stimulus controller that renders KaTeX math expressions.
@@ -107,8 +106,21 @@ export default class extends Controller {
         display: { type: Boolean, default: true },   // $$…$$ → display mode?
     };
 
-    connect() {
+    async connect() {
         if (!hasRealMath(this.element.textContent || '')) return;
+
+        let renderMathInElement;
+        try {
+            const [renderer] = await Promise.all([
+                import('katex/dist/contrib/auto-render.mjs'),
+                import('katex/dist/katex.min.css'),
+            ]);
+            renderMathInElement = renderer.default;
+        } catch (error) {
+            console.warn('Could not load math rendering', error);
+            return;
+        }
+        if (!this.element.isConnected) return;
 
         // Normalize any surviving $…$ inline math to \(…\) in text nodes
         // before KaTeX processes the element.  KaTeX only knows \(…\)

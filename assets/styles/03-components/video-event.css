@@ -57,7 +57,8 @@
 
 .btn-show-nsfw {
     margin-top: var(--spacing-2);
-    padding: var(--spacing-2) var(--spacing-3);
+    margin-left: var(--spacing-2);
+    padding: var(--spacing-1) var(--spacing-2);
     background-color: var(--color-primary);
     color: var(--color-text-contrast);
     border: none;
@@ -68,6 +69,7 @@
 
 .btn-show-nsfw:hover {
     background-color: var(--color-secondary);
+    opacity: 0.9;
 }
 
 .video-description {
