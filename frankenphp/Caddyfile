@@ -131,6 +131,14 @@
             reverse_proxy mcp:9000
         }
 
+	# Books API uses its own Symfony runtime on the Newsroom Docker network.
+	@booksApi path /books/api /books/api/*
+	handle @booksApi {
+		reverse_proxy books-api:8080 {
+			trusted_proxies {$BOOKS_API_CADDY_TRUSTED_PROXIES:127.0.0.1/32 ::1/128}
+		}
+	}
+
 	# Main application (handles both main site and Unfold subdomains via Symfony routing)
 	handle {
 

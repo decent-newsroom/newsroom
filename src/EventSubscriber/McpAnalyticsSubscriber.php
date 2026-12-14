@@ -7,8 +7,10 @@ namespace App\EventSubscriber;
 use App\Service\Admin\McpAnalytics;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
+use Symfony\Component\HttpKernel\Event\TerminateEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 
 class McpAnalyticsSubscriber implements EventSubscriberInterface
@@ -65,15 +67,26 @@ class McpAnalyticsSubscriber implements EventSubscriberInterface
         if (!$event->isMainRequest()) {
             return;
         }
-        $sample = $event->getRequest()->attributes->get('_mcp_analytics');
+
+        $this->record($event->getRequest(), $event->getResponse()->getStatusCode());
+    }
+
+    public function onTerminate(TerminateEvent $event): void
+    {
+        $this->record($event->getRequest(), $event->getResponse()->getStatusCode());
+    }
+
+    private function record(Request $request, int $status): void
+    {
+        $sample = $request->attributes->get('_mcp_analytics');
         if ($sample === null) {
             return;
         }
-        $event->getRequest()->attributes->remove('_mcp_analytics');
+        $request->attributes->remove('_mcp_analytics');
         [$operation, $startedAt] = $sample;
         $this->analytics->record(
             $operation,
-            $event->getResponse()->getStatusCode(),
+            $status,
             (int) ((hrtime(true) - $startedAt) / 1000),
         );
     }

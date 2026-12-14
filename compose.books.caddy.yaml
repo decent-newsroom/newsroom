@@ -1,0 +1,10 @@
+services:
+  books-api:
+    networks:
+      - default
+      - newsroom
+
+networks:
+  newsroom:
+    external: true
+    name: ${NEWSROOM_DOCKER_NETWORK:-newsroom_default}

@@ -108,6 +108,9 @@
           "400": {
             "$ref": "#/responses/InvalidRequest"
           },
+          "429": {
+            "$ref": "#/responses/TooManyRequests"
+          },
           "503": {
             "$ref": "#/responses/ServiceUnavailable"
           }
@@ -139,6 +142,9 @@
           },
           "400": {
             "$ref": "#/responses/InvalidRequest"
+          },
+          "429": {
+            "$ref": "#/responses/TooManyRequests"
           },
           "503": {
             "$ref": "#/responses/ServiceUnavailable"
@@ -174,6 +180,9 @@
           "404": {
             "$ref": "#/responses/EventNotFound"
           },
+          "429": {
+            "$ref": "#/responses/TooManyRequests"
+          },
           "503": {
             "$ref": "#/responses/ServiceUnavailable"
           }
@@ -205,6 +214,9 @@
           },
           "400": {
             "$ref": "#/responses/InvalidRequest"
+          },
+          "429": {
+            "$ref": "#/responses/TooManyRequests"
           },
           "503": {
             "$ref": "#/responses/ServiceUnavailable"
@@ -245,6 +257,9 @@
           "404": {
             "$ref": "#/responses/EventNotFound"
           },
+          "429": {
+            "$ref": "#/responses/TooManyRequests"
+          },
           "503": {
             "$ref": "#/responses/ServiceUnavailable"
           }
@@ -276,6 +291,9 @@
           },
           "400": {
             "$ref": "#/responses/InvalidRequest"
+          },
+          "429": {
+            "$ref": "#/responses/TooManyRequests"
           },
           "503": {
             "$ref": "#/responses/ServiceUnavailable"
@@ -497,8 +515,20 @@
         "$ref": "#/definitions/ApiError"
       }
     },
+    "TooManyRequests": {
+      "description": "The Books API request limit for this client has been reached.",
+      "headers": {
+        "Retry-After": {
+          "description": "Seconds until the next rate-limit window.",
+          "type": "integer"
+        }
+      },
+      "schema": {
+        "$ref": "#/definitions/ApiError"
+      }
+    },
     "ServiceUnavailable": {
-      "description": "The configured Books Elasticsearch alias is unavailable.",
+      "description": "Elasticsearch or Books API rate-limit storage is unavailable.",
       "schema": {
         "$ref": "#/definitions/ApiError"
       }

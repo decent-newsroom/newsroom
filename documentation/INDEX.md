@@ -157,7 +157,7 @@ Each page owns one feature or operational topic. Pages explicitly labeled as pro
 
 ### APIs
 
-- [Books API](API/books-api.md)
+- [Books API](API/books-api.md) — routes, standalone deployment, and request limits.
 
 ### MCP
 

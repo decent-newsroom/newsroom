@@ -21,13 +21,8 @@ RUN set -eux; \
 # https://docs.docker.com/compose/compose-file/#target
 
 
-# Base FrankenPHP image
-FROM frankenphp_upstream AS frankenphp_base
-
-COPY --from=frankenphp_builder /usr/local/bin/frankenphp /usr/local/bin/frankenphp
-RUN setcap cap_net_bind_service=+ep /usr/local/bin/frankenphp \
-	&& frankenphp list-modules | grep -Fx http.handlers.rate_limit
-
+# PHP dependencies shared by Newsroom and the standalone Books API.
+FROM frankenphp_upstream AS frankenphp_dependencies
 WORKDIR /app
 
 RUN php -r 'if (PHP_VERSION_ID < 80512 || PHP_VERSION_ID >= 80600) { fwrite(STDERR, "PHP 8.5.12 or later on the 8.5 branch is required; found ".PHP_VERSION.".\n"); exit(1); }'
@@ -68,6 +63,13 @@ RUN install-php-extensions pdo pdo_pgsql
 ###< doctrine/doctrine-bundle ###
 ###< recipes ###
 
+# Newsroom web and worker image.
+FROM frankenphp_dependencies AS frankenphp_base
+
+COPY --from=frankenphp_builder /usr/local/bin/frankenphp /usr/local/bin/frankenphp
+RUN setcap cap_net_bind_service=+ep /usr/local/bin/frankenphp \
+	&& frankenphp list-modules | grep -Fx http.handlers.rate_limit
+
 COPY --link frankenphp/conf.d/10-app.ini $PHP_INI_DIR/app.conf.d/
 COPY --link --chmod=755 frankenphp/docker-entrypoint.sh /usr/local/bin/docker-entrypoint
 COPY --link frankenphp/Caddyfile /etc/frankenphp/Caddyfile
@@ -93,6 +95,44 @@ RUN set -eux; \
 COPY --link frankenphp/conf.d/20-app.dev.ini $PHP_INI_DIR/app.conf.d/
 
 CMD [ "frankenphp", "run", "--config", "/etc/frankenphp/Caddyfile", "--watch" ]
+
+# Standalone Books HTTP service. Use the upstream FrankenPHP binary and entrypoint.
+FROM frankenphp_dependencies AS books_api
+
+ENV APP_ENV=prod APP_DEBUG=0 XDG_CONFIG_HOME=/tmp XDG_DATA_HOME=/tmp
+
+RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+
+COPY --link composer.* symfony.* ./
+COPY --link packages/unfold-bundle/composer.json packages/unfold-bundle/composer.json
+
+RUN --mount=type=cache,target=/tmp/composer-cache \
+	COMPOSER_CACHE_DIR=/tmp/composer-cache composer install \
+		--no-dev \
+		--prefer-dist \
+		--no-progress \
+		--no-interaction \
+		--no-scripts \
+		--no-autoloader
+
+COPY --link src/Api/Books/ src/Api/Books/
+COPY --link packages/unfold-bundle/src/ packages/unfold-bundle/src/
+COPY --link src/BooksApiHealthController.php src/BooksApiKernel.php src/
+COPY --link src/EventSubscriber/McpAnalyticsSubscriber.php src/EventSubscriber/
+COPY --link src/Service/Admin/McpAnalytics.php src/Service/Admin/
+COPY --link src/Factory/RedisFactory.php src/Factory/
+COPY --link config/books_runtime/ config/books_runtime/
+COPY --link books-service/ books-service/
+
+RUN composer dump-autoload --classmap-authoritative --no-dev \
+	&& install -d -o www-data -g www-data /app/var/cache/books_api /var/lib/books-api \
+	&& install -d -m 0700 -o www-data -g www-data /var/lib/books-api/rate-limit
+
+USER www-data
+EXPOSE 8080
+HEALTHCHECK --start-period=15s --interval=10s --timeout=3s --retries=3 \
+	CMD curl --fail --silent --show-error --max-time 2 http://127.0.0.1:8080/healthz >/dev/null
+CMD [ "frankenphp", "run", "--config", "/app/books-service/Caddyfile", "--adapter", "caddyfile" ]
 
 # Prod FrankenPHP image
 FROM frankenphp_base AS frankenphp_prod

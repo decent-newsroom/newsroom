@@ -2,10 +2,9 @@
 
 Standalone [Model Context Protocol](https://modelcontextprotocol.io) server that
 exposes the Decent Newsroom article corpus and Books API **read-only** to AI
-clients (Claude Desktop, Cursor, etc.). Independent of the newsroom app image —
-it reads article data through the token-guarded internal API
-(`http://php/internal/api/articles`) and books through the read-only Books API
-(`http://php/books/api`).
+clients (Claude Desktop, Cursor, etc.). It reads article data through the
+token-guarded Newsroom API at `/internal/api/articles` and book data through
+the read-only Books API at `/books/api`.
 See [`documentation/MCP/mcp-server.md`](../../documentation/MCP/mcp-server.md) for
 the full design, internal API contract, and client config.
 
@@ -60,10 +59,11 @@ docker compose --profile mcp up -d mcp
 docker compose run --rm -T mcp php bin/mcp-stdio
 ```
 
-## Required env
+## Environment
 
 ```
 NEWSROOM_INTERNAL_API_BASE   # base URL of the newsroom internal API, e.g. http://php
+NEWSROOM_BOOKS_API_BASE      # optional Books API origin, defaults to NEWSROOM_INTERNAL_API_BASE
 INTERNAL_API_TOKEN           # X-Internal-Token shared secret; must match the PHP app
 MCP_HTTP_HOST / MCP_HTTP_PORT  # HTTP transport bind address/port (default 0.0.0.0:9000)
 ```

@@ -1,12 +1,47 @@
 # Books API
 
-The Books API is a public, read-only Elasticsearch API for Nostr publication events. It is independent of the Bookshelf bundle and reads only the configured external alias.
+The Books API is a public, read-only Elasticsearch API for Nostr publication events. A separate Symfony service serves `/books/api/*` and reads the external Books alias. The web Bookshelf uses the shared query code directly.
 
 The implementation contract is [src/Api/Books/swagger.json](../../src/Api/Books/swagger.json). It lists the six supported read-only endpoints.
 
 ## Configuration
 
-Set `BOOKS_ELASTICSEARCH_INDEX=gutenberg-books` (or another existing alias). The API uses the existing `fos_elastica.client.default` connection. Elasticsearch or alias failures return `503`; there is no database or relay fallback.
+Copy `.env.books.local.template` to `.env.books.local` and set `BOOKS_ELASTICSEARCH_HOST`, the connection settings, and `BOOKS_ELASTICSEARCH_INDEX` if it differs from `gutenberg-books`. Use credentials scoped to `read` and `view_index_metadata` on the Books alias for queries and readiness checks. Elasticsearch failures return `503`. [Elasticsearch index check privileges](https://www.elastic.co/docs/api/elasticsearch/operation/operation-indices-exists)
+
+## Deploy and route traffic
+
+### Route through Newsroom Caddy
+
+1. Attach Books to the same Docker network as DN Caddy and strfry. The Caddy overlay uses `newsroom_default` unless `NEWSROOM_DOCKER_NETWORK` in `.env.books.local` names another existing network. Keep the overlay in subsequent Books deploys. Its image, resource limits, and rate-limit volume belong to its own Compose project.
+
+2. Set `BOOKS_API_TRUSTED_PROXIES` in `.env.books.local` to the Caddy IP or a trusted Docker network CIDR, plus any trusted edge proxy addresses in the forwarded chain. If a separate edge proxy sits in front of Caddy, have it discard client-supplied forwarding headers and set `X-Forwarded-For` from verified addresses. Set `BOOKS_API_CADDY_TRUSTED_PROXIES` in `.env.prod.local` to a space-separated list of those edge proxy IPs or CIDRs as seen by Caddy. Caddy will forward the caller address to Symfony, where the per-client limits are applied. [Caddy proxy headers](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers) · [Symfony trusted proxies](https://symfony.com/doc/7.4/deployment/proxies.html)
+
+3. If you use MCP analytics, set the optional `BOOKS_API_MCP_ANALYTICS_*` variables to the existing MCP token and dashboard Redis. Start Books and check its readiness before deploying the updated Newsroom `php` image.
+
+   ```sh
+   docker compose --env-file .env.books.local -f compose.books.yaml -f compose.books.caddy.yaml up -d --build --wait
+   docker compose --env-file .env.books.local -f compose.books.yaml -f compose.books.caddy.yaml exec books-api curl -fsS http://127.0.0.1:8080/readyz
+   ```
+
+4. Verify the existing public `/books/api/*` URL through Caddy. `/bookshelf` stays on the web application. MCP can use its existing `http://php` origin through Caddy, or you can set `NEWSROOM_BOOKS_API_BASE=http://books-api:8080` to call Books directly on the shared network. If you set an explicit origin, rebuild and recreate MCP and verify a book tool call.
+
+   ```sh
+   docker compose -f compose.yaml -f compose.prod.yaml --env-file .env.prod.local up -d --build --no-deps mcp
+   ```
+
+The Books process stays up during a restart of DN `php`. Public requests through DN Caddy are interrupted while that container restarts.
+
+### Route directly from the edge proxy
+
+Use `compose.books.yaml` on its own if the public Books URL must also stay reachable during a DN `php` restart. Route `/books/api` and `/books/api/*` on the existing public origin to `http://127.0.0.1:8081` for a proxy on the same host. A containerized proxy can join `newsroom-books_default` and use `http://books-api:8080`. Preserve the path, query string, method, and body. Configure trusted forwarding as above, with the direct edge peer in `BOOKS_API_TRUSTED_PROXIES`. For MCP, set `NEWSROOM_BOOKS_API_BASE` to the public origin or a directly reachable Books origin, then rebuild and recreate MCP before deploying the DN image that drops the Books HTTP routes.
+
+### Verify the cutover
+
+Keep the upstream and `/healthz` and `/readyz` private. `/healthz` checks the PHP runtime and `/readyz` also checks the Elasticsearch alias. Before cutover, verify a public lookup with a valid indexed ID, search, and CORS `OPTIONS`. Lower the limits in staging to check `429` and `Retry-After`. Verify that two client IPs have distinct budgets and a client-supplied `X-Forwarded-For` cannot reset a budget. With Books stopped, check a normal Newsroom page. For the direct edge route, also stop DN `php` and repeat the public API checks. To restore the original topology after cutover, restore a legacy DN image before reverting the proxy or MCP origin.
+
+## Rate limits
+
+Symfony applies a fixed one-minute window per client IP. `BOOKS_API_RATE_LIMIT` defaults to 120 for all Books operations combined. Section search and recommendations also share a tighter `BOOKS_API_EXPENSIVE_RATE_LIMIT` of 30. CORS preflights are exempt. A throttle response returns `429` with a `Retry-After` header in seconds, available to browser clients through CORS. Budget state is shared by the PHP workers through the mounted `rate_limits` volume. Use one Books container per deployment with this local counter store.
 
 ## Routes
 
@@ -112,6 +147,7 @@ Run the focused Books API tests inside Docker:
 
 ```bash
 docker compose exec php bin/phpunit tests/Unit/Api/Books
+docker compose exec php bin/phpunit tests/Service/Api/Books/BooksApiKernelTest.php
 ```
 
 The opt-in integration test at `tests/Service/Api/Books/PublicationRecommendationElasticsearchTest.php` verifies native MLT ranking against the Books keyword mapping, exact subjects, exclusions, coordinate deduplication, author-only recommendations, empty metadata, and Elasticsearch document IDs that differ from Nostr event IDs. Set `BOOKS_TEST_ELASTICSEARCH_URL` to a disposable Elasticsearch cluster reachable from the PHP container:
@@ -124,4 +160,4 @@ Replace the example URL with your test cluster. The test creates and deletes onl
 
 ## Responses and errors
 
-Successful responses follow the bare Mercury `PubEvent` schema: `content`, `created_at`, `id`, `kind`, `pubkey`, `sig`, and `tags`. Invalid requests return `400` with `{ "error": "Invalid request", "details": [...] }`; missing IDs return `404`; Elasticsearch failures return `503`.
+Successful responses follow the bare Mercury `PubEvent` schema with `content`, `created_at`, `id`, `kind`, `pubkey`, `sig`, and `tags`. Invalid requests return `400` with `{ "error": "Invalid request", "details": [...] }`. Missing IDs return `404`, exhausted budgets return `429`, and unavailable Elasticsearch or limiter storage returns `503`.

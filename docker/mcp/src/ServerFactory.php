@@ -24,7 +24,8 @@ final class ServerFactory
 {
     public static function build(): Server
     {
-        $baseUrl = self::env('NEWSROOM_INTERNAL_API_BASE', 'http://php');
+        $articleBaseUrl = self::env('NEWSROOM_INTERNAL_API_BASE', 'http://php');
+        $booksBaseUrl = self::env('NEWSROOM_BOOKS_API_BASE', $articleBaseUrl);
         $internalToken = self::env('INTERNAL_API_TOKEN', '');
 
         if ($internalToken === '') {
@@ -34,13 +35,13 @@ final class ServerFactory
         $logger = new StderrLogger();
         $client = new NewsroomApiClient(
             HttpClient::create(['timeout' => 15]),
-            $baseUrl,
+            $articleBaseUrl,
             $internalToken,
             $logger,
         );
         $booksClient = new BooksApiClient(
             HttpClient::create(['timeout' => 15]),
-            $baseUrl,
+            $booksBaseUrl,
             $logger,
             $internalToken,
         );

@@ -1,0 +1,21 @@
+parameters:
+    env(BOOKS_API_RATE_LIMIT_DIR): '/var/lib/books-api/rate-limit'
+    env(BOOKS_API_RATE_LIMIT): '120'
+    env(BOOKS_API_EXPENSIVE_RATE_LIMIT): '30'
+
+services:
+    books_api.rate_limit_clock:
+        class: Symfony\Component\Clock\NativeClock
+
+    App\Api\Books\Http\BooksApiRateLimiter:
+        arguments:
+            $clock: '@books_api.rate_limit_clock'
+            $directory: '%env(BOOKS_API_RATE_LIMIT_DIR)%'
+            $requestsPerMinute: '%env(int:BOOKS_API_RATE_LIMIT)%'
+            $expensiveRequestsPerMinute: '%env(int:BOOKS_API_EXPENSIVE_RATE_LIMIT)%'
+
+    App\Api\Books\Http\BooksApiRateLimitSubscriber:
+        arguments:
+            $limiter: '@App\Api\Books\Http\BooksApiRateLimiter'
+            $logger: '@logger'
+        tags: ['kernel.event_subscriber']

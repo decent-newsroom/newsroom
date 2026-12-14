@@ -3,6 +3,3 @@ controllers:
         path: ../src/Controller/
         namespace: App\Controller
     type: attribute
-
-books_api:
-    resource: routes/books_api.yaml

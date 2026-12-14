@@ -1,0 +1,28 @@
+parameters:
+    env(BOOKS_API_MCP_ANALYTICS_TOKEN): ''
+    env(BOOKS_API_MCP_ANALYTICS_REDIS_HOST): ''
+    env(BOOKS_API_MCP_ANALYTICS_REDIS_PORT): '6379'
+    env(BOOKS_API_MCP_ANALYTICS_REDIS_PASSWORD): ''
+
+services:
+    books_api.mcp_analytics_redis:
+        class: Redis
+        factory: ['App\Factory\RedisFactory', create]
+        arguments:
+            - '%env(BOOKS_API_MCP_ANALYTICS_REDIS_HOST)%'
+            - '%env(int:BOOKS_API_MCP_ANALYTICS_REDIS_PORT)%'
+            - '%env(BOOKS_API_MCP_ANALYTICS_REDIS_PASSWORD)%'
+            - '@logger'
+            - 0.15
+            - 0.15
+
+    App\Service\Admin\McpAnalytics:
+        lazy: true
+        arguments: ['@books_api.mcp_analytics_redis', '@logger']
+
+    App\EventSubscriber\McpAnalyticsSubscriber:
+        autoconfigure: false
+        arguments: ['@App\Service\Admin\McpAnalytics', '%env(BOOKS_API_MCP_ANALYTICS_TOKEN)%']
+        tags:
+            - { name: kernel.event_listener, event: kernel.request, method: onRequest, priority: 30 }
+            - { name: kernel.event_listener, event: kernel.terminate, method: onTerminate }

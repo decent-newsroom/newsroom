@@ -24,13 +24,17 @@ class RedisFactory
         int $port,
         string $password,
         LoggerInterface $logger,
+        float $connectTimeout = 2.0,
+        float $readTimeout = 0.0,
     ): \Redis {
         $redis = new \Redis();
 
         try {
             // Use a short connect timeout so a down Redis doesn't block the worker.
-            $redis->connect($host, $port, 2.0);
-            $redis->auth($password);
+            $redis->connect($host, $port, $connectTimeout, null, 0, $readTimeout);
+            if ($password !== '') {
+                $redis->auth($password);
+            }
         } catch (\Throwable $e) {
             $logger->warning('Redis connection failed in factory — services using Redis will degrade', [
                 'host' => $host,

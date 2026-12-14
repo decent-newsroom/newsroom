@@ -1,0 +1,63 @@
+imports:
+    - { resource: rate_limit.yaml }
+    - { resource: services_mcp_analytics.yaml }
+
+parameters:
+    env(BOOKS_API_TRUSTED_PROXIES): ''
+    env(BOOKS_ELASTICSEARCH_INDEX): 'gutenberg-books'
+    env(ELASTICSEARCH_HOST): 'elasticsearch'
+    env(ELASTICSEARCH_PORT): '9200'
+
+framework:
+    session: false
+    property_info:
+        with_constructor_extractor: true
+    trusted_proxies: '%env(BOOKS_API_TRUSTED_PROXIES)%'
+    trusted_headers: ['x-forwarded-for']
+
+monolog:
+    handlers:
+        stderr:
+            type: stream
+            path: 'php://stderr'
+            level: info
+            channels: ['!request', '!event']
+            formatter: monolog.formatter.json
+
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    Elastica\Client:
+        arguments:
+            $config:
+                host: '%env(ELASTICSEARCH_HOST)%'
+                port: '%env(int:ELASTICSEARCH_PORT)%'
+                username: '%env(default::ELASTICSEARCH_USERNAME)%'
+                password: '%env(default::ELASTICSEARCH_PASSWORD)%'
+                timeout: 5
+                connectTimeout: 2
+
+    App\Api\Books\Controller\:
+        resource: ../../src/Api/Books/Controller/
+        tags: ['controller.service_arguments']
+
+    App\Api\Books\Elasticsearch\:
+        resource: ../../src/Api/Books/Elasticsearch/
+
+    App\Api\Books\Presenter\:
+        resource: ../../src/Api/Books/Presenter/
+
+    App\Api\Books\Service\:
+        resource: ../../src/Api/Books/Service/
+
+    App\Api\Books\Elasticsearch\BooksIndex:
+        arguments:
+            $booksElasticsearchIndex: '%env(BOOKS_ELASTICSEARCH_INDEX)%'
+
+    App\Api\Books\Http\BooksApiCorsSubscriber: ~
+    App\Api\Books\Http\RequestDecoder: ~
+
+    App\BooksApiHealthController:
+        tags: ['controller.service_arguments']

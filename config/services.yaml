@@ -119,6 +119,8 @@ services:
         exclude:
             - '../src/DependencyInjection/'
             - '../src/Entity/'
+            - '../src/BooksApiHealthController.php'
+            - '../src/BooksApiKernel.php'
             - '../src/Kernel.php'
 
     # add more service definitions when explicit configuration is needed

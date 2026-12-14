@@ -6,16 +6,16 @@ exposes the Decent Newsroom long-form article corpus and Nostr publication books
 
 It is a **fully independent service** living in `docker/mcp/` (alongside other
 self-contained services like `docker/essayist-gateway/`) with
-its own `composer.json`, `Dockerfile` and tests. It never touches PostgreSQL or
-Elasticsearch directly — it reads all data through a token-guarded internal HTTP
-APIs on the newsroom app, so the two can be developed and deployed independently.
+its own `composer.json`, `Dockerfile` and tests. It reads articles from the
+token-guarded Newsroom API and books from the public, read-only Books API. Each
+upstream has its own configurable origin.
 
 ## Architecture
 
 ```
 [AI client] --stdio | HTTP (public)------------------> [mcp service]
      --internal HTTP (X-Internal-Token)--> [newsroom /internal/api/articles/*]
-     --internal HTTP----------------------> [newsroom /books/api/*]
+     --internal HTTP----------------------> [Books API /books/api/*]
           --> article search / Books Elasticsearch alias
 ```
 
@@ -88,9 +88,9 @@ content) so clients can attach it as context by URI.
 
 ## Books API contract
 
-The MCP service also consumes the newsroom's read-only Books API at
-`/books/api`. It reads the configured external Elasticsearch alias and has no
-database or relay fallback.
+The MCP service consumes the read-only Books API at `/books/api` on the origin
+configured by `NEWSROOM_BOOKS_API_BASE`. The API reads the configured external
+Elasticsearch alias.
 
 | Tool | Arguments | Description |
 |------|-----------|-------------|
@@ -111,8 +111,14 @@ endpoint and a client configuration example.
 | Env | Purpose |
 |-----|---------|
 | `NEWSROOM_INTERNAL_API_BASE` | Base URL of the newsroom internal API (e.g. `http://php`). |
+| `NEWSROOM_BOOKS_API_BASE` | Optional Books API origin. Defaults to `NEWSROOM_INTERNAL_API_BASE` when omitted or empty. |
 | `INTERNAL_API_TOKEN` | Shared secret; must match the newsroom app. |
 | `MCP_HTTP_HOST` / `MCP_HTTP_PORT` | HTTP transport bind address/port. |
+
+When Newsroom Caddy routes Books, the default `http://php` origin reaches the
+standalone service. Use `http://books-api:8080` to call Books directly on the
+shared Docker network, or set the public origin when routing Books at an external
+edge. The client appends `/books/api` to the origin.
 
 The MCP service writes stderr log entries when an upstream request starts and
 when it completes, including the service, method, path, HTTP status, and duration.
@@ -137,10 +143,11 @@ match tool names for readability, but resource reads share `get_article` and
 
 `McpAnalytics` stores atomic daily aggregates in Redis hashes
 `mcp_analytics:v1:YYYY-MM-DD`, with an eight-day expiry. No request bodies,
-queries, article IDs, IPs, tokens, or client identities are stored. No migration
-or new environment variable is needed. Redis failures are logged and shown as
-unavailable rather than zero traffic; analytics write failures do not break API
-responses.
+queries, article IDs, IPs, tokens, or client identities are stored. For the
+standalone Books API, configure `BOOKS_API_MCP_ANALYTICS_*` with the MCP token
+and the dashboard Redis connection to include Books counts. Redis failures are
+logged, and the Books service writes its analytics after sending the response.
+See the [Books API deployment instructions](../API/books-api.md#deploy-and-route-traffic).
 
 Collection starts after deploying **both the newsroom app and the rebuilt MCP
 image**. There is no historical backfill. The empty state is normal before the
@@ -242,6 +249,7 @@ Append to `.env.prod.local`:
 # MCP service and newsroom app
 INTERNAL_API_TOKEN=<generated>       # shared by the php app AND the mcp service
 NEWSROOM_INTERNAL_API_BASE=http://php
+# NEWSROOM_BOOKS_API_BASE=https://decentnewsroom.com
 # Do NOT publish port 9000 in prod — Caddy fronts it.
 ```
 
