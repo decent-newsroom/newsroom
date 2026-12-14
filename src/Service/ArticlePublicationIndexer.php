@@ -7,6 +7,8 @@ namespace App\Service;
 use App\Entity\Event;
 use App\Enum\KindsEnum;
 use App\Repository\ArticleInPublicationRepository;
+use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\Result;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 
@@ -21,9 +23,8 @@ use Psr\Log\LoggerInterface;
  *
  * Query-time resolution
  * ─────────────────────
- * Fast path:  article_in_publication index table (O(1) lookup by article coordinate).
- * Fallback:   direct JSONB scan of the event table when the index has no entry.
- *             The fallback is logged so operators know the index needs rebuilding.
+ * Fast path: article_in_publication lookup by article coordinate.
+ * Fallback: indexed tag lookup for events missing from the projection.
  */
 class ArticlePublicationIndexer
 {
@@ -100,9 +101,7 @@ class ArticlePublicationIndexer
     /**
      * Return all publications that contain the given article.
      *
-     * Tries the fast AIP index first; falls back to a direct JSONB scan when
-     * the index has no entry (e.g. before the first rebuild, or for articles
-     * ingested before the feature was deployed).
+     * Falls back to matching event tags when the publication index has no entry.
      *
      * Each entry in the returned array:
      * [
@@ -132,12 +131,7 @@ class ArticlePublicationIndexer
             return $this->resolveFromAipRows($rows);
         }
 
-        // ── Fallback: direct JSONB scan ───────────────────────────────────
-        $this->logger->info('ArticlePublicationIndexer: AIP miss, using direct query', [
-            'coordinate' => $coordinate30023,
-        ]);
-
-        return $this->findPublicationsDirect($articlePubkey, $articleSlug);
+        return $this->findPublicationsDirect($coordinate30023, $coordinate30024);
     }
 
     // ──────────────────────────────────────────────────────────────────────
@@ -155,76 +149,22 @@ class ArticlePublicationIndexer
         $results = [];
 
         foreach ($rows as $row) {
-            $containerCoord = "30040:{$row->getContainerPubkey()}:{$row->getContainerDTag()}";
-            $parentData     = $this->findParentMagazineData($containerCoord);
-
-            if ($parentData !== null) {
-                $results[] = [
-                    'magazine_title'  => $parentData['title'],
-                    'magazine_slug'   => $parentData['slug'],
-                    'magazine_pubkey' => $parentData['pubkey'],
-                    'category_title'  => $row->getContainerTitle(),
-                    'category_slug'   => $row->getContainerDTag(),
-                    'is_reading_list' => false,
-                ];
-            } else {
-                $containerType = $this->getContainerTypeTag($row->getContainerPubkey(), $row->getContainerDTag());
-                $results[] = [
-                    'magazine_title'  => $row->getContainerTitle(),
-                    'magazine_slug'   => $row->getContainerDTag(),
-                    'magazine_pubkey' => $row->getContainerPubkey(),
-                    'category_title'  => null,
-                    'category_slug'   => null,
-                    'is_reading_list' => $containerType === 'reading-list',
-                ];
-            }
+            $results[] = $this->resolveContainer(
+                $row->getContainerPubkey(),
+                $row->getContainerDTag(),
+                $row->getContainerTitle(),
+            );
         }
 
         return $this->deduplicateByMagazine($results);
     }
 
     /**
-     * Direct JSONB query – used when the AIP index has no entry for this article.
-     * Finds every kind 30040 event whose 'a' tags reference this article's coordinate,
-     * then resolves the parent magazine for each.
-     *
      * @return array<int, array{magazine_title: string|null, magazine_slug: string, magazine_pubkey: string, category_title: string|null, category_slug: string|null, is_reading_list: bool}>
      */
-    private function findPublicationsDirect(string $articlePubkey, string $articleSlug): array
+    private function findPublicationsDirect(string $publishedCoordinate, string $draftCoordinate): array
     {
-        $conn = $this->em->getConnection();
-
-        // Look for kind 30040 events that directly include this article (either kind).
-        $sql = "
-            SELECT e.pubkey, e.tags
-            FROM   event e
-            WHERE  e.kind = :kind
-              AND  (
-                       EXISTS (
-                           SELECT 1 FROM jsonb_array_elements(e.tags) AS tag
-                           WHERE  tag->>0 = 'a'
-                             AND  tag->>1 = :coord30023
-                       )
-                   OR
-                       EXISTS (
-                           SELECT 1 FROM jsonb_array_elements(e.tags) AS tag
-                           WHERE  tag->>0 = 'a'
-                             AND  tag->>1 = :coord30024
-                       )
-                   )
-            ORDER BY e.created_at DESC
-        ";
-
-        $containerRows = $conn->executeQuery($sql, [
-            'kind'       => KindsEnum::PUBLICATION_INDEX->value,
-            'coord30023' => "30023:{$articlePubkey}:{$articleSlug}",
-            'coord30024' => "30024:{$articlePubkey}:{$articleSlug}",
-        ])->fetchAllAssociative();
-
-        if (empty($containerRows)) {
-            return [];
-        }
-
+        $containerRows = $this->findPublicationReferences([$publishedCoordinate, $draftCoordinate])->fetchAllAssociative();
         $results = [];
 
         foreach ($containerRows as $containerRow) {
@@ -251,31 +191,74 @@ class ArticlePublicationIndexer
                 continue;
             }
 
-            $containerCoord = "30040:{$containerRow['pubkey']}:{$containerDTag}";
-            $parentData     = $this->findParentMagazineData($containerCoord);
-
-            if ($parentData !== null) {
-                $results[] = [
-                    'magazine_title'  => $parentData['title'],
-                    'magazine_slug'   => $parentData['slug'],
-                    'magazine_pubkey' => $parentData['pubkey'],
-                    'category_title'  => $containerTitle,
-                    'category_slug'   => $containerDTag,
-                    'is_reading_list' => false,
-                ];
-            } else {
-                $results[] = [
-                    'magazine_title'  => $containerTitle,
-                    'magazine_slug'   => $containerDTag,
-                    'magazine_pubkey' => $containerRow['pubkey'],
-                    'category_title'  => null,
-                    'category_slug'   => null,
-                    'is_reading_list' => $containerType === 'reading-list',
-                ];
-            }
+            $results[] = $this->resolveContainer(
+                $containerRow['pubkey'],
+                $containerDTag,
+                $containerTitle,
+                $containerType === 'reading-list',
+            );
         }
 
         return $this->deduplicateByMagazine($results);
+    }
+
+    /**
+     * @return array{magazine_title: string|null, magazine_slug: string, magazine_pubkey: string, category_title: string|null, category_slug: string|null, is_reading_list: bool}
+     */
+    private function resolveContainer(string $pubkey, string $slug, ?string $title, ?bool $isReadingList = null): array
+    {
+        $parent = $this->findParentMagazineData("30040:{$pubkey}:{$slug}");
+        if ($parent !== null) {
+            return [
+                'magazine_title'  => $parent['title'],
+                'magazine_slug'   => $parent['slug'],
+                'magazine_pubkey' => $parent['pubkey'],
+                'category_title'  => $title,
+                'category_slug'   => $slug,
+                'is_reading_list' => false,
+            ];
+        }
+
+        return [
+            'magazine_title'  => $title,
+            'magazine_slug'   => $slug,
+            'magazine_pubkey' => $pubkey,
+            'category_title'  => null,
+            'category_slug'   => null,
+            'is_reading_list' => $isReadingList ?? ($this->getContainerTypeTag($pubkey, $slug) === 'reading-list'),
+        ];
+    }
+
+    /** @param non-empty-list<string> $coordinates */
+    private function findPublicationReferences(array $coordinates, bool $firstOnly = false): Result
+    {
+        $params = ['kind' => KindsEnum::PUBLICATION_INDEX->value, 'coordinates' => $coordinates];
+        $predicates = [];
+        foreach ($coordinates as $index => $value) {
+            $parameter = 'tag' . $index;
+            $predicates[] = 'e.tags @> CAST(:' . $parameter . ' AS jsonb)';
+            $params[$parameter] = json_encode([['a', $value]], JSON_THROW_ON_ERROR);
+        }
+
+        // Filter candidates before ordering so a parent miss can use the tag GIN index.
+        // Containment ignores array order, so verify the tag positions on the candidates.
+        $containment = implode(' OR ', $predicates);
+        $sql = "WITH candidates AS MATERIALIZED (
+                    SELECT pubkey, tags, created_at
+                    FROM event e
+                    WHERE kind = :kind AND ({$containment})
+                )
+                SELECT pubkey, tags FROM candidates
+                WHERE EXISTS (
+                    SELECT 1 FROM jsonb_array_elements(candidates.tags) AS tag
+                    WHERE tag->>0 = 'a' AND tag->>1 IN (:coordinates)
+                )
+                ORDER BY created_at DESC";
+        if ($firstOnly) {
+            $sql .= ' LIMIT 1';
+        }
+
+        return $this->em->getConnection()->executeQuery($sql, $params, ['coordinates' => ArrayParameterType::STRING]);
     }
 
     /**
@@ -287,25 +270,8 @@ class ArticlePublicationIndexer
      */
     private function findParentMagazineData(string $categoryCoordinate): ?array
     {
-        $conn = $this->em->getConnection();
-
-        $sql = "SELECT e.pubkey, e.tags
-                FROM event e
-                WHERE e.kind = :kind
-                  AND EXISTS (
-                      SELECT 1
-                      FROM   jsonb_array_elements(e.tags) AS tag
-                      WHERE  tag->>0 = 'a'
-                        AND  tag->>1 = :coord
-                  )
-                ORDER BY e.created_at DESC
-                LIMIT 1";
-
         /** @var array{pubkey: string, tags: string|array<mixed>}|false $row */
-        $row = $conn->executeQuery($sql, [
-            'kind'  => KindsEnum::PUBLICATION_INDEX->value,
-            'coord' => $categoryCoordinate,
-        ])->fetchAssociative();
+        $row = $this->findPublicationReferences([$categoryCoordinate], firstOnly: true)->fetchAssociative();
 
         if (!$row) {
             return null;
