@@ -4,6 +4,7 @@ namespace App\Entity;
 
 use DecentNewsroom\BookshelfBundle\Contract\DirectoryEventInterface;
 use App\Repository\EventRepository;
+use App\Dto\EventWorkspace\InventoryEventIdentity;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use App\Service\Nostr\NostrNip19Service;
@@ -12,7 +13,7 @@ use App\Service\Nostr\NostrNip19Service;
  * Nostr events
  */
 #[ORM\Entity(repositoryClass: EventRepository::class)]
-class Event implements DirectoryEventInterface
+class Event implements DirectoryEventInterface, InventoryEventIdentity
 {
     #[ORM\Id]
     #[ORM\Column(length: 225)]
@@ -185,6 +186,17 @@ class Event implements DirectoryEventInterface
         }
 
         return null;
+    }
+
+    public function getSignedIdentifier(): ?string
+    {
+        foreach ($this->getTags() as $tag) {
+            if (is_array($tag) && ($tag[0] ?? null) === 'd') {
+                return is_string($tag[1] ?? null) ? $tag[1] : null;
+            }
+        }
+
+        return '';
     }
 
     /**

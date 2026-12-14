@@ -53,6 +53,10 @@ final class ReadingNookSubscriptionTargetsTest extends TestCase
             [4, 30040, 100, [['d', 'book']]],
             [5, 30040, 200, [['d', 'different'], ['d', 'book']]],
             [6, 30040, 300, [['d', ['malformed']], ['d', 'book']]],
+            [8, 39089, 100, [['d', 'writers']]],
+            [9, 39089, 200, [['d', 'writers']]],
+            [10, 39089, 300, [['d', 'other'], ['d', 'writers']]],
+            [11, 39089, 400, [['title', 'No identifier']]],
         ] as [$id, $kind, $createdAt, $tags]) {
             $event = new Event();
             $event->setId(sprintf('%064x', $id));
@@ -70,6 +74,8 @@ final class ReadingNookSubscriptionTargetsTest extends TestCase
         $registry = $this->createMock(ManagerRegistry::class);
         $registry->method('getManagerForClass')->with(Event::class)->willReturn($em);
         $repository = new EventRepository($registry);
+        self::assertSame(sprintf('%064x', 9), $repository->findLatestBySignedCoordinate(39089, $author, 'writers')?->getId());
+        self::assertNull($repository->findLatestBySignedCoordinate(39089, $author, ''));
         $queries = [];
         $result = $repository->findReadingNookSubscriptionTargets([
             ['kind' => 0, 'pubkey' => $author, 'dTag' => null],

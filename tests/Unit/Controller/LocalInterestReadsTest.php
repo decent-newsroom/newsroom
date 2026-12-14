@@ -35,6 +35,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
@@ -180,7 +181,9 @@ final class LocalInterestReadsTest extends TestCase
             }
         };
         $featured = new FeaturedWritersFeed($this->createMock(UserEntityRepository::class), $articles, $cache);
-        $index = new PublicationIndexStream($this->createMock(EventRepository::class), $access, $security, new NostrKeyService());
+        $index = new PublicationIndexStream(
+            $this->createMock(EventRepository::class), $access, $security, new NostrKeyService(), new ArrayAdapter(),
+        );
         $request = Request::create('/home/stream');
         $request->attributes->set('_route', 'home_feed_stream');
 

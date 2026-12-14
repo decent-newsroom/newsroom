@@ -9,6 +9,7 @@ The `cron` Docker service runs the schedule in `docker/cron/crontab`. Scripts in
 | Every 10 minutes | `post_process_articles.sh` | Article QA and indexing |
 | Daily at 02:00 | `index_articles.sh` | Historical article backfill |
 | Every 15 minutes | `app:cache-latest-articles` | Article view cache |
+| Every 5 minutes | `app:cache-home-publications` | Publication cards for the home stream |
 | Every 5 minutes | `admin:analytics:refresh` | Visitor analytics overview |
 | Every 30 minutes | `app:fetch-highlights --limit=200` | Fetch highlights |
 | Every 30 minutes | `app:cache-latest-highlights` | Highlight view cache |

@@ -2,6 +2,10 @@
 
 ## v0.1.2
 
+- [Improvement] Prepare publication cards in the background and streamline writer lookups for the server-rendered home feed.
+- [Improvement] Let browsers reuse the Discover redirect and list the canonical home URL in sitemaps.
+- [Improvement] Reduce the home page's initial asset downloads by loading page-specific styles and Stimulus controllers where needed.
+- [Fix] Register the PWA after page load, reuse public versioned assets on repeat visits, and preserve chat push subscriptions through worker upgrades.
 - [Fix] Use the home page’s cached article lookup and local database fallback for the Discover Recent frame.
 - [Feature] Give highlights standalone reading and discussion pages with source links, likes, reposts, bookmarks, sharing, and Lightning zaps.
 - [Fix] Offer browser relay fetching for missing public articles and standalone chapters, and restore recovery links for missing embedded and bookmarked events.

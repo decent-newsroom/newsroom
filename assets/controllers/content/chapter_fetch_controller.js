@@ -1,10 +1,9 @@
+/* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 
 /**
  * Queues missing publication chapters for async relay fetch and listens for
  * Mercure updates from FetchEventFromRelaysHandler.
- *
- * stimulusFetch: 'lazy'
  */
 export default class extends Controller {
     static values = {

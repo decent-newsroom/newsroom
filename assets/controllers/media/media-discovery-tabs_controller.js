@@ -1,3 +1,4 @@
+/* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 
 /**
@@ -5,8 +6,6 @@ import { Controller } from '@hotwired/stimulus';
  *
  * Shows a loading spinner while fetching, cancels in-flight requests
  * when a new tab is clicked, and reverts the active tab on error/timeout.
- *
- * stimulusFetch: 'lazy'
  */
 export default class extends Controller {
     static targets = ['tab', 'content'];

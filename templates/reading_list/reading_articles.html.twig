@@ -1,5 +1,7 @@
 {% extends 'newsroom-layout.html.twig' %}
 
+{% set pageStylesheets = ['reading-list-editor'] %}
+
 {% macro articleRow(articleForm) %}
     {% set coordinateSlot %}
         <label class="visually-hidden" for="{{ articleForm.vars.id }}">

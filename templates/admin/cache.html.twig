@@ -55,7 +55,7 @@
 
 {% block layout %}
     <main>
-        <div class="cache-management" data-controller="utility--service-worker">
+        <div class="cache-management">
             <h1>Cache Management</h1>
 
             <div class="cache-info">
@@ -101,45 +101,6 @@
                     Clear Assets Cache
                 </button>
 
-                <button
-                    class="cache-action-btn"
-                    data-action="click->utility--service-worker#clearStaticCacheAction"
-                >
-                    Clear Static Cache
-                </button>
-
-                <button
-                    class="cache-action-btn danger"
-                    data-action="click->utility--service-worker#clearCacheAction"
-                >
-                    Clear All Caches
-                </button>
-            </div>
-
-            <div class="cache-info">
-                <h3>Cache Types Explained</h3>
-                <dl>
-                    <dt><strong>Assets Cache (newsroom-assets-v1)</strong></dt>
-                    <dd>Stores JS files, CSS files, fonts, and images. Uses "cache-first" strategy for fast loading.</dd>
-
-                    <dt><strong>Static Cache (newsroom-static-v1)</strong></dt>
-                    <dd>Stores static pages like About, Roadmap, etc. Uses "network-first" strategy for fresh content.</dd>
-
-                    <dt><strong>Runtime Cache (newsroom-runtime-v1)</strong></dt>
-                    <dd>Stores API responses and dynamic content with short expiration times.</dd>
-                </dl>
-            </div>
-
-            <div class="cache-info">
-                <h3>Asset Caching Details</h3>
-                <p>The following asset types are automatically cached:</p>
-                <ul>
-                    <li><strong>JavaScript files (.js)</strong> - Cached for 30 days</li>
-                    <li><strong>CSS files (.css)</strong> - Cached for 30 days</li>
-                    <li><strong>Font files (.woff2, .woff, .ttf)</strong> - Cached for 1 year</li>
-                    <li><strong>Images (.png, .jpg, .svg, .ico)</strong> - Cached for 30 days</li>
-                    <li><strong>Static pages</strong> - Cached for 1 day with network-first strategy</li>
-                </ul>
             </div>
 
             <div class="cache-info">

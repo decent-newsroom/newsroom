@@ -218,7 +218,10 @@ class DefaultController extends AbstractController
     #[Route('/discover', name: 'discover')]
     public function discover(): Response
     {
-        return $this->redirectToRoute('home', [], 302);
+        $response = $this->redirectToRoute('home', [], Response::HTTP_MOVED_PERMANENTLY);
+        $response->setPrivate()->setMaxAge(86400);
+
+        return $response;
     }
 
     #[Route('/discover/tab/{tab}', name: 'discover_tab', requirements: ['tab' => 'recent'])]

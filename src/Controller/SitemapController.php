@@ -50,7 +50,6 @@ class SitemapController extends AbstractController
         // ── Static pages ──────────────────────────────────────────────────────
         $staticRoutes = [
             ['route' => 'home',              'priority' => '1.0', 'changefreq' => 'daily'],
-            ['route' => 'discover',          'priority' => '0.9', 'changefreq' => 'hourly'],
             ['route' => 'newsstand',         'priority' => '0.8', 'changefreq' => 'daily'],
             ['route' => 'follow_packs',      'priority' => '0.7', 'changefreq' => 'weekly'],
             ['route' => 'app_static_about',  'priority' => '0.6', 'changefreq' => 'monthly'],

@@ -1,11 +1,10 @@
+/* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 
 /**
  * Subscribes to a Mercure topic for curation media-sync updates and reloads
  * the page as soon as the handler publishes that new events have been persisted.
  * Falls back to a timeout that marks placeholders as "not found".
- *
- * stimulusFetch: 'lazy'
  */
 export default class extends Controller {
     static values = {

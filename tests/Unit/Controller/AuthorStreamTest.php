@@ -30,6 +30,7 @@ use App\Repository\HighlightRepository;
 use App\Service\Reader\HighlightSourceVisibility;
 use App\Service\Nostr\NostrNip19Service;
 use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19DecoderInterface;
 use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19EncoderInterface;
 use App\Service\VanityNameService;
@@ -130,7 +131,7 @@ final class AuthorStreamTest extends TestCase
         $data = (new \ReflectionMethod($controller, 'getProfileStreamData'))->invoke(
             $controller, $pubkey, $owner, Request::create('/profile/stream'), $cache, $views,
             new RedisViewFactory($cache, $logger), $em,
-            new PublicationIndexStream($indexEvents, $access, $security, $keys),
+            new PublicationIndexStream($indexEvents, $access, $security, $keys, new ArrayAdapter()),
             new ProfileFeaturedContent($events, $access, $security, $keys),
             $this->makeHighlightVisibility($events, articles: $articles, security: $security, access: $access),
         );

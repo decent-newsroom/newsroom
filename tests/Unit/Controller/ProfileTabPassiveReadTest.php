@@ -226,7 +226,7 @@ final class ProfileTabPassiveReadTest extends TestCase
         return $controller->profileTab(
             $tab, $request, $controller->metadataCache, $views, new RedisViewFactory($controller->metadataCache, new NullLogger()),
             $controller->entityManager,
-            new PublicationIndexStream($emptyEvents, $access, $security, new NostrKeyService()),
+            new PublicationIndexStream($emptyEvents, $access, $security, new NostrKeyService(), new ArrayAdapter()),
             new ProfileFeaturedContent($emptyEvents, $access, $security, new NostrKeyService()),
             $this->makeHighlightVisibility($emptyEvents, security: $security),
             (new NostrNip19Service())->encodeNpub(self::AUTHOR),

@@ -1,5 +1,7 @@
 {% extends 'layout.html.twig' %}
 
+{% set pageStylesheets = ['curation-page', 'curation-picture-grid'] %}
+
 {% block ogtags %}
     {{ parent() }}
     <meta property="og:title" content="{{ curation.title }} - Newsroom">

@@ -1,8 +1,8 @@
+/* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 
 /**
  * Subdomain availability checker
- * stimulusFetch: 'lazy'
  */
 export default class extends Controller {
     static values = { checkUrl: String, baseDomain: String };

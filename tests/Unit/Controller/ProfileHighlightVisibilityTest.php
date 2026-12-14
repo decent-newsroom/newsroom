@@ -27,6 +27,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Security\Core\User\UserInterface;
@@ -67,7 +68,7 @@ final class ProfileHighlightVisibilityTest extends TestCase
         $security = $this->createMock(Security::class);
         $access = $this->makeHighlightPreviewAccess($security);
         $index = new PublicationIndexStream(
-            $this->createMock(EventRepository::class), $access, $security, new NostrKeyService(),
+            $this->createMock(EventRepository::class), $access, $security, new NostrKeyService(), new ArrayAdapter(),
         );
         $featured = new ProfileFeaturedContent(
             $this->createMock(EventRepository::class), $access, $security, new NostrKeyService(),
@@ -131,7 +132,7 @@ final class ProfileHighlightVisibilityTest extends TestCase
         $cache->method('withLocalMetadataOnly')->willReturnCallback(static fn (callable $read): mixed => $read());
         $access = $this->makeHighlightPreviewAccess($security);
         $index = new PublicationIndexStream(
-            $this->createMock(EventRepository::class), $access, $security, new NostrKeyService(),
+            $this->createMock(EventRepository::class), $access, $security, new NostrKeyService(), new ArrayAdapter(),
         );
         $featured = new ProfileFeaturedContent(
             $this->createMock(EventRepository::class), $access, $security, new NostrKeyService(),

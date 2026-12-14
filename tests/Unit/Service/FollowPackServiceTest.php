@@ -22,7 +22,7 @@ final class FollowPackServiceTest extends TestCase
         $event = new Event();
         $event->setTags([['d', 'writers'], ['p', ['invalid']], ['p', 'not-a-key'], ['p', $member], ['p', strtoupper($member)]]);
         $events = $this->createMock(EventRepository::class);
-        $events->expects(self::once())->method('findBy')->willReturn([$event]);
+        $events->expects(self::once())->method('findLatestBySignedCoordinate')->with(39089, $curator, 'writers')->willReturn($event);
         $em = $this->createMock(EntityManagerInterface::class);
         $em->method('getRepository')->with(Event::class)->willReturn($events);
         $logger = $this->createMock(LoggerInterface::class);

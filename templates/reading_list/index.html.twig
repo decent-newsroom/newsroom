@@ -1,5 +1,7 @@
 {% extends 'newsroom-layout.html.twig' %}
 
+{% set pageStylesheets = ['my-content'] %}
+
 {% set currentQuery = {type: activeType, q: searchQuery, sort: sort} %}
 
 {% block body %}

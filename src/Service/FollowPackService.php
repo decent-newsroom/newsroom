@@ -58,22 +58,7 @@ class FollowPackService
         [$kindStr, $pubkey, $dTag] = $parts;
         $kind = (int) $kindStr;
 
-        // Find the event in the database matching kind, pubkey, and d-tag
-        $events = $this->em->getRepository(Event::class)->findBy([
-            'kind' => $kind,
-            'pubkey' => $pubkey,
-        ]);
-
-        // Filter by d-tag
-        $matchingEvent = null;
-        foreach ($events as $event) {
-            if ($event->getSlug() === $dTag) {
-                // Keep the latest one if there are multiple
-                if (!$matchingEvent || $event->getCreatedAt() > $matchingEvent->getCreatedAt()) {
-                    $matchingEvent = $event;
-                }
-            }
-        }
+        $matchingEvent = $this->em->getRepository(Event::class)->findLatestBySignedCoordinate($kind, $pubkey, $dTag);
 
         if (!$matchingEvent) {
             $this->logger->info('Follow pack event not found in DB', ['coordinate' => $coordinate]);
@@ -182,19 +167,7 @@ class FollowPackService
         [$kindStr, $pubkey, $dTag] = $parts;
         $kind = (int) $kindStr;
 
-        $events = $this->em->getRepository(Event::class)->findBy([
-            'kind' => $kind,
-            'pubkey' => $pubkey,
-        ]);
-
-        $matchingEvent = null;
-        foreach ($events as $event) {
-            if ($event->getSlug() === $dTag) {
-                if (!$matchingEvent || $event->getCreatedAt() > $matchingEvent->getCreatedAt()) {
-                    $matchingEvent = $event;
-                }
-            }
-        }
+        $matchingEvent = $this->em->getRepository(Event::class)->findLatestBySignedCoordinate($kind, $pubkey, $dTag);
 
         if (!$matchingEvent) {
             return null;

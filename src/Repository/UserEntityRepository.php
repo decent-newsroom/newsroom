@@ -158,6 +158,15 @@ class UserEntityRepository extends ServiceEntityRepository
             ->getResult();
     }
 
+    /** @return list<string> */
+    public function findFeaturedWriterNpubs(): array
+    {
+        return $this->entityManager->getConnection()->fetchFirstColumn(
+            'SELECT npub FROM app_user WHERE npub IS NOT NULL AND CAST(roles AS JSONB) @> CAST(:roles AS JSONB)',
+            ['roles' => json_encode([RolesEnum::FEATURED_WRITER->value], JSON_THROW_ON_ERROR)],
+        );
+    }
+
     /**
      * Find top featured writers ordered by their most recent article
      * @param int $limit Maximum number of writers to return

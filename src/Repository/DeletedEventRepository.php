@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Repository;
 
 use App\Entity\DeletedEvent;
-use App\Entity\Event;
+use App\Dto\EventWorkspace\InventoryEventIdentity;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -64,7 +64,7 @@ class DeletedEventRepository extends ServiceEntityRepository
     /**
      * Batch NIP-09 checks for already-selected local events.
      *
-     * @param list<Event> $events
+     * @param list<InventoryEventIdentity> $events
      * @return list<string> Suppressed event IDs, lowercase
      */
     public function findSuppressedEventIds(array $events): array
@@ -73,7 +73,7 @@ class DeletedEventRepository extends ServiceEntityRepository
         foreach ($events as $event) {
             $references[] = strtolower($event->getId());
             if ($event->getKind() >= 30000 && $event->getKind() <= 39999) {
-                $references[] = $event->getKind() . ':' . strtolower($event->getPubkey()) . ':' . $this->dTagFromEvent($event);
+                $references[] = $event->getKind() . ':' . strtolower($event->getPubkey()) . ':' . ($event->getSignedIdentifier() ?? '');
             }
         }
         $references = array_values(array_unique($references));
@@ -108,7 +108,7 @@ class DeletedEventRepository extends ServiceEntityRepository
             if (isset($suppressedIds[$eventId]) || $event->getKind() < 30000 || $event->getKind() > 39999) {
                 continue;
             }
-            $coordinate = $event->getKind() . ':' . $pubkey . ':' . $this->dTagFromEvent($event);
+            $coordinate = $event->getKind() . ':' . $pubkey . ':' . ($event->getSignedIdentifier() ?? '');
             foreach ($byReference[$coordinate] ?? [] as $tombstone) {
                 if ($tombstone->getRefType() === DeletedEvent::REF_COORDINATE
                     && strtolower($tombstone->getPubkey()) === $pubkey
@@ -120,17 +120,6 @@ class DeletedEventRepository extends ServiceEntityRepository
         }
 
         return array_keys($suppressedIds);
-    }
-
-    private function dTagFromEvent(Event $event): string
-    {
-        foreach ($event->getTags() as $tag) {
-            if (is_array($tag) && ($tag[0] ?? null) === 'd') {
-                return is_string($tag[1] ?? null) ? $tag[1] : '';
-            }
-        }
-
-        return '';
     }
 
     public function save(DeletedEvent $deletedEvent, bool $flush = true): void

@@ -20,6 +20,7 @@ use App\Service\UserMuteListService;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19DecoderInterface;
 use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19EncoderInterface;
 
@@ -78,6 +79,41 @@ final class PublicationIndexStreamTest extends TestCase
         self::assertTrue(PublicationIndexStream::isSuperseded(['pubkey' => self::AUTHOR, 'slug' => 'book'], $result['seen']));
     }
 
+    public function testWarmedWindowReadsIdsOnlyAndStillChecksViewerAndModeration(): void
+    {
+        $visible = $this->event('1', self::AUTHOR, 100, [['d', 'book'], ['title', 'Current book']]);
+        $deleted = $this->event('2', self::OTHER, 99, [['d', 'deleted']]);
+        $repo = $this->createMock(EventRepository::class);
+        $repo->expects(self::once())->method('findBy')->willReturn([$visible, $deleted]);
+        $repo->expects(self::exactly(2))->method('findRecentPublicationIndexIds')->with(200)
+            ->willReturn([$visible->getId(), $deleted->getId()]);
+        $service = $this->service($repo, deleted: [$deleted->getId()]);
+
+        self::assertSame(2, $service->warm());
+        self::assertSame(['Current book'], array_column($service->load(muted: [])['items'], 'title'));
+        self::assertSame([], $service->load(muted: [self::AUTHOR => true])['items']);
+    }
+
+    public function testOverlappingWindowHydratesOnlyNewRevisionsAndUsesCurrentOrderAndVisibility(): void
+    {
+        $old = $this->event('1', self::AUTHOR, 100, [['d', 'book'], ['title', 'Old public title']]);
+        $unchanged = $this->event('2', self::OTHER, 99, [['d', 'kept'], ['title', 'Cached card']]);
+        $expired = $this->event('3', self::OTHER, 98, [['d', 'expired'], ['title', 'Removed card']]);
+        $restricted = $this->event('4', self::AUTHOR, 101, [['d', 'book'], ['content-warning']]);
+        $new = $this->event('5', self::AUTHOR, 102, [['d', 'new'], ['title', 'New card']]);
+        $repo = $this->createMock(EventRepository::class);
+        $repo->expects(self::once())->method('findBy')->willReturn([$old, $unchanged, $expired]);
+        $repo->method('findRecentPublicationIndexIds')->willReturn([$new->getId(), $restricted->getId(), $old->getId(), $unchanged->getId()]);
+        $repo->expects(self::once())->method('findByIds')->with([$new->getId(), $restricted->getId()])
+            ->willReturn([$restricted->getId() => $restricted, $new->getId() => $new]);
+        $service = $this->service($repo);
+
+        self::assertSame(3, $service->warm());
+        $result = $service->load(muted: []);
+        self::assertSame(['New card', 'Cached card'], array_column($result['items'], 'title'));
+        self::assertTrue(PublicationIndexStream::isSuperseded(['pubkey' => self::AUTHOR, 'slug' => 'book'], $result['seen']));
+    }
+
     private function event(string $id, string $author, int $created, array $tags): Event
     {
         $event = new Event();
@@ -113,6 +149,6 @@ final class PublicationIndexStreamTest extends TestCase
                 $this->createMock(Nip19DecoderInterface::class), $this->createMock(Nip19EncoderInterface::class),
             )),
         );
-        return new PublicationIndexStream($repo, $access, $security, $keys);
+        return new PublicationIndexStream($repo, $access, $security, $keys, new ArrayAdapter());
     }
 }

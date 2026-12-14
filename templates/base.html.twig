@@ -48,6 +48,12 @@
         {% block importmap %}{{ importmap('app') }}{% endblock %}
     {% endblock %}
     {% block page_stylesheets %}
+        {% for stylesheet in pageStylesheets|default([]) %}
+            <link rel="stylesheet" href="{{ asset('styles/04-pages/' ~ stylesheet ~ '.css') }}" data-turbo-track="dynamic">
+        {% endfor %}
+        {% if app.request.pathInfo starts with '/magazine/wizard/' %}
+            <link rel="stylesheet" href="{{ asset('styles/04-pages/magazine-wizard.css') }}" data-turbo-track="dynamic">
+        {% endif %}
         {% if app.request.pathInfo == '/admin' or app.request.pathInfo starts with '/admin/' %}
             <link rel="stylesheet" href="{{ asset('styles/04-pages/admin.css') }}" data-turbo-track="dynamic">
         {% endif %}
@@ -60,7 +66,7 @@
     {% endblock %}
     <meta name="mercure-hub" content="{{ mercure_public_hub_url }}" />
 </head>
-<body data-controller="service-worker visit-analytics" data-visit-analytics-path-value="{{ app.request.pathInfo }}">
+<body data-controller="utility--service-worker visit-analytics" data-visit-analytics-path-value="{{ app.request.pathInfo }}">
 
 {% block header %}
     <twig:Header />

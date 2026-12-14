@@ -1,3 +1,4 @@
+/* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 
 /**
@@ -8,8 +9,6 @@ import { Controller } from '@hotwired/stimulus';
  * The SSE listener auto-connects on page load and stays open. Transient
  * reconnects (normal EventSource behaviour) are silent — only a permanent
  * close updates the status indicator.
- *
- * stimulusFetch: 'lazy'
  */
 export default class extends Controller {
     static targets = [

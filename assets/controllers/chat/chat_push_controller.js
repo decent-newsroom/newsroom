@@ -1,4 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
+import { registerServiceWorker } from '../utility/service_worker_registration.js';
 
 /**
  * Stimulus controller for Web Push notification subscription on chat subdomains.
@@ -47,7 +48,7 @@ export default class extends Controller {
         this._hidePrompt();
 
         if (permission === 'granted') {
-            await this._subscribe();
+            await this._ensureSubscription();
         }
     }
 
@@ -74,7 +75,9 @@ export default class extends Controller {
 
     async _ensureSubscription() {
         try {
-            const registration = await navigator.serviceWorker.register('/chat-sw.js');
+            // Updating the script at the same root scope retains its PushSubscription.
+            const registration = await registerServiceWorker();
+            await navigator.serviceWorker.ready;
             const subscription = await registration.pushManager.getSubscription();
             if (!subscription) {
                 await this._subscribe(registration);
@@ -84,11 +87,8 @@ export default class extends Controller {
         }
     }
 
-    async _subscribe(existingRegistration) {
+    async _subscribe(registration) {
         try {
-            const registration = existingRegistration || await navigator.serviceWorker.register('/chat-sw.js');
-            await navigator.serviceWorker.ready;
-
             const subscription = await registration.pushManager.subscribe({
                 userVisibleOnly: true,
                 applicationServerKey: this._urlBase64ToUint8Array(this.vapidKeyValue),

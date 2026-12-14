@@ -1,10 +1,9 @@
+/* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 
 /**
  * Video playlist controller for YouTube-style curation views (kind 30005).
  * Clicking a list item loads that video in the main player.
- *
- * stimulusFetch: 'lazy'
  */
 export default class extends Controller {
     static targets = ['player', 'playerTitle', 'playerMeta', 'item'];

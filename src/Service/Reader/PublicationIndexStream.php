@@ -4,26 +4,30 @@ declare(strict_types=1);
 
 namespace App\Service\Reader;
 
-use App\Dto\EventWorkspace\EventPresentation;
 use App\Entity\Event;
 use App\Enum\KindsEnum;
+use App\ReadModel\RedisView\PublicationIndexCandidate;
 use App\Repository\EventRepository;
 use App\Service\EventWorkspace\EventPreviewAccessPolicy;
-use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
 use App\Service\Nostr\NostrKeyService;
+use Psr\Cache\CacheException;
+use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 /** Bounded local publication indexes; never resolves their children. */
 final readonly class PublicationIndexStream
 {
     public const SOURCE_LIMIT = 200;
+    private const CACHE_KEY = 'home.publications.v1';
 
     public function __construct(
         private EventRepository $events,
         private EventPreviewAccessPolicy $access,
         private Security $security,
         private NostrKeyService $keys,
+        #[Autowire(service: 'articles.cache')] private CacheItemPoolInterface $cache,
     ) {}
 
     /**
@@ -34,42 +38,23 @@ final readonly class PublicationIndexStream
      */
     public function load(?string $author = null, ?array $muted = null): array
     {
-        $criteria = ['kind' => KindsEnum::PUBLICATION_INDEX->value];
-        if ($author !== null) {
-            $criteria['pubkey'] = $author;
-        }
-        $events = $this->events->findBy($criteria, ['created_at' => 'DESC', 'id' => 'ASC'], self::SOURCE_LIMIT);
+        $revisions = $author === null ? $this->cachedRevisions() : null;
+        $revisions ??= $this->project($this->recentEvents($author));
         $seen = [];
         $candidates = [];
-        foreach ($events as $event) {
-            if (!$event instanceof Event || preg_match('/^[0-9a-f]{64}$/iD', $event->getId()) !== 1
-                || preg_match('/^[0-9a-f]{64}$/iD', $event->getPubkey()) !== 1) {
+        foreach ($revisions as $revision) {
+            if ($revision === null) {
                 continue;
             }
-            $slug = '';
-            /** @var array<array-key, mixed> $tags */
-            $tags = $event->getTags();
-            foreach ($tags as $tag) {
-                if (is_array($tag) && ($tag[0] ?? null) === 'd') {
-                    $slug = $tag[1] ?? null;
-                    break;
-                }
-            }
-            if (!is_string($slug)) {
-                continue;
-            }
-            $coordinate = strtolower($event->getPubkey()) . ':30040:' . $slug;
+            $coordinate = $revision->pubkey . ':30040:' . $revision->slug;
             if (isset($seen[$coordinate])) {
                 continue;
             }
             $seen[$coordinate] = true;
-            if (EventWorkspaceScopePolicy::isScopedInventoryList($event->getTags())
-                || EventPresentation::hasSensitiveTagEvidence($event->getTags())) {
-                continue;
+            if (!$revision->isRestricted()) {
+                $candidates[] = $revision;
             }
-            $candidates[] = $event;
         }
-
         if ($muted === null) {
             $viewer = $this->security->getUser();
             $muted = $viewer instanceof UserInterface
@@ -78,36 +63,78 @@ final readonly class PublicationIndexStream
         }
         $items = [];
         foreach (array_chunk($candidates, EventPreviewAccessPolicy::INVENTORY_BATCH_SIZE) as $batch) {
-            foreach ($this->access->readableInventoryEvents($batch, $muted) as $event) {
-                $fields = ['d' => '', 'title' => null, 'summary' => null, 'image' => null];
-                $firstD = true;
-                /** @var array<array-key, mixed> $tags */
-                $tags = $event->getTags();
-                foreach ($tags as $tag) {
-                    if (!is_array($tag) || !is_string($tag[0] ?? null) || !is_string($tag[1] ?? null)) {
-                        continue;
-                    }
-                    if ($tag[0] === 'd' && $firstD) {
-                        $fields['d'] = $tag[1];
-                        $firstD = false;
-                    } elseif (array_key_exists($tag[0], $fields) && $tag[0] !== 'd' && $fields[$tag[0]] === null) {
-                        $fields[$tag[0]] = $tag[1];
-                    }
-                }
-                $image = $fields['image'];
-                if ($image !== null && (filter_var($image, FILTER_VALIDATE_URL) === false
-                    || !in_array(strtolower((string) parse_url($image, PHP_URL_SCHEME)), ['http', 'https'], true))) {
-                    $image = null;
-                }
-                $items[] = [
-                    'pubkey' => strtolower($event->getPubkey()), 'slug' => $fields['d'],
-                    'indexEventId' => strtolower($event->getId()), 'createdAt' => $event->getCreatedAt(),
-                    'title' => $fields['title'] ?: ($fields['d'] !== '' ? $fields['d'] : null),
-                    'summary' => $fields['summary'], 'image' => $image,
-                ];
+            foreach ($this->access->readableInventoryEvents($batch, $muted) as $candidate) {
+                $items[] = get_object_vars($candidate);
             }
         }
+
         return ['items' => $items, 'seen' => $seen];
+    }
+
+    public function warm(): int
+    {
+        $revisions = $this->project($this->recentEvents(null));
+        $item = $this->cache->getItem(self::CACHE_KEY);
+        $item->set($revisions)->expiresAfter(1200);
+        if (!$this->cache->save($item)) {
+            throw new \RuntimeException('Could not cache publication candidates.');
+        }
+
+        return count($revisions);
+    }
+
+    /** @return array<string, PublicationIndexCandidate|null>|null */
+    private function cachedRevisions(): ?array
+    {
+        try {
+            $cached = $this->cache->getItem(self::CACHE_KEY)->get();
+        } catch (CacheException|\RedisException) {
+            return null;
+        }
+        if (!is_array($cached)) {
+            return null;
+        }
+        // The database controls both membership and order. The worker's immutable
+        // signed-revision projections can be reused even as the window changes.
+        $ids = $this->events->findRecentPublicationIndexIds(self::SOURCE_LIMIT);
+        $ordered = array_fill_keys($ids, null);
+        $missing = [];
+        foreach ($ids as $id) {
+            $revision = $cached[$id] ?? null;
+            if ($revision instanceof PublicationIndexCandidate && $revision->getId() === strtolower($id)) {
+                $ordered[$id] = $revision;
+            } elseif (!array_key_exists($id, $cached) || $revision !== null) {
+                $missing[] = $id;
+            }
+        }
+        if ($missing !== []) {
+            $ordered = array_replace($ordered, $this->project($this->events->findByIds($missing)));
+        }
+        return $ordered;
+    }
+
+    /** @return list<Event> */
+    private function recentEvents(?string $author): array
+    {
+        $criteria = ['kind' => KindsEnum::PUBLICATION_INDEX->value];
+        if ($author !== null) {
+            $criteria['pubkey'] = $author;
+        }
+        return $this->events->findBy($criteria, ['created_at' => 'DESC', 'id' => 'ASC'], self::SOURCE_LIMIT);
+    }
+
+    /**
+     * @param array<array-key, Event> $events
+     * @return array<string, PublicationIndexCandidate|null>
+     */
+    private function project(array $events): array
+    {
+        $revisions = [];
+        foreach ($events as $event) {
+            $revisions[$event->getId()] = PublicationIndexCandidate::fromEvent($event);
+        }
+
+        return $revisions;
     }
 
     /** @param array<string, true> $seen */

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service\EventWorkspace;
 
 use App\Entity\Event;
+use App\Dto\EventWorkspace\InventoryEventIdentity;
 use App\Entity\Article;
 use App\Enum\KindsEnum;
 use App\Repository\DeletedEventRepository;
@@ -116,9 +117,10 @@ final readonly class EventPreviewAccessPolicy
      * Unlike the single-preview API, lookup errors are propagated so an
      * incomplete inventory cannot be mistaken for an authorized empty one.
      *
-     * @param list<Event> $events At most INVENTORY_BATCH_SIZE eligible events
+     * @template T of InventoryEventIdentity
+     * @param list<T> $events At most INVENTORY_BATCH_SIZE eligible revisions
      * @param array<string, true> $muted
-     * @return list<Event> Readable events in original order
+     * @return list<T> Readable revisions in original order
      */
     public function readableInventoryEvents(array $events, array $muted): array
     {
@@ -132,13 +134,7 @@ final readonly class EventPreviewAccessPolicy
                 continue;
             }
             if ($this->identities->isParameterizedReplaceable($event->getKind())) {
-                $dTag = '';
-                foreach ($event->getTags() as $tag) {
-                    if (is_array($tag) && ($tag[0] ?? null) === 'd') {
-                        $dTag = is_string($tag[1] ?? null) ? $tag[1] : null;
-                        break;
-                    }
-                }
+                $dTag = $event->getSignedIdentifier();
                 if ($dTag === null) {
                     continue;
                 }
@@ -163,7 +159,7 @@ final readonly class EventPreviewAccessPolicy
             throw new InventoryPolicyException('Inventory access lookup failed.', 0, $exception);
         }
 
-        return array_values(array_filter($candidates, static function (Event $event) use ($suppressedAuthors, $suppressedEvents, $hidden, $coordinates): bool {
+        return array_values(array_filter($candidates, static function (InventoryEventIdentity $event) use ($suppressedAuthors, $suppressedEvents, $hidden, $coordinates): bool {
             $id = strtolower($event->getId());
             $coordinate = $coordinates[$id] ?? null;
 

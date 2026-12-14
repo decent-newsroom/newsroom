@@ -1,3 +1,4 @@
+/* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 
 /**
@@ -5,8 +6,6 @@ import { Controller } from '@hotwired/stimulus';
  *
  * Opens a per-event image gallery: single-image events show only that image,
  * while multi-image events allow left/right navigation within the event.
- *
- * stimulusFetch: 'lazy'
  */
 export default class extends Controller {
     static targets = ['item', 'lightbox', 'lightboxImage', 'lightboxDetails', 'prevButton', 'nextButton'];

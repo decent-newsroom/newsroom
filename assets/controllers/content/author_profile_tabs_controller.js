@@ -1,10 +1,9 @@
+/* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 
 /**
  * Controller for managing author profile tabs with real-time updates via Mercure
  * Handles tab switching, Turbo Frame loading, and subscribing to multiple Mercure topics
- *
- * stimulusFetch: 'lazy'
  */
 export default class extends Controller {
     static targets = ['tab', 'content'];

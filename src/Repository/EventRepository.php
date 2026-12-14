@@ -22,6 +22,19 @@ class EventRepository extends ServiceEntityRepository
         return $this->getEntityManager()->getConnection();
     }
 
+    /** @return list<string> Exact revisions, in the same order as the home feed source. */
+    public function findRecentPublicationIndexIds(int $limit): array
+    {
+        return $this->createQueryBuilder('e')
+            ->select('e.id')
+            ->where('e.kind = :kind')
+            ->setParameter('kind', KindsEnum::PUBLICATION_INDEX->value)
+            ->orderBy('e.created_at', 'DESC')
+            ->addOrderBy('e.id', 'ASC')
+            ->setMaxResults($limit)
+            ->getQuery()->getSingleColumnResult();
+    }
+
     /**
      * Read a stored kind-30040 revision using raw tags, including legacy rows
      * whose extracted d_tag is absent. No relay lookup or projection is needed.
@@ -888,10 +901,10 @@ class EventRepository extends ServiceEntityRepository
     }
 
     /**
-     * Resolve subscription metadata from the newest signed coordinate, without
+     * Resolve the newest revision of a signed coordinate, without
      * trusting a possibly stale d_tag projection.
      */
-    public function findReadingNookSubscriptionTarget(int $kind, string $pubkey, string $dTag): ?Event
+    public function findLatestBySignedCoordinate(int $kind, string $pubkey, string $dTag): ?Event
     {
         if ($kind < 30000 || $kind > 39999 || preg_match('/^[0-9a-f]{64}$/D', $pubkey) !== 1) {
             return null;
@@ -904,7 +917,7 @@ class EventRepository extends ServiceEntityRepository
                 ), identities AS (
                     SELECT e.*, {$identifier} AS signed_identifier FROM raw e
                 )
-                SELECT * FROM identities WHERE signed_identifier = :identifier
+                SELECT * FROM identities WHERE first_d IS NOT NULL AND signed_identifier = :identifier
                 ORDER BY created_at DESC, lower(id) ASC, id ASC LIMIT 1";
         $row = $connection->executeQuery($sql, [
             'kind' => $kind, 'pubkey' => $pubkey, 'identifier' => $dTag,

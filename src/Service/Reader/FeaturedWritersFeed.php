@@ -38,9 +38,8 @@ final readonly class FeaturedWritersFeed
     {
         $pubkeys = [];
         $keys = new NostrKeyService();
-        foreach ($this->users->findFeaturedWriters() as $user) {
-            $npub = $user->getNpub();
-            if (str_starts_with(strtolower(trim((string) $npub)), 'npub1')) {
+        foreach ($this->users->findFeaturedWriterNpubs() as $npub) {
+            if (str_starts_with(strtolower(trim($npub)), 'npub1')) {
                 $pubkeys[] = $keys->convertToHex($npub);
             }
         }

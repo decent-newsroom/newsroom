@@ -43,7 +43,8 @@ final class HomePageTest extends WebTestCase
     {
         $client = static::createClient();
         $client->request('GET', '/discover');
-        self::assertResponseRedirects('/');
+        self::assertResponseRedirects('/', 301);
+        self::assertSame(86400, $client->getResponse()->getMaxAge());
     }
 
     public function testDiscoverRecentFrameUsesCachedArticleAndAuthor(): void
@@ -210,8 +211,10 @@ final class HomePageTest extends WebTestCase
         self::assertSelectorTextContains('.featured-people', 'Writers to discover');
         self::assertSelectorNotExists('.featured-people script');
         self::assertSelectorExists('.featured-people__track[tabindex="0"]');
-        self::assertSame('/follow-pack/' . $packNpub . '/featured', $crawler->filter('.featured-people__pack')->first()->attr('href'));
-        self::assertSame('/p/' . $members[0]['npub'], $crawler->filter('.featured-people__card')->first()->attr('href'));
+        self::assertSame(
+            array_map(static fn (array $member): string => '/p/' . $member['npub'], $members),
+            $crawler->filter('a.featured-people__card')->each(static fn (Crawler $card): ?string => $card->attr('href')),
+        );
         $rows = $crawler->filter('.content-stream__entry')->count();
         $precedingRows = 0;
         $carousel = $crawler->filter('.featured-people')->first()->getNode(0);
@@ -242,24 +245,16 @@ final class HomePageTest extends WebTestCase
         self::assertStringContainsString('From your selected follow pack', $crawler->filter('.featured-people')->text());
     }
 
-    public function testFollowPackLinksSupportSlashesInTheIdentifier(): void
+    public function testFollowPackRouteSupportsSlashesInTheIdentifier(): void
     {
-        $client = static::createClient();
+        self::bootKernel();
         $npub = (new NostrKeyService())->convertPublicKeyToBech32(str_repeat('a', 64));
-        $recommendations = $this->getMockBuilder(FeaturedWritersRecommendations::class)
-            ->disableOriginalConstructor()->onlyMethods(['load'])->getMock();
-        $recommendations->method('load')->willReturn([
-            'packNpub' => $npub,
-            'packDtag' => 'featured/writers',
-            'personal' => false,
-            'members' => [['npub' => $npub, 'metadata' => new UserMetadata(name: 'Writer')]],
-        ]);
-        static::getContainer()->set(FeaturedWritersRecommendations::class, $recommendations);
-        $crawler = $client->request('GET', '/home/stream');
-        self::assertResponseIsSuccessful();
-        $url = $crawler->filter('.featured-people__pack')->attr('href');
-        $route = static::getContainer()->get('router')->match(rawurldecode($url));
+        $router = static::getContainer()->get('router');
+        $url = $router->generate('follow_pack_view', ['npub' => $npub, 'dtag' => 'featured/writers']);
+        $route = $router->match(rawurldecode($url));
+
         self::assertSame('follow_pack_view', $route['_route']);
+        self::assertSame($npub, $route['npub']);
         self::assertSame('featured/writers', $route['dtag']);
     }
 }

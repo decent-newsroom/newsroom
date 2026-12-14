@@ -1,10 +1,9 @@
+/* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 
 /**
  * Subscribes to a Mercure topic for async event-fetch results and reloads the
  * page when the event has been persisted to the database.
- *
- * stimulusFetch: 'lazy'
  */
 export default class extends Controller {
     static values = {

@@ -1,3 +1,4 @@
+/* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 import { EditorView, basicSetup } from 'codemirror';
 import { json } from '@codemirror/lang-json';

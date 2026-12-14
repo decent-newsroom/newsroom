@@ -8,11 +8,23 @@ Direct page links still render a complete page. The home response and stream
 fragment are private and marked `no-store` because their content can depend on
 the signed-in reader.
 
+The legacy `/discover` URL redirects permanently to `/`. Browsers can reuse
+the redirect for one day. The sitemap advertises the canonical home URL.
+
 The [home stream](home-feed-logged-in.md) reads recent articles from Redis with
 a bounded PostgreSQL fallback. It also reuses a short-lived Redis list of
-featured article IDs, loads recent publication indexes locally, and resolves
-missing bylines for visible article rows. The right sidebar loads highlights
-and comments in its own Turbo request.
+featured article IDs and resolves missing bylines for visible article rows.
+Featured-writer selection reads only writer keys. The recommendation carousel
+loads the latest matching follow-pack revision by its signed identifier.
+The right sidebar loads highlights and comments in its own Turbo request.
+
+Every five minutes, `app:cache-home-publications` prepares display fields for
+the latest 200 publication revisions in the Redis-backed `articles.cache` pool.
+Home reads the current ordered IDs from PostgreSQL and fetches full events only
+for revisions missing from the snapshot. New restricted revisions supersede
+older public cards. Removals, tombstones, hidden coordinates, author moderation
+and viewer mutes still take effect at read time. A missing or expired snapshot
+uses the bounded database read.
 
 ## Topics
 
@@ -29,7 +41,15 @@ The shared AssetMapper entry point loads common styles and application behavior.
 Editor, administration, analytics, settings, and media manager styles load with
 their corresponding pages. Prism loads when a language-marked code block is
 present. KaTeX loads when a math controller detects math, or when the editor
-needs formula support.
+needs formula support. Wizard, roadmap, changelog, user search, curation and
+reading-list styles load on the pages that use them. Stimulus loads charting
+and CodeMirror controllers on demand.
+
+The root service worker registers after window load on ordinary visits. It
+warms core shell assets from the compiled manifest and caches public immutable
+fingerprinted assets for subsequent visits. Page navigations, feed fragments
+and API requests continue to use the network. The same registration handles
+chat push notifications and retains existing subscriptions during upgrades.
 
 ## Measuring impact
 
