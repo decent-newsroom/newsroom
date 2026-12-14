@@ -1,4 +1,5 @@
 <div data-controller="content--browser-event-fetch"
+     {% if checkLocal|default(false) %}data-content--browser-event-fetch-check-local-value="true"{% endif %}
      {% if prepareUrl|default(null) %}
          data-content--browser-event-fetch-prepare-url-value="{{ prepareUrl }}"
      {% else %}
@@ -18,8 +19,14 @@
          tags: 'event_fetch.tags'|trans,
          warning: 'event_fetch.warning'|trans
      }|json_encode|e('html_attr') }}">
-    <p>{{ 'event_fetch.description'|trans }}</p>
-    <button type="button" data-action="content--browser-event-fetch#fetch" data-content--browser-event-fetch-target="button">{{ 'event_fetch.action'|trans }}</button>
+    <div{% if prompt is defined %} data-content--browser-event-fetch-target="prompt"{% endif %}{% if promptClass|default(null) %} class="{{ promptClass }}"{% endif %}>
+        {% if prompt is defined %}
+            {{ prompt }}
+        {% else %}
+            <p>{{ 'event_fetch.description'|trans }}</p>
+        {% endif %}
+        <button type="button" data-action="content--browser-event-fetch#fetch" data-content--browser-event-fetch-target="button">{{ 'event_fetch.action'|trans }}</button>
+    </div>
     <p role="status" aria-live="polite" data-content--browser-event-fetch-target="status"></p>
     <div data-content--browser-event-fetch-target="result"></div>
 </div>

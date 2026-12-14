@@ -7,9 +7,11 @@ namespace App\Tests\Unit\Controller;
 use App\Controller\DefaultController;
 use App\Entity\Article;
 use App\Entity\Event;
+use App\Entity\Highlight;
 use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
 use App\Repository\EventRepository;
+use App\Repository\HighlightRepository;
 use App\Service\EventWorkspace\AuthoredArticlePreview;
 use App\Service\EventWorkspace\EventPresentationFactory;
 use App\Service\EventWorkspace\EventPreviewAccessPolicy;
@@ -37,57 +39,6 @@ final class DefaultControllerNostrPreviewTest extends TestCase
 {
     private const EVENT_ID = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const AUTHOR = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-
-    public function testMissingNip54WikiPreviewUsesCanonicalNaddrLink(): void
-    {
-        $pubkey = str_repeat('a', 64);
-        $identifier = 'wiki-entry';
-
-        $repository = $this->createMock(EventRepository::class);
-        $repository->expects(self::once())
-            ->method('findByNaddr')
-            ->with(KindsEnum::WIKI->value, $pubkey, $identifier)
-            ->willReturn(null);
-
-        $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->expects(self::once())
-            ->method('getRepository')
-            ->with(Event::class)
-            ->willReturn($repository);
-
-        $router = $this->createMock(UrlGeneratorInterface::class);
-        $router->expects(self::once())
-            ->method('generate')
-            ->with('nevent', self::arrayHasKey('nevent'), UrlGeneratorInterface::ABSOLUTE_PATH)
-            ->willReturn('/e/wiki-entry');
-
-        $controller = new DefaultController();
-        $container = new Container();
-        $container->set('router', $router);
-        $controller->setContainer($container);
-
-        $method = new \ReflectionMethod($controller, 'handleNaddrPreview');
-        $reference = (string) \nostriphant\NIP19\Bech32::naddr(
-            kind: KindsEnum::WIKI->value,
-            pubkey: $pubkey,
-            identifier: $identifier,
-        );
-        $response = $method->invoke(
-            $controller,
-            ['kind' => KindsEnum::WIKI->value, 'pubkey' => $pubkey, 'identifier' => $identifier],
-            $reference,
-            $entityManager,
-            $this->createMock(LoggerInterface::class),
-            $this->presentations(),
-            $this->accessPolicy(),
-            $this->articlePreviews(),
-            $this->eventVerifier(),
-        );
-
-        self::assertInstanceOf(Response::class, $response);
-        self::assertStringContainsString('Wiki Preview', $response->getContent());
-        self::assertStringContainsString('/e/wiki-entry', $response->getContent());
-    }
 
     public function testStoredNip54WikiPreviewUsesSharedPresentationAndFocusedLink(): void
     {
@@ -365,39 +316,6 @@ final class DefaultControllerNostrPreviewTest extends TestCase
 
         yield 'npub' => ['npub', $nip19->encodeNpub(self::AUTHOR)];
         yield 'nprofile' => ['nprofile', (string) \nostriphant\NIP19\Bech32::nprofile(pubkey: self::AUTHOR)];
-    }
-
-    public function testColdNaddrLongformKeepsExistingFetchAndViewLink(): void
-    {
-        $repository = $this->createMock(ArticleRepository::class);
-        $repository->expects(self::once())
-            ->method('findOneBy')
-            ->with(['slug' => 'article-slug', 'pubkey' => self::AUTHOR], ['createdAt' => 'DESC', 'eventId' => 'ASC'])
-            ->willReturn(null);
-        $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->expects(self::once())
-            ->method('getRepository')
-            ->with(Article::class)
-            ->willReturn($repository);
-        $router = $this->createMock(UrlGeneratorInterface::class);
-        $router->expects(self::once())
-            ->method('generate')
-            ->with('article-naddr', self::arrayHasKey('naddr'), UrlGeneratorInterface::ABSOLUTE_PATH)
-            ->willReturn('/article/article-slug');
-        $controller = new DefaultController();
-        $container = new Container();
-        $container->set('router', $router);
-        $controller->setContainer($container);
-
-        $response = $this->invokeNaddr(
-            ['kind' => KindsEnum::LONGFORM->value, 'pubkey' => self::AUTHOR, 'identifier' => 'article-slug'],
-            $entityManager,
-            $controller,
-        );
-
-        self::assertSame(200, $response->getStatusCode());
-        self::assertStringContainsString("This article hasn't been fetched yet.", $response->getContent());
-        self::assertStringContainsString('/article/article-slug', $response->getContent());
     }
 
     public function testNaddrEssayistExclusiveArticleIsHiddenFromAnonymousViewer(): void
@@ -701,13 +619,16 @@ final class DefaultControllerNostrPreviewTest extends TestCase
         self::assertStringContainsString('Preview for kind 30078 not yet supported.', $response->getContent());
     }
 
-    public function testMissingPublicationIndexLinksToItsOriginalAddress(): void
+    /** @dataProvider missingAddresses */
+    public function testEligibleMissingAddressOffersInlineFetchWithOriginalRelayHints(int $kind, string $slug): void
     {
-        $reference = ['kind' => 30040, 'pubkey' => self::AUTHOR, 'identifier' => '', 'relays' => ['wss://relay.example.com']];
+        $reference = ['kind' => $kind, 'pubkey' => self::AUTHOR, 'identifier' => $slug, 'relays' => ['wss://relay.example.com']];
         $events = $this->createMock(EventRepository::class);
-        $events->expects(self::exactly(2))->method('findByNaddr')->with(30040, self::AUTHOR, '')->willReturn(null);
+        $events->expects(self::exactly(2))->method('findByNaddr')->with($kind, self::AUTHOR, $slug)->willReturn(null);
+        $articles = $this->createMock(ArticleRepository::class);
+        $articles->method('findOneBy')->willReturn(null);
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->method('getRepository')->with(Event::class)->willReturn($events);
+        $entityManager->method('getRepository')->willReturnMap([[Event::class, $events], [Article::class, $articles]]);
         $controller = new class extends DefaultController {
             protected function render(string $view, array $parameters = [], ?Response $response = null): Response
             {
@@ -719,12 +640,50 @@ final class DefaultControllerNostrPreviewTest extends TestCase
 
         $response = $this->invokeNaddr($reference, $entityManager, $controller);
         self::assertSame(
-            (new NostrNip19Service())->encodeAddr(self::AUTHOR, '', 30040, $reference['relays']),
+            (new NostrNip19Service())->encodeAddr(self::AUTHOR, $slug, $kind, $reference['relays']),
             $response->getContent(),
         );
         $denied = $this->invokeNaddr($reference, $entityManager, eventPreviewAccess: $this->accessPolicy(false));
         self::assertStringContainsString('Event not found locally.', $denied->getContent());
-        self::assertStringNotContainsString('<a ', $denied->getContent());
+        self::assertStringNotContainsString('browser-event-fetch', $denied->getContent());
+    }
+
+    public static function missingAddresses(): iterable
+    {
+        yield 'publication' => [30040, ''];
+        yield 'chapter' => [30041, 'chapter'];
+        yield 'article' => [30023, 'article'];
+        yield 'wiki' => [30818, 'wiki'];
+    }
+
+    public function testExplicitCardFetchChecksMissingAddressableTargetsLocally(): void
+    {
+        $kind = KindsEnum::CURATION_SET->value;
+        $reference = ['kind' => $kind, 'pubkey' => self::AUTHOR, 'identifier' => 'collection', 'relays' => ['wss://relay.example.com']];
+        $events = $this->createMock(EventRepository::class);
+        $events->expects(self::once())->method('findByNaddr')->with($kind, self::AUTHOR, 'collection')->willReturn(null);
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->method('getRepository')->with(Event::class)->willReturn($events);
+
+        $response = $this->invokeNaddr($reference, $entityManager, inlineFetch: true);
+        self::assertSame([
+            'status' => 'fetchable',
+            'identifier' => (new NostrNip19Service())->encodeAddr(self::AUTHOR, 'collection', $kind, $reference['relays']),
+        ], json_decode($response->getContent(), true, flags: JSON_THROW_ON_ERROR));
+    }
+
+    public function testProtectedArticleWithoutProjectionCannotBeFetchedInline(): void
+    {
+        $events = $this->createMock(EventRepository::class);
+        $events->method('findByNaddr')->willReturn($this->event(30023, [['d', 'article'], ['-']]));
+        $articles = $this->createMock(ArticleRepository::class);
+        $articles->method('findOneBy')->willReturn(null);
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->method('getRepository')->willReturnMap([[Event::class, $events], [Article::class, $articles]]);
+
+        $response = $this->invokeNaddr(['kind' => 30023, 'pubkey' => self::AUTHOR, 'identifier' => 'article'], $entityManager);
+        self::assertStringContainsString('Event not found locally.', $response->getContent());
+        self::assertStringNotContainsString('browser-event-fetch', $response->getContent());
     }
 
     public function testExactEventPreviewUsesSharedPresentationAndKeepsOrderedOccurrences(): void
@@ -802,7 +761,7 @@ final class DefaultControllerNostrPreviewTest extends TestCase
         );
     }
 
-    public function testMissingLegacyExactEventOffersAnExactNoteLink(): void
+    public function testMissingLegacyExactEventOffersInlineFetchForTheExactNote(): void
     {
         $repository = $this->createMock(EventRepository::class);
         $repository->expects(self::once())
@@ -812,7 +771,10 @@ final class DefaultControllerNostrPreviewTest extends TestCase
         $articles = $this->createMock(ArticleRepository::class);
         $articles->expects(self::once())->method('findOneBy')->with(['eventId' => self::EVENT_ID])->willReturn(null);
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->method('getRepository')->willReturnMap([[Event::class, $repository], [Article::class, $articles]]);
+        $entityManager->method('getRepository')->willReturnMap([
+            [Event::class, $repository], [Article::class, $articles],
+            [Highlight::class, $this->createMock(HighlightRepository::class)],
+        ]);
 
         $requestStack = new RequestStack();
         $requestStack->push(new Request(content: json_encode([
@@ -1018,6 +980,7 @@ final class DefaultControllerNostrPreviewTest extends TestCase
         ?DefaultController $controller = null,
         ?EventPreviewAccessPolicy $eventPreviewAccess = null,
         ?NostrEventVerifier $eventVerifier = null,
+        bool $inlineFetch = false,
     ): Response {
         $controller ??= new DefaultController();
         $method = new \ReflectionMethod(DefaultController::class, 'handleNaddrPreview');
@@ -1037,6 +1000,8 @@ final class DefaultControllerNostrPreviewTest extends TestCase
             $eventPreviewAccess ?? $this->accessPolicy(),
             $this->articlePreviews(),
             $eventVerifier ?? $this->eventVerifier(),
+            null,
+            $inlineFetch,
         );
     }
 

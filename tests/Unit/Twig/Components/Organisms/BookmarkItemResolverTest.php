@@ -86,7 +86,7 @@ final class BookmarkItemResolverTest extends KernelTestCase
         $this->assertRemove($html, 'e', self::ID);
     }
 
-    public function testMissingEventLinksToExactRelayFetchWithoutFetchingOrPersistingOnRender(): void
+    public function testMissingEventOffersInlineExactRelayFetchWithoutFetchingOrPersistingOnRender(): void
     {
         $events = $this->createMock(EventRepository::class);
         // No NostrEmbed (and therefore no second lookup) for a missing e.
@@ -97,7 +97,10 @@ final class BookmarkItemResolverTest extends KernelTestCase
         $html = $this->render($resolver, $events);
         self::assertNull($resolver->event);
         self::assertStringContainsString('Not available locally', $html);
-        self::assertSame(1, preg_match('~href="/e/(nevent1[a-z0-9]+)"~', $html, $link));
+        self::assertSame(1, preg_match('~data-content--browser-event-fetch-identifier-value="(nevent1[a-z0-9]+)"~', $html, $link));
+        self::assertStringContainsString('data-content--browser-event-fetch-check-local-value="true"', $html);
+        self::assertStringContainsString('data-action="content--browser-event-fetch#fetch"', $html);
+        self::assertStringNotContainsString('href="/e/', $html);
         $decoded = (new NostrNip19Service())->decode($link[1]);
         self::assertSame(self::ID, $decoded['event_id']);
         self::assertSame([self::RELAY], $decoded['relays']);
@@ -623,6 +626,9 @@ final class BookmarkTemplateExtension extends AbstractExtension
 
     public function getFunctions(): array
     {
-        return [new TwigFunction('ux_icon', static fn (): string => 'remove icon')];
+        return [
+            new TwigFunction('ux_icon', static fn (): string => 'remove icon'),
+            new TwigFunction('csrf_token', static fn (string $id): string => 'token'),
+        ];
     }
 }

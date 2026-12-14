@@ -44,9 +44,11 @@ export default class extends Controller {
                 const data = {
                   identifier: this.identifierValue,
                   type: this.typeValue,
-                  decoded: this.decodedValue
+                  decoded: ['note', 'nevent'].includes(this.typeValue)
+                    ? { bech: this.identifierValue, type: this.typeValue }
+                    : this.decodedValue
                 };
-                fetch("/api/preview/", {
+                return fetch("/api/preview/", {
                   method: "POST",
                   headers: {
                     "Content-Type": "application/json"

@@ -1,4 +1,5 @@
-<div class="alert alert-info">
-    {{ 'event_workspace.target.missing'|trans }}
-    <a href="{{ path('nevent', {nevent: identifier}) }}" class="alert-link" data-turbo-frame="_top">{{ 'event_fetch.action'|trans }}</a>
-</div>
+{% include 'event/_browser_fetch.html.twig' with {
+    identifier: identifier,
+    prompt: 'event_workspace.target.missing'|trans,
+    promptClass: 'alert alert-info'
+} only %}

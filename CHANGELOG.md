@@ -2,6 +2,7 @@
 
 ## v0.1.2
 
+- [Fix] Fetch missing event embeds, bookmarks, and cards from browser relays in place, then submit verified public events for local indexing.
 - [Feature] Add the shared article interactions bar to standalone photo and video posts.
 - [Fix] Open published long-form note and nevent links in the canonical article reader.
 - [Improvement] Use the article interactions bar for standalone highlights, with controls targeting the highlight event.

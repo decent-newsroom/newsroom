@@ -82,6 +82,26 @@ final readonly class EventPreviewAccessPolicy
         }
     }
 
+    public function canFetchUnprojectedArticle(Event $event, string $pubkey, string $slug): bool
+    {
+        if ($event->getKind() !== KindsEnum::LONGFORM->value
+            || strtolower($event->getPubkey()) !== strtolower($pubkey)
+            || $event->getSignedIdentifier() !== $slug) {
+            return false;
+        }
+
+        $tags = $event->getTags();
+        foreach ($tags as $tag) {
+            // Protected longform may require Essayist access. A raw event
+            // alone cannot establish entitlement without its projection.
+            if (($tag[0] ?? null) === '-') {
+                return false;
+            }
+        }
+
+        return !EventWorkspaceScopePolicy::isScoped($tags) && $this->isReadable($event);
+    }
+
     public function canFetchExactReference(string $eventId, ?string $authorHint, ?int $kindHint): bool
     {
         if (preg_match('/^[0-9a-f]{64}$/D', $eventId) !== 1 || $kindHint === KindsEnum::LONGFORM_DRAFT->value) {

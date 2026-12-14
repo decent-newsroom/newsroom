@@ -13,8 +13,8 @@ function hasSensitiveTags(tags) {
 }
 
 export default class extends Controller {
-    static targets = ['button', 'status', 'result'];
-    static values = { identifier: String, prepareUrl: String, token: String, kinds: Array, labels: Object };
+    static targets = ['button', 'status', 'result', 'prompt'];
+    static values = { identifier: String, prepareUrl: String, checkLocal: Boolean, token: String, kinds: Array, labels: Object };
 
     disconnect() {
         this.operation?.abort();
@@ -44,6 +44,15 @@ export default class extends Controller {
                     || typeof preparation.coordinateIdentifier !== 'string') throw new Error('Fetch unavailable');
                 identifier = preparation.identifier;
                 coordinate = decodeTarget(preparation.coordinateIdentifier);
+            } else if (this.checkLocalValue) {
+                const preview = await this.readLocalPreview(identifier, operation.signal);
+                if (operation.signal.aborted) return;
+                if (preview) {
+                    this.resultTarget.innerHTML = preview;
+                    if (this.hasPromptTarget) this.promptTarget.hidden = true;
+                    this.statusTarget.textContent = '';
+                    return;
+                }
             }
             if (this.operation !== operation || operation.signal.aborted) return;
             const result = await fetchEvent(identifier, operation.signal);
@@ -54,6 +63,7 @@ export default class extends Controller {
             }
             if (coordinate && !matchesTarget(result.event, coordinate)) throw new Error('Pinned event does not match its coordinate');
             this.renderEvent(result.event);
+            if (this.hasPromptTarget) this.promptTarget.hidden = true;
             this.statusTarget.textContent = this.labelsValue.found;
             const protectedArticle = result.event.kind === 30023 && result.event.tags.some(tag => tag[0] === '-');
             if (this.kindsValue.includes(result.event.kind) && !protectedArticle) {
@@ -72,6 +82,27 @@ export default class extends Controller {
                 this.buttonTarget.disabled = false;
             }
         }
+    }
+
+    async readLocalPreview(identifier, signal) {
+        const type = identifier.split('1', 1)[0];
+        if (!['note', 'nevent', 'naddr'].includes(type)) throw new Error('Invalid preview identifier');
+        const response = await fetch('/api/preview/', {
+            method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
+            headers: { 'Content-Type': 'application/json', Accept: 'text/html, application/json' },
+            body: JSON.stringify({ identifier, type, decoded: { bech: identifier, type }, inlineFetch: true }),
+        });
+        const contentType = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+        if (!response.ok || response.redirected) throw new Error('Preview unavailable');
+        if (contentType === 'application/json') {
+            const result = await response.json();
+            if (result.status !== 'fetchable' || result.identifier !== identifier) throw new Error('Invalid fetch target');
+            return null;
+        }
+        if (contentType !== 'text/html') throw new Error('Unexpected preview response');
+        const html = await response.text();
+        if (!html.trim()) throw new Error('Empty preview');
+        return html;
     }
 
     renderEvent(event) {

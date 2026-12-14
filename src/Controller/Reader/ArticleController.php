@@ -7,7 +7,6 @@ use App\Enum\KindsEnum;
 use App\Repository\EventRepository;
 use App\Service\ArticlePublicationIndexer;
 use App\Service\EventWorkspace\EventPreviewAccessPolicy;
-use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
 use App\Service\Reader\ArticleAccessService;
 use App\Service\Reader\ArticlePageLoader;
 use App\Service\Reader\ContentAuthorAccessPolicy;
@@ -542,16 +541,7 @@ class ArticleController  extends AbstractController
             return true;
         }
 
-        $tags = $event->getTags();
-        foreach ($tags as $tag) {
-            // Protected longform may require Essayist access. A raw event
-            // alone cannot establish entitlement without its projection.
-            if (($tag[0] ?? null) === '-') {
-                return false;
-            }
-        }
-
-        return !EventWorkspaceScopePolicy::isScoped($tags) && $access->isReadable($event);
+        return $access->canFetchUnprojectedArticle($event, $pubkey, $slug);
     }
 
     private function matchingArticleSource(?string $source, string $pubkey, string $slug): ?string

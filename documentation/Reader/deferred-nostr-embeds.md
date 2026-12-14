@@ -36,7 +36,7 @@ Previously, the Converter made synchronous relay network calls to resolve every 
 - **On-the-fly rendering** to stall when relays were slow
 - **Unsaveable HTML** when relay fetches failed (articles were skipped)
 
-Now the Converter never touches the network. Relay fetching is handled exclusively by background workers, and resolution happens from local data at render time.
+The Converter resolves references from local data. Workers can acquire missing events in the background. Readers can also use Fetch on an eligible missing embed to query relays from their browser.
 
 ## Deferred embed HTML format
 
@@ -71,7 +71,7 @@ kind-30023 Article, kind-30041 chapter, and kind-30818 wiki API previews use
 shared event presentations and retain their focused links. Article API
 previews verify the complete signed raw envelope and its agreement with the
 Article projection before building the snapshot; invalid or mismatched data
-fails closed. Cold targets retain their existing fetch/view links. Existing
+fails closed. Eligible missing targets offer an inline Fetch button. Existing
 rich cards already saved in `processed_html` are not rewritten; they need
 normal HTML regeneration to enter this path. Existing async prefetch dispatch
 and cold client fallback remain separate mechanisms.
@@ -144,8 +144,7 @@ Genuinely missing targets keep the previous Stimulus placeholder and API
 fallback. The exact-reference API now enforces equivalent kind, projection,
 entitlement, visibility, and warning gates; a placeholder is not a grant of
 access. Local Article, chapter, and wiki addressable API previews share the
-event presentation, while retaining their focused routes and existing cold
-links. The address API binds the decoded coordinate to the request's original
+event presentation, while retaining focused routes for readable events. The address API binds the decoded coordinate to the request's original
 Bech32 `naddr` and rejects conflicting decoded identity fields.
 
 The `/api/preview/` `npub` and `nprofile` branches derive the profile key from
@@ -247,8 +246,8 @@ denied rather than replaced by a later duplicate. Lookup failures fail closed.
 Signed warning evidence from either the Event or the authorized matching Article
 returns the existing translated warning-only fragment, without identity, title,
 description, media, warning reason, link, or presentation/Article template props.
-Denied or missing exact events retain the existing successful local-missing HTML
-fragment. The browser's replacement behavior is unchanged: successful non-warning
+Denied exact targets get an unavailable fragment. Eligible missing exact targets
+get a Fetch button for the requested ID. The browser's replacement behavior is unchanged: successful non-warning
 HTML replaces only that occurrence, including local-missing and warning-only
 fragments. Readable public previews remain available anonymously. The endpoint
 does not fetch, persist, convert bodies, or resolve nested references.
@@ -256,9 +255,8 @@ does not fetch, persist, convert bodies, or resolve nested references.
 Addressable `naddr` previews retain the specialist Article path. Local
 kind-30041 chapter and kind-30818 wiki API fragments use the shared tag-derived
 Event preview with their focused links; signed warning evidence produces the
-metadata-free warning fragment. Genuinely missing targets retain their
-existing focused fetch/view links. These changes do not alter
-coordinate/latest-version semantics.
+metadata-free warning fragment. On an eligible local miss, Fetch searches for
+the requested coordinate and displays the verified result inside the embed.
 
 For `naddr`, kind `30023` retains the Article projection/Card but requires a
 complete matching projection identity (event ID, author, kind, slug, and
@@ -267,9 +265,8 @@ entitlement, hidden coordinates, NIP-09 tombstones, and authenticated strict
 NIP-51 mutes. Kinds `30041` and `30818` use the shared generic Event preview
 only after Event visibility checks; chapter and wiki focused links are
 retained. A local kind `30040` with no specialist preview uses the same shared
-presentation; other unsupported kinds remain unsupported. Cold
-Article/chapter/wiki fetch/view links are unchanged. No naddr relay hints are
-used for synchronous fetches or persistence.
+presentation. Other unsupported kinds keep their existing status. The browser
+uses the original naddr relay hints when the reader selects Fetch.
 
 For Article projections, the first `d` in the raw signed tags must also be a
 string exactly equal to the requested identifier, independently of the projected

@@ -1,10 +1,16 @@
 # Event fetching and browser index enrichment
 
 Event, article and standalone chapter pages first look for locally stored events
-and projections. On an eligible local miss, **Fetch** opens a relay
-connection from the browser when the reader clicks it. Loading the page is a
-local read. Missing event embeds and exact bookmarks link to the corresponding
-event page, where the reader can use the same action.
+and projections. On an eligible local miss, the reader can select **Fetch** to
+search relays from the browser. In embeds, bookmarks and cards, the verified
+event replaces the missing prompt in that same spot. The surrounding page,
+scroll position and URL stay in place. If the relays return no matching event,
+the reader can retry from the same prompt.
+
+Cards and exact bookmarks recheck local availability and access when the reader
+selects **Fetch**. A deferred embed receives its button from the local preview
+endpoint after that endpoint checks the reference. Both paths use the original
+event ID or address and its relay hints.
 
 Public article URLs with a known author and identifier show the action on the
 404 page. NIP-19 article links carry relay hints into that page. Magazine article

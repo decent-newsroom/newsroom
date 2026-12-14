@@ -8,6 +8,7 @@ use App\Dto\UserMetadata;
 use App\Dto\EventWorkspace\EventPresentation;
 use App\Entity\Article;
 use App\Entity\Event;
+use App\Entity\Highlight;
 use App\Entity\User;
 use App\Enum\KindsEnum;
 use App\Helper\NavigationBuilderTrait;
@@ -55,9 +56,6 @@ use Pagerfanta\Pagerfanta;
 class DefaultController extends AbstractController
 {
     use NavigationBuilderTrait;
-
-    /** Public event kinds that have no specialist naddr preview yet. */
-    private const API_PREVIEW_GENERIC_NADDR_KINDS = [30040];
 
     /**
      * @throws Exception
@@ -1800,6 +1798,7 @@ class DefaultController extends AbstractController
         EventPreviewAccessPolicy $eventPreviewAccess,
         AuthoredArticlePreview $articlePreviews,
         NostrEventVerifier $eventVerifier,
+        ?BooksChapterLookup $booksChapterLookup = null,
     ): Response
     {
         $request = $requestStack->getCurrentRequest();
@@ -1808,6 +1807,7 @@ class DefaultController extends AbstractController
         $identifier = $data['identifier'] ?? null;
         $type = $data['type'] ?? null;
         $decoded = $data['decoded'] ?? null;
+        $inlineFetch = ($data['inlineFetch'] ?? false) === true;
 
         if (!is_string($identifier) || $identifier === '' || !is_string($type) || $type === '') {
             return new Response('<div class="alert alert-warning">Invalid preview request.</div>', 400);
@@ -1840,10 +1840,12 @@ class DefaultController extends AbstractController
                         $eventPreviewAccess,
                         $articlePreviews,
                         $eventVerifier,
+                        $booksChapterLookup,
+                        $inlineFetch,
                     );
                 case 'nevent':
                 case 'note':
-                    return $this->handleEventPreview($decoded, $entityManager, $eventPresentations, $eventPreviewAccess, $type, $identifier);
+                    return $this->handleEventPreview($decoded, $entityManager, $eventPresentations, $eventPreviewAccess, $type, $identifier, $inlineFetch);
                 case 'npub':
                 case 'nprofile':
                     return $this->handleProfilePreview($identifier, $type, $logger);
@@ -1856,7 +1858,7 @@ class DefaultController extends AbstractController
                 'type' => $type,
                 'error' => $e->getMessage()
             ]);
-            return new Response('<div class="alert alert-warning">Unable to load preview.</div>', 200);
+            return new Response('<div class="alert alert-warning">Unable to load preview.</div>', $inlineFetch ? Response::HTTP_SERVICE_UNAVAILABLE : Response::HTTP_OK);
         }
     }
 
@@ -1869,6 +1871,8 @@ class DefaultController extends AbstractController
         EventPreviewAccessPolicy $eventPreviewAccess,
         AuthoredArticlePreview $articlePreviews,
         NostrEventVerifier $eventVerifier,
+        ?BooksChapterLookup $booksChapterLookup = null,
+        bool $inlineFetch = false,
     ): Response
     {
         try {
@@ -1974,154 +1978,58 @@ class DefaultController extends AbstractController
                     'href' => $href,
                 ]);
             }
-
-            // Article not in database yet - show a link to fetch it
-            // We need to construct the naddr from the decoded data
-            try {
-                $relays = $decoded['relays'] ?? [];
-                $naddr = \nostriphant\NIP19\Bech32::naddr(
-                    kind: (int)$kind,
-                    pubkey: $pubkey,
-                    identifier: $identifier,
-                    relays: $relays
-                );
-
-                return new Response(
-                    '<div class="alert alert-info">
-                        <strong>Article Preview</strong><br>
-                        This article hasn\'t been fetched yet.
-                        <a href="' . $this->generateUrl('article-naddr', ['naddr' => (string)$naddr]) . '" class="alert-link" data-turbo-frame="_top">Click here to view it</a>
-                    </div>',
-                    200
-                );
-            } catch (\Exception $e) {
-                $logger->error('Failed to generate naddr for preview', ['error' => $e->getMessage()]);
-                return new Response('<div class="alert alert-warning">Unable to generate article link.</div>', 200);
-            }
         }
 
-        if ((int) $kind === KindsEnum::PUBLICATION_CONTENT->value && $pubkey && $identifier) {
-            $repository = $entityManager->getRepository(Event::class);
-            $chapter = $repository instanceof EventRepository
-                ? $repository->findByNaddr(KindsEnum::PUBLICATION_CONTENT->value, (string) $pubkey, (string) $identifier)
-                : null;
+        $supportedPreview = in_array($kind, [
+            KindsEnum::LONGFORM->value,
+            KindsEnum::PUBLICATION_CONTENT->value,
+            KindsEnum::WIKI->value,
+            KindsEnum::PUBLICATION_INDEX->value,
+        ], true);
+        // Curation cards can reference other addressable kinds. Only a reader click
+        // checks those for a local miss; stored events still require a supported preview.
+        if (!$supportedPreview && (!$inlineFetch || $kind < 30000 || $kind >= 40000)) {
+            return new Response('<div class="alert alert-info">Preview for kind ' . htmlspecialchars((string) $kind) . ' not yet supported.</div>', 200);
+        }
 
-            if ($chapter instanceof Event
-                && $this->matchesPreviewNaddr($chapter, (int) $kind, (string) $pubkey, (string) $identifier)
-                && $eventPreviewAccess->isReadable($chapter)) {
-                if (EventPresentation::hasSensitiveTagEvidence($chapter->getTags())) {
-                    return $this->render('event_workspace/_api_sensitive_preview.html.twig');
-                }
+        $repository = $entityManager->getRepository(Event::class);
+        if (!$repository instanceof EventRepository) {
+            return $this->missingNostrEventPreview();
+        }
+        $event = $repository->findByNaddr($kind, $pubkey, $identifier);
+        if ($event === null && $kind === KindsEnum::PUBLICATION_CONTENT->value) {
+            $event = $booksChapterLookup?->findLocally($pubkey, $identifier);
+        }
 
-                try {
-                    $naddr = (string) \nostriphant\NIP19\Bech32::naddr(
-                        kind: KindsEnum::PUBLICATION_CONTENT->value,
-                        pubkey: (string) $pubkey,
-                        identifier: (string) $identifier,
-                        relays: is_array($decoded['relays'] ?? null) ? $decoded['relays'] : [],
-                    );
-                } catch (\Throwable) {
-                    $naddr = null;
-                }
-
-                return $this->render('event_workspace/_api_event_preview.html.twig', [
-                    'presentation' => $eventPresentations->fromAuthorizedEvent($chapter),
-                    'href' => $naddr ? $this->generateUrl('chapter', ['naddr' => $naddr]) : null,
-                ]);
-            }
-            if ($chapter instanceof Event) {
+        if ($event !== null && !$this->matchesPreviewNaddr($event, $kind, $pubkey, $identifier)) {
+            return $this->missingNostrEventPreview();
+        }
+        if ($event === null || $kind === KindsEnum::LONGFORM->value) {
+            // A raw article without a projection may still carry access restrictions.
+            if (!$eventPreviewAccess->canFetchAddress($kind, $pubkey, $identifier)
+                || ($event !== null && !$eventPreviewAccess->canFetchUnprojectedArticle($event, $pubkey, $identifier))) {
                 return $this->missingNostrEventPreview();
             }
 
-            try {
-                $relays = $decoded['relays'] ?? [];
-                $naddr = \nostriphant\NIP19\Bech32::naddr(
-                    kind: KindsEnum::PUBLICATION_CONTENT->value,
-                    pubkey: (string) $pubkey,
-                    identifier: (string) $identifier,
-                    relays: is_array($relays) ? $relays : [],
-                );
-
-                return new Response(
-                    '<div class="alert alert-info">
-                        <strong>Chapter Preview</strong><br>
-                        This chapter has not been fetched yet.
-                        <a href="' . $this->generateUrl('chapter', ['naddr' => (string) $naddr]) . '" class="alert-link" data-turbo-frame="_top">Click here to view it</a>
-                    </div>',
-                    200
-                );
-            } catch (\Exception $e) {
-                $logger->error('Failed to generate chapter naddr for preview', ['error' => $e->getMessage()]);
-                return new Response('<div class="alert alert-warning">Unable to generate chapter link.</div>', 200);
-            }
+            return $this->fetchableEventPreview($encodedAddress, $inlineFetch);
         }
 
-        if ((int) $kind === KindsEnum::WIKI->value && $pubkey && $identifier) {
-            $repository = $entityManager->getRepository(Event::class);
-            $wiki = $repository instanceof EventRepository
-                ? $repository->findByNaddr(KindsEnum::WIKI->value, (string) $pubkey, (string) $identifier)
-                : null;
-
-            if ($wiki instanceof Event
-                && (!$this->matchesPreviewNaddr($wiki, (int) $kind, (string) $pubkey, (string) $identifier)
-                    || !$eventPreviewAccess->isReadable($wiki))) {
-                return $this->missingNostrEventPreview();
-            }
-
-            try {
-                $naddr = (string) \nostriphant\NIP19\Bech32::naddr(
-                    kind: KindsEnum::WIKI->value,
-                    pubkey: (string) $pubkey,
-                    identifier: (string) $identifier,
-                    relays: is_array($decoded['relays'] ?? null) ? $decoded['relays'] : [],
-                );
-            } catch (\Throwable $e) {
-                $logger->error('Failed to generate wiki naddr for preview', ['error' => $e->getMessage()]);
-
-                return new Response('<div class="alert alert-warning">Unable to generate wiki link.</div>', 200);
-            }
-
-            if ($wiki instanceof Event) {
-                if (EventPresentation::hasSensitiveTagEvidence($wiki->getTags())) {
-                    return $this->render('event_workspace/_api_sensitive_preview.html.twig');
-                }
-
-                return $this->render('event_workspace/_api_event_preview.html.twig', [
-                    'presentation' => $eventPresentations->fromAuthorizedEvent($wiki),
-                    'href' => $this->generateUrl('nevent', ['nevent' => $naddr]),
-                ]);
-            }
-            return new Response(
-                '<div class="alert alert-info">
-                    <strong>Wiki Preview</strong><br>
-                    This wiki article has not been fetched yet.
-                    <a href="' . $this->generateUrl('nevent', ['nevent' => $naddr]) . '" class="alert-link" data-turbo-frame="_top">Click here to view it</a>
-                </div>',
-                200
-            );
+        if (!$supportedPreview || !$eventPreviewAccess->isReadable($event)) {
+            return $this->missingNostrEventPreview();
         }
-
-        if (in_array((int) $kind, self::API_PREVIEW_GENERIC_NADDR_KINDS, true) && $pubkey) {
-            $repository = $entityManager->getRepository(Event::class);
-            if (!$repository instanceof EventRepository) {
-                return $this->missingNostrEventPreview();
-            }
-            $event = $repository->findByNaddr((int) $kind, (string) $pubkey, (string) $identifier);
-            if ($event === null && $eventPreviewAccess->canFetchAddress((int) $kind, (string) $pubkey, (string) $identifier)) {
-                return $this->render('event_workspace/_api_missing_event.html.twig', ['identifier' => $encodedAddress]);
-            }
-            if (!$event instanceof Event
-                || !$this->matchesPreviewNaddr($event, (int) $kind, (string) $pubkey, (string) $identifier)
-                || !$eventPreviewAccess->isReadable($event)) {
-                return $this->missingNostrEventPreview();
-            }
-
-            return $this->render('event_workspace/_api_event_preview.html.twig', [
-                'presentation' => $eventPresentations->fromAuthorizedEvent($event),
-            ]);
+        if (EventPresentation::hasSensitiveTagEvidence($event->getTags())) {
+            return $this->render('event_workspace/_api_sensitive_preview.html.twig');
         }
+        $href = match ($kind) {
+            KindsEnum::PUBLICATION_CONTENT->value => $this->generateUrl('chapter', ['naddr' => $encodedAddress]),
+            KindsEnum::WIKI->value => $this->generateUrl('nevent', ['nevent' => $encodedAddress]),
+            default => null,
+        };
 
-        return new Response('<div class="alert alert-info">Preview for kind ' . htmlspecialchars((string) $kind) . ' not yet supported.</div>', 200);
+        return $this->render('event_workspace/_api_event_preview.html.twig', [
+            'presentation' => $eventPresentations->fromAuthorizedEvent($event),
+            'href' => $href,
+        ]);
     }
 
     /**
@@ -2131,16 +2039,18 @@ class DefaultController extends AbstractController
      */
     private function matchesPreviewNaddr(Event $event, int $kind, string $pubkey, string $identifier): bool
     {
-        if ($event->getKind() !== $kind || strtolower($event->getPubkey()) !== strtolower($pubkey)) {
-            return false;
-        }
-        foreach ($event->getTags() as $tag) {
-            if (is_array($tag) && ($tag[0] ?? null) === 'd') {
-                return is_string($tag[1] ?? null) && $tag[1] === $identifier;
-            }
+        return $event->getKind() === $kind
+            && strtolower($event->getPubkey()) === strtolower($pubkey)
+            && $event->getSignedIdentifier() === $identifier;
+    }
+
+    private function fetchableEventPreview(string $identifier, bool $inlineFetch): Response
+    {
+        if ($inlineFetch) {
+            return new JsonResponse(['status' => 'fetchable', 'identifier' => $identifier], headers: ['Cache-Control' => 'private, no-store']);
         }
 
-        return $identifier === '';
+        return $this->render('event_workspace/_api_missing_event.html.twig', ['identifier' => $identifier]);
     }
 
     private function missingNostrEventPreview(): Response
@@ -2155,6 +2065,7 @@ class DefaultController extends AbstractController
         EventPreviewAccessPolicy $eventPreviewAccess,
         string $type,
         string $identifier,
+        bool $inlineFetch = false,
     ): Response
     {
         $eventId = $decoded['id'] ?? ($decoded[0] ?? null);
@@ -2193,13 +2104,15 @@ class DefaultController extends AbstractController
         if ($event === null) {
             if (!$eventPreviewAccess->canFetchExactReference(
                 $eventId, $bech?->data->author ?? null, $bech?->data->kind ?? null,
-            ) || $entityManager->getRepository(Article::class)->findOneBy(['eventId' => $eventId]) !== null) {
+            ) || $entityManager->getRepository(Article::class)->findOneBy(['eventId' => $eventId]) !== null
+                || $entityManager->getRepository(Highlight::class)->findOneBy(['eventId' => $eventId]) !== null) {
                 return $this->missingNostrEventPreview();
             }
 
-            return $this->render('event_workspace/_api_missing_event.html.twig', [
-                'identifier' => $bech === null ? (string) \nostriphant\NIP19\Bech32::note($eventId) : $identifier,
-            ]);
+            return $this->fetchableEventPreview(
+                $bech === null ? (string) \nostriphant\NIP19\Bech32::note($eventId) : $identifier,
+                $inlineFetch,
+            );
         }
 
         if (!$event instanceof Event || strtolower($event->getId()) !== $eventId

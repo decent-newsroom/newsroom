@@ -1,23 +1,26 @@
 {% if item is defined %}
     <div class="card card-placeholder{% if variant %} card-placeholder--{{ variant }}{% endif %}">
         <div class="card-body placeholder-content">
-            <h3 class="placeholder-title">{{ heading|trans }}</h3>
-            <p class="placeholder-description">
-                {{ description|trans }}
-            </p>
-            {% if item.coordinate is defined and item.coordinate %}
-                <p class="placeholder-meta">
-                    <small>{{ item.coordinate }}</small>
+            {% set prompt %}
+                <h3 class="placeholder-title">{{ heading|trans }}</h3>
+                <p class="placeholder-description">
+                    {{ description|trans }}
                 </p>
-            {% elseif item.pubkey is defined and item.pubkey and item.slug is defined and item.slug %}
-                <p class="placeholder-meta">
-                    <small>{{ item.kind.value ?? item.kind }}:{{ item.pubkey|slice(0, 8) }}...{{ item.pubkey|slice(-8) }}:{{ item.slug }}</small>
-                </p>
-            {% elseif item.id is defined and item.id %}
-                <p class="placeholder-meta">
-                    <small>{{ item.id|slice(0, 12) }}...{{ item.id|slice(-8) }}</small>
-                </p>
-            {% endif %}
+                {% if item.coordinate is defined and item.coordinate %}
+                    <p class="placeholder-meta">
+                        <small>{{ item.coordinate }}</small>
+                    </p>
+                {% elseif item.pubkey is defined and item.pubkey and item.slug is defined and item.slug %}
+                    <p class="placeholder-meta">
+                        <small>{{ item.kind.value ?? item.kind }}:{{ item.pubkey|slice(0, 8) }}...{{ item.pubkey|slice(-8) }}:{{ item.slug }}</small>
+                    </p>
+                {% elseif item.id is defined and item.id %}
+                    <p class="placeholder-meta">
+                        <small>{{ item.id|slice(0, 12) }}...{{ item.id|slice(-8) }}</small>
+                    </p>
+                {% endif %}
+            {% endset %}
+            {% set identifier = null %}
             {% set coordinate = item.coordinate ?? '' %}
             {% set kind = item.kind.value ?? item.kind ?? null %}
             {% if kind != 30024 and not (coordinate starts with '30024:') %}
@@ -25,9 +28,11 @@
                 {% if not identifier and coordinate matches '/^3[0-9]{4}:/' %}
                     {% set identifier = coordinate|naddrEncodeCoordinateOrNull(item.relayHints ?? item.relayHint ?? null) ?: coordinate|naddrEncodeCoordinateOrNull %}
                 {% endif %}
-                {% if identifier %}
-                    <a href="{{ path('nevent', {nevent: identifier}) }}" data-turbo-frame="_top">{{ 'event_fetch.action'|trans }}</a>
-                {% endif %}
+            {% endif %}
+            {% if identifier %}
+                {% include 'event/_browser_fetch.html.twig' with {identifier: identifier, checkLocal: true, prompt: prompt} only %}
+            {% else %}
+                {{ prompt }}
             {% endif %}
         </div>
     </div>

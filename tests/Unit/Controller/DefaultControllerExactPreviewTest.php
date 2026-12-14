@@ -8,11 +8,13 @@ use App\Controller\DefaultController;
 use App\Entity\Article;
 use App\Entity\DeletedEvent;
 use App\Entity\Event;
+use App\Entity\Highlight;
 use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
 use App\Repository\DeletedEventRepository;
 use App\Repository\EventRepository;
 use App\Repository\HiddenCoordinateRepository;
+use App\Repository\HighlightRepository;
 use App\Service\EventWorkspace\AuthoredArticlePreview;
 use App\Service\EventWorkspace\EventPresentationFactory;
 use App\Service\EventWorkspace\EventPreviewAccessPolicy;
@@ -147,11 +149,11 @@ final class DefaultControllerExactPreviewTest extends TestCase
     {
         $response = $this->preview(self::browserPayload('nevent'), $this->event(id: self::OTHER));
         self::assertStringContainsString('Event not found locally.', $response->getContent());
-        self::assertStringNotContainsString('<a ', $response->getContent());
+        self::assertStringNotContainsString('data-controller', $response->getContent());
     }
 
     /** @dataProvider browserFetchReferences */
-    public function testMissingExactEventLinksToItsOriginalReference(string $type): void
+    public function testMissingExactEventOffersInlineFetchOfItsOriginalReference(string $type): void
     {
         $payload = self::browserPayload($type, kind: 1);
         $payload['decoded']['id'] = self::OTHER;
@@ -159,7 +161,9 @@ final class DefaultControllerExactPreviewTest extends TestCase
 
         self::assertSame(200, $response->getStatusCode());
         self::assertStringContainsString('event_workspace.target.missing', $response->getContent());
-        self::assertStringContainsString('href="/e/' . $payload['identifier'] . '"', $response->getContent());
+        self::assertStringContainsString('data-content--browser-event-fetch-identifier-value="' . $payload['identifier'] . '"', $response->getContent());
+        self::assertStringContainsString('data-action="content--browser-event-fetch#fetch"', $response->getContent());
+        self::assertStringNotContainsString('href=', $response->getContent());
         self::assertStringContainsString('event_fetch.action', $response->getContent());
     }
 
@@ -167,6 +171,23 @@ final class DefaultControllerExactPreviewTest extends TestCase
     {
         yield ['note'];
         yield ['nevent'];
+    }
+
+    public function testInlineRecheckReturnsTheOriginalExactReferenceWithItsRelayHint(): void
+    {
+        $payload = self::browserPayload('nevent', kind: 1) + ['inlineFetch' => true];
+        $response = $this->preview($payload, missingProjectionLookup: true);
+
+        self::assertSame('application/json', $response->headers->get('Content-Type'));
+        self::assertSame(['status' => 'fetchable', 'identifier' => $payload['identifier']], json_decode($response->getContent(), true));
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+    }
+
+    public function testTransientLocalFailureKeepsTheInlineFetchRetryable(): void
+    {
+        $response = $this->preview(self::browserPayload() + ['inlineFetch' => true], denial: 'event lookup failure');
+
+        self::assertSame(Response::HTTP_SERVICE_UNAVAILABLE, $response->getStatusCode());
     }
 
     public function testUnrelatedDeletionDoesNotBlockExactFetch(): void
@@ -185,21 +206,21 @@ final class DefaultControllerExactPreviewTest extends TestCase
     }
 
     /** @dataProvider browserFetchDenials */
-    public function testMissingExactEventWithoutLocalAccessNeverLinksToFetch(string $denial): void
+    public function testMissingExactEventWithoutLocalAccessNeverOffersFetch(string $denial): void
     {
-        $payload = self::browserPayload('nevent', kind: $denial === 'draft' ? 30024 : 1);
+        $payload = self::browserPayload('nevent', kind: $denial === 'draft' ? 30024 : 1) + ['inlineFetch' => true];
         $projection = $denial === 'projection' ? $this->article()->setEssayistExclusive(true) : null;
         $response = $this->preview($payload, article: $projection, denial: $denial, viewer: 'user',
-            missingProjectionLookup: $projection !== null);
+            missingProjectionLookup: $projection !== null || $denial === 'highlight');
 
         self::assertSame(200, $response->getStatusCode());
         self::assertStringContainsString('Event not found locally.', $response->getContent());
-        self::assertStringNotContainsString('<a ', $response->getContent());
+        self::assertStringNotContainsString('data-controller', $response->getContent());
     }
 
     public static function browserFetchDenials(): iterable
     {
-        foreach (['draft', 'projection', 'exact tombstone', 'author', 'hinted author mute', 'tombstone lookup failure'] as $denial) {
+        foreach (['draft', 'projection', 'highlight', 'exact tombstone', 'author', 'hinted author mute', 'tombstone lookup failure'] as $denial) {
             yield $denial => [$denial];
         }
     }
@@ -354,9 +375,13 @@ final class DefaultControllerExactPreviewTest extends TestCase
         } else {
             $projectionLookup->willReturn($article);
         }
+        $highlights = $this->createMock(HighlightRepository::class);
+        if ($denial === 'highlight') {
+            $highlights->expects(self::once())->method('findOneBy')->with(['eventId' => self::ID])->willReturn(new Highlight());
+        }
         $em = $this->createMock(EntityManagerInterface::class);
         $em->expects($invalid ? self::never() : self::atLeastOnce())->method('getRepository')->willReturnMap([
-            [Event::class, $events], [Article::class, $articles],
+            [Event::class, $events], [Article::class, $articles], [Highlight::class, $highlights],
         ]);
         $em->expects(self::never())->method('persist');
         $em->expects(self::never())->method('flush');
@@ -411,6 +436,7 @@ final class DefaultControllerExactPreviewTest extends TestCase
                 }
                 $twig = new Environment(new FilesystemLoader(dirname(__DIR__, 3) . '/templates'), ['strict_variables' => true]);
                 $twig->addGlobal('app', ['user' => null]);
+                $twig->addFunction(new TwigFunction('csrf_token', static fn (string $id): string => 'token'));
                 $twig->addFilter(new TwigFilter('trans', static fn (string $key, array $parameters = []): string => strtr($key, $parameters)));
                 $twig->addFunction(new TwigFunction('path', static fn (string $name, array $parameters): string => '/e/' . $parameters['nevent']));
                 return new Response($twig->render($view, $parameters));

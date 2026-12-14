@@ -496,6 +496,99 @@ test('safe preview appears before upload completes and survives upload failure',
     assert.equal(fixture.warnings.length, 1);
 });
 
+test('an embedded fetch prompt stays available after a miss and disappears when its retry renders the event', async () => {
+    let result = { status: 'empty' };
+    const { controller } = await controllerFixture(async () => result, async () => ({
+        ok: true, json: async () => ({ results: [{ status: 'saved' }] }),
+    }));
+    controller.hasPromptTarget = true;
+    controller.promptTarget = { hidden: false };
+    await controller.fetch();
+    assert.equal(controller.promptTarget.hidden, false);
+    assert.equal(controller.buttonTarget.disabled, false);
+    assert.equal(controller.resultTarget.children.length, 0);
+
+    result = { status: 'found', event: makeEvent() };
+    await controller.fetch();
+    assert.equal(controller.promptTarget.hidden, true);
+    assert.equal(controller.resultTarget.children[0].tag, 'article');
+});
+
+test('duplicate cards recheck locally on click and only the eligible miss queries relays and enriches', async () => {
+    const identifier = 'nevent1reference';
+    const localHtml = '<article>Stored note</article>';
+    let stored = false;
+    const calls = [];
+    async function request(url, options) {
+        calls.push(url);
+        if (url === '/api/events/enrich') {
+            stored = true;
+            return Response.json({ results: [{ status: 'saved' }] });
+        }
+        assert.equal(options.cache, 'no-store');
+        assert.equal(options.credentials, 'same-origin');
+        assert.deepEqual(JSON.parse(options.body), {
+            identifier, type: 'nevent', decoded: { bech: identifier, type: 'nevent' }, inlineFetch: true,
+        });
+        return stored ? new Response(localHtml, { headers: { 'Content-Type': 'text/html; charset=UTF-8' } })
+            : Response.json({ status: 'fetchable', identifier });
+    }
+    async function lookup(ref) {
+        assert.equal(ref, identifier);
+        calls.push('relay');
+        return { status: 'found', event: makeEvent() };
+    }
+    const cards = [];
+    for (let i = 0; i < 2; i++) {
+        const { controller } = await controllerFixture(lookup, request);
+        Object.assign(controller, { identifierValue: identifier, checkLocalValue: true, hasPromptTarget: true, promptTarget: {} });
+        cards.push(controller);
+    }
+    assert.deepEqual(calls, []);
+    await cards[0].fetch();
+    assert.equal(cards[0].resultTarget.children[0].tag, 'article');
+    await cards[1].fetch();
+    assert.equal(cards[1].resultTarget.innerHTML, localHtml);
+    assert.equal(cards[1].promptTarget.hidden, true);
+    assert.equal(cards[1].statusTarget.textContent, '');
+    assert.deepEqual(calls, ['/api/preview/', 'relay', '/api/events/enrich', '/api/preview/']);
+});
+
+test('failed or mismatched local checks leave the prompt available without querying relays', async () => {
+    const identifier = 'note1reference';
+    for (const response of [
+        Response.json({ status: 'fetchable', identifier: 'note1other' }),
+        Response.json({ status: 'unavailable', identifier }),
+        new Response(' ', { headers: { 'Content-Type': 'text/html' } }),
+        new Response('<div>Unexpected format</div>'),
+        new Response(null, { status: 503 }),
+    ]) {
+        let relayCalls = 0;
+        const { controller } = await controllerFixture(async () => { relayCalls++; }, async () => response);
+        Object.assign(controller, { identifierValue: identifier, checkLocalValue: true, hasPromptTarget: true, promptTarget: { hidden: false } });
+        await controller.fetch();
+        assert.equal(relayCalls, 0);
+        assert.equal(controller.promptTarget.hidden, false);
+        assert.equal(controller.buttonTarget.disabled, false);
+    }
+});
+
+test('disconnect cancels a pending local check and discards its late preview', async () => {
+    let resolvePreview, signal, relayCalls = 0;
+    const { controller } = await controllerFixture(async () => { relayCalls++; }, (_url, options) => {
+        signal = options.signal;
+        return new Promise(resolve => { resolvePreview = resolve; });
+    });
+    Object.assign(controller, { checkLocalValue: true, identifierValue: 'naddr1reference' });
+    const pending = controller.fetch();
+    controller.disconnect();
+    resolvePreview(new Response('<article>Stored locally</article>', { headers: { 'Content-Type': 'text/html' } }));
+    await pending;
+    assert.equal(signal.aborted, true);
+    assert.equal(relayCalls, 0);
+    assert.equal(controller.resultTarget.innerHTML, undefined);
+});
+
 test('sensitive evidence hides title, body and tags behind explicit reveal without changing upload', async () => {
     for (const tag of [['content-warning'], ['L', 'NSFW'], ['l', 'x', 'CONTENT-WARNING'], ['t', 'Adult']]) {
         const event = makeEvent({ tags: [tag, ['title', '<unsafe>']], content: '<script>unsafe</script>' });

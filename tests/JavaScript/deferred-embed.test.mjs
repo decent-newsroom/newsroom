@@ -4,8 +4,9 @@ import test from 'node:test';
 import { SourceTextModule, createContext } from 'node:vm';
 
 const source = await readFile(new URL('../../assets/controllers/nostr/deferred_embed_controller.js', import.meta.url), 'utf8');
+const previewSource = await readFile(new URL('../../assets/controllers/nostr/nostr_preview_controller.js', import.meta.url), 'utf8');
 
-async function fixture(result, type = 'note') {
+async function fixture(result, type = 'note', controllerSource = source) {
     const requests = [];
     const context = createContext({
         fetch: async (url, options) => {
@@ -14,7 +15,7 @@ async function fixture(result, type = 'note') {
             return result;
         },
     });
-    const module = new SourceTextModule(source, { context });
+    const module = new SourceTextModule(controllerSource, { context });
     await module.link(async () => {
         const stimulus = new SourceTextModule('export class Controller {}', { context });
         await stimulus.link(() => {});
@@ -61,14 +62,30 @@ test('invalid, failed and empty responses preserve the unresolved placeholder li
     }
 });
 
-test('missing-event links and linkless denial or warning fragments replace the placeholder', async () => {
+test('inline fetch controls and denial or warning fragments replace the placeholder', async () => {
     for (const html of [
-        '<div class="alert alert-info">Event not found locally. <a href="/e/note1exact">Fetch</a></div>',
+        '<div data-controller="content--browser-event-fetch"><button type="button">Fetch</button></div>',
         '<div class="alert alert-info">Event not found locally.</div>',
         '<div class="nostr-event-preview"><p class="event-preview__sensitive">Content warning</p></div>',
     ]) {
         const { controller } = await fixture({ ok: true, text: async () => html });
         await controller.fetchEmbed();
         assert.equal(controller.element.outerHTML, html);
+    }
+});
+
+test('preview cards retain the original exact reference for policy checks and browser relay lookup', async () => {
+    const html = '<div data-controller="content--browser-event-fetch"></div>';
+    for (const type of ['note', 'nevent']) {
+        const { controller, requests } = await fixture({ ok: true, text: async () => html }, type, previewSource);
+        controller.identifierValue = controller.bechValue;
+        controller.decodedValue = JSON.stringify({ id: 'legacy-id' });
+        controller.containerTarget = { innerHTML: '' };
+        await controller.fetchPreview();
+        assert.deepEqual(JSON.parse(requests[0].options.body), {
+            identifier: controller.identifierValue, type,
+            decoded: { bech: controller.identifierValue, type },
+        });
+        assert.equal(controller.containerTarget.innerHTML, html);
     }
 });

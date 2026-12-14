@@ -2,16 +2,19 @@
     {% if error and parsedPubkey and parsedSlug %}
         <div class="card card-placeholder card-placeholder--chapter">
             <div class="card-body placeholder-content">
-                <h3 class="placeholder-title">{{ 'chapter.placeholder.heading'|trans }}</h3>
-                <p class="placeholder-description">{{ 'chapter.placeholder.description'|trans }}</p>
-                <p class="placeholder-meta">
-                    <small>{{ coordinate }}</small>
-                </p>
+                {% set prompt %}
+                    <h3 class="placeholder-title">{{ 'chapter.placeholder.heading'|trans }}</h3>
+                    <p class="placeholder-description">{{ 'chapter.placeholder.description'|trans }}</p>
+                    <p class="placeholder-meta"><small>{{ coordinate }}</small></p>
+                {% endset %}
+                {% set naddr = null %}
                 {% if not mag and parsedKind == '30041' %}
                     {% set naddr = coordinate|naddrEncodeCoordinateOrNull(relayHints) ?: coordinate|naddrEncodeCoordinateOrNull %}
-                    {% if naddr %}
-                        <a href="{{ path('chapter', {naddr: naddr}) }}" data-turbo-frame="_top">{{ 'event_fetch.action'|trans }}</a>
-                    {% endif %}
+                {% endif %}
+                {% if naddr %}
+                    {% include 'event/_browser_fetch.html.twig' with {identifier: naddr, checkLocal: true, prompt: prompt} only %}
+                {% else %}
+                    {{ prompt }}
                 {% endif %}
             </div>
         </div>
