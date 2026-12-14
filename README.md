@@ -75,13 +75,13 @@ docker compose up -d
 For production, you'll need to:
 1. Configure secure passwords and secrets
 2. Set your domain name for automatic TLS
-3. Use the production compose file
+3. Configure the production and Books environment files
 
 ```bash
-docker compose -f compose.yaml -f compose.prod.yaml --env-file .env.prod.local up -d
+sh scripts/deploy-prod.sh
 ```
 
-See [docs/SETUP.md](docs/SETUP.md) for complete production setup instructions.
+The script builds both Compose projects, checks that Books is reachable from Newsroom and can access Elasticsearch, then starts the full Newsroom stack. See the [production setup guide](docs/SETUP.md) and [Books deployment settings](documentation/API/books-api.md#route-through-newsroom-caddy).
 
 ### Useful Commands
 

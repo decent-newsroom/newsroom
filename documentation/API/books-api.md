@@ -16,7 +16,15 @@ Copy `.env.books.local.template` to `.env.books.local` and set `BOOKS_ELASTICSEA
 
 2. Set `BOOKS_API_TRUSTED_PROXIES` in `.env.books.local` to the Caddy IP or a trusted Docker network CIDR, plus any trusted edge proxy addresses in the forwarded chain. If a separate edge proxy sits in front of Caddy, have it discard client-supplied forwarding headers and set `X-Forwarded-For` from verified addresses. Set `BOOKS_API_CADDY_TRUSTED_PROXIES` in `.env.prod.local` to a space-separated list of those edge proxy IPs or CIDRs as seen by Caddy. Caddy will forward the caller address to Symfony, where the per-client limits are applied. [Caddy proxy headers](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers) · [Symfony trusted proxies](https://symfony.com/doc/7.4/deployment/proxies.html)
 
-3. If you use MCP analytics, set the optional `BOOKS_API_MCP_ANALYTICS_*` variables to the existing MCP token and dashboard Redis. Start Books and check its readiness before deploying the updated Newsroom `php` image.
+3. If you use MCP analytics, set the optional `BOOKS_API_MCP_ANALYTICS_*` variables to the existing MCP token and dashboard Redis. With `.env`, `.env.prod.local`, and `.env.books.local` configured, deploy both projects from the production checkout.
+
+   ```sh
+   sh scripts/deploy-prod.sh
+   ```
+
+   The script builds all production images and checks `/readyz` from a disposable container on the Newsroom network. It starts or recreates Newsroom services only after this check succeeds. On a fresh host it creates the network by preparing the database container before starting Books. If you deploy under a custom Compose project name, keep it in `.env.prod.local` and set `NEWSROOM_DOCKER_NETWORK` in `.env.books.local` to match.
+
+   To deploy Books on its own, use the same Compose files and check readiness inside the Books container.
 
    ```sh
    docker compose --env-file .env.books.local -f compose.books.yaml -f compose.books.caddy.yaml up -d --build --wait
