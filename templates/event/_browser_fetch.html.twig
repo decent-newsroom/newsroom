@@ -22,7 +22,7 @@
         {% else %}
             <p>{{ 'event_fetch.description'|trans }}</p>
         {% endif %}
-        <button type="button" data-action="content--browser-event-fetch#fetch" data-content--browser-event-fetch-target="button">{{ 'event_fetch.action'|trans }}</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="content--browser-event-fetch#fetch" data-content--browser-event-fetch-target="button">{{ 'event_fetch.action'|trans }}</button>
     </div>
     <p role="status" aria-live="polite" data-content--browser-event-fetch-target="status"></p>
     <div data-content--browser-event-fetch-target="result"></div>
