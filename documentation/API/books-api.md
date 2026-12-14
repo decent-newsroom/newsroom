@@ -8,6 +8,8 @@ The implementation contract is [src/Api/Books/swagger.json](../../src/Api/Books/
 
 Copy `.env.books.local.template` to `.env.books.local` and set `BOOKS_ELASTICSEARCH_HOST`, the connection settings, and `BOOKS_ELASTICSEARCH_INDEX` if it differs from `gutenberg-books`. Use credentials scoped to `read` and `view_index_metadata` on the Books alias for queries and readiness checks. Elasticsearch failures return `503`. [Elasticsearch index check privileges](https://www.elastic.co/docs/api/elasticsearch/operation/operation-indices-exists)
 
+Each Elasticsearch request has a 15-second deadline and a two-second connection timeout. Query failure logs include the duration and any cURL error or Elasticsearch HTTP status, with request values omitted.
+
 ## Deploy and route traffic
 
 ### Route through Newsroom Caddy
@@ -22,7 +24,7 @@ Copy `.env.books.local.template` to `.env.books.local` and set `BOOKS_ELASTICSEA
    sh scripts/deploy-prod.sh
    ```
 
-   The script builds all production images and checks `/readyz` from a disposable container on the Newsroom network. It starts or recreates Newsroom services only after this check succeeds. On a fresh host it creates the network by preparing the database container before starting Books. If you deploy under a custom Compose project name, keep it in `.env.prod.local` and set `NEWSROOM_DOCKER_NETWORK` in `.env.books.local` to match.
+   The script builds all production images and checks `/readyz` from a disposable container on the Newsroom network. It starts or recreates Newsroom services only after this check succeeds, then waits for Compose to report the services running or healthy. It starts two `worker` replicas by default. Set `NEWSROOM_WORKER_REPLICAS` in the shell to use a different number, or pass `--no-cache` to rebuild without cached layers. On a fresh host it creates the network by preparing the database container before starting Books. If you deploy under a custom Compose project name, keep it in `.env.prod.local` and set `NEWSROOM_DOCKER_NETWORK` in `.env.books.local` to match.
 
    To deploy Books on its own, use the same Compose files and check readiness inside the Books container.
 

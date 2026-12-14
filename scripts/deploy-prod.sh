@@ -24,8 +24,8 @@ newsroom_compose config --quiet
 books_compose config --quiet
 
 printf 'Building the Newsroom and Books images.\n'
-newsroom_compose build
-books_compose build
+newsroom_compose build "$@"
+books_compose build "$@"
 
 # Create the Newsroom network on a fresh install without starting the stack.
 newsroom_compose create --no-build --no-recreate database
@@ -39,12 +39,15 @@ if ! books_status=$(newsroom_compose run --rm --no-deps -T --entrypoint curl php
     --write-out '%{http_code}' --max-time 6 \
     --retry 5 --retry-connrefused --retry-delay 2 --retry-max-time 30 \
     http://books-api:8080/readyz) || [ "$books_status" != 200 ]; then
-    printf 'Books readiness failed. Deployment stopped before the Newsroom services were started or recreated.\n' >&2
+    printf 'Books readiness failed (HTTP %s). Deployment stopped before starting or recreating Newsroom services.\n' "${books_status:-unknown}" >&2
     exit 1
 fi
 
 printf 'Books is ready. Starting the full Newsroom stack.\n'
-newsroom_compose up -d --no-build
+if ! newsroom_compose up -d --no-build --wait --wait-timeout 600 --scale "worker=${NEWSROOM_WORKER_REPLICAS:-2}"; then
+    newsroom_compose ps --all >&2
+    exit 1
+fi
 
 newsroom_compose ps
 books_compose ps

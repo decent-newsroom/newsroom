@@ -74,6 +74,11 @@ services:
     volumes:
       - database_data:/var/lib/postgresql/data:rw
 
+  cron:
+    # Cron launches directly and does not create the PHP entrypoint readiness marker.
+    healthcheck:
+      disable: true
+
   relay-gateway:
     image: ${COMPOSE_PROJECT_NAME:-newsroom}-php
     profiles: !reset []

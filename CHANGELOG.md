@@ -2,6 +2,8 @@
 
 ## v0.1.2
 
+- [Fix] Preserve two production Messenger workers and wait for the full Newsroom stack after the Books readiness check.
+- [Fix] Allow Books queries up to 15 seconds against Elasticsearch and log numeric upstream failures to distinguish timeouts from rejected queries.
 - [Improvement] Prepare publication cards in the background and streamline writer lookups for the server-rendered home feed.
 - [Improvement] Let browsers reuse the Discover redirect and list the canonical home URL in sitemaps.
 - [Improvement] Reduce the home page's initial asset downloads by loading page-specific styles and Stimulus controllers where needed.

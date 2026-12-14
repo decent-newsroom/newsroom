@@ -6,6 +6,8 @@ namespace App\Api\Books\Elasticsearch;
 
 use App\Api\Books\Http\ApiException;
 use Elastica\Client;
+use Elastica\Exception\Connection\HttpException;
+use Elastica\Exception\ResponseException;
 use Elastica\Result;
 use Psr\Log\LoggerInterface;
 
@@ -60,6 +62,8 @@ final class BooksIndex
             $this->logger->error('Books API Elasticsearch query failed', $queryContext + [
                 'duration_ms' => (int) ((microtime(true) - $startedAt) * 1000),
                 'error_class' => $exception::class,
+                'curl_error' => $exception instanceof HttpException ? $exception->getError() : null,
+                'upstream_status' => $exception instanceof ResponseException ? $exception->getResponse()->getStatus() : null,
             ]);
             throw new ApiException(503, ['Books search is temporarily unavailable'], 'Service unavailable');
         }

@@ -36,7 +36,7 @@ services:
                 port: '%env(int:ELASTICSEARCH_PORT)%'
                 username: '%env(default::ELASTICSEARCH_USERNAME)%'
                 password: '%env(default::ELASTICSEARCH_PASSWORD)%'
-                timeout: 5
+                timeout: 15
                 connectTimeout: 2
 
     App\Api\Books\Controller\:
