@@ -70,21 +70,24 @@ class HomeFeedController extends AbstractController
         $muted = $reader === null ? [] : $userMuteListService->getMutedPubkeysStrict($reader);
         $excludedPubkeys = array_values(array_unique([...$exclusionPolicy->getAllExcludedPubkeys(), ...$muted]));
         $latest = $recentArticles->load($excludedPubkeys);
-        $featured = $featuredWriters->articles($selection);
+        $featured = $this->loadOptionalItems('featured articles', fn () => $featuredWriters->articles($selection), $logger);
+        $publications = $this->loadOptionalItems('publication indexes', fn () => $publicationIndexes->load(
+            muted: array_fill_keys($muted, true),
+        )['items'], $logger);
         $rows = $streamBuilder->build([
             ['type' => 'article', 'items' => $latest['articles']],
-            ['type' => 'article', 'items' => $featured, 'label' => 'content_stream.source.featured'],
-            ['type' => 'magazine', 'items' => $publicationIndexes->load(muted: array_fill_keys($muted, true))['items']],
+            ['type' => 'article', 'items' => $featured ?? [], 'label' => 'content_stream.source.featured'],
+            ['type' => 'magazine', 'items' => $publications ?? []],
         ]);
-        $pubkeys = [];
-        foreach ($rows as $row) {
+        $rowAuthor = static function (array $row): string {
             $item = $row['item'];
-            $pubkeys[] = (string) match (true) {
+            return (string) match (true) {
                 $item instanceof Article => $item->getPubkey(),
                 is_array($item) => $item['pubkey'] ?? '',
                 default => $item->pubkey ?? '',
             };
-        }
+        };
+        $pubkeys = array_map($rowAuthor, $rows);
         $excluded = array_fill_keys([...$authorAccess->suppressedPubkeys($pubkeys), ...$excludedPubkeys], true);
         $rows = array_values(array_filter(
             $rows,
@@ -105,12 +108,9 @@ class HomeFeedController extends AbstractController
         $authorsMetadata = $latest['authorsMetadata'];
         $visibleAuthors = [];
         foreach ($pageRows as $row) {
-            if ($row['type'] === 'article') {
-                $item = $row['item'];
-                $pubkey = $item instanceof Article ? $item->getPubkey() : ($item->pubkey ?? null);
-                if (is_string($pubkey) && !isset($authorsMetadata[$pubkey]) && PublicKey::fromHex(strtolower(trim($pubkey))) !== null) {
-                    $visibleAuthors[$pubkey] = $pubkey;
-                }
+            $pubkey = $rowAuthor($row);
+            if (!isset($authorsMetadata[$pubkey]) && PublicKey::fromHex(strtolower(trim($pubkey))) !== null) {
+                $visibleAuthors[$pubkey] = $pubkey;
             }
         }
         if ($visibleAuthors !== []) {
@@ -125,6 +125,7 @@ class HomeFeedController extends AbstractController
             'feedBreaks' => $recommendations->positionBreaks($featuredPeople['members'] ?? [], count($pageRows)),
             'pager' => $pager,
             'authorsMetadata' => $authorsMetadata,
+            'editorialPending' => $featured === null || $publications === null,
         ];
         $homeRoute = $request->attributes->get('_route') === 'home';
         $fullPage = $homeRoute && $request->headers->get('Turbo-Frame') !== 'home-stream-content';
@@ -143,6 +144,23 @@ class HomeFeedController extends AbstractController
             $response->setVary('Turbo-Frame', false);
         }
         return $response;
+    }
+
+    /** A failed source contributes no rows. The merged stream still checks every remaining author. */
+    private function loadOptionalItems(string $source, callable $load, LoggerInterface $logger): ?array
+    {
+        $start = hrtime(true);
+        try {
+            return $load();
+        } catch (\Exception $error) {
+            $logger->error('Home feed source unavailable', ['source' => $source, 'exception' => $error]);
+            return null;
+        } finally {
+            $durationMs = (hrtime(true) - $start) / 1e6;
+            if ($durationMs >= 1000) {
+                $logger->warning('Slow home feed source', ['source' => $source, 'duration_ms' => round($durationMs)]);
+            }
+        }
     }
 
     #[Route('/home/recent-activity', name: 'home_recent_activity', methods: ['GET'], priority: 20)]

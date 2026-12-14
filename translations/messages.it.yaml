@@ -541,6 +541,8 @@ highlights:
 
 # ── Media Discovery ───────────────────────────────────────────────
 media:
+    actions: 'Azioni del post multimediale'
+    shareFailed: 'Impossibile condividere questo post multimediale'
     heading: 'Multimedia'
     tagline: 'Scoperta attraverso la serendipità'
     endOfLine: 'Fine della lista. Aggiorna per caricare un nuovo lotto.'

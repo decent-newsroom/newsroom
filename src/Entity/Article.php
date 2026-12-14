@@ -18,6 +18,7 @@ use Doctrine\ORM\Mapping as ORM;
  */
 #[ORM\Entity(repositoryClass: ArticleRepository::class)]
 #[ORM\Index(columns: ['pubkey', 'created_at'], name: 'idx_article_pubkey_created')]
+#[ORM\Index(columns: ['event_id'], name: 'idx_article_event_id')]
 class Article
 {
     #[ORM\Id]

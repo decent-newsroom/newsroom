@@ -138,7 +138,11 @@ export default class extends Controller {
     const ref = this.hasEventIdValue
       ? ['e', this.eventIdValue, this.relayHintValue, this.authorPubkeyValue]
       : ['a', this.coordinateValue];
-    return [ref, ['p', this.authorPubkeyValue], ['k', String(this.articleKindValue || 30023)]];
+    const tags = [ref, ['p', this.authorPubkeyValue], ['k', String(this.articleKindValue || 30023)]];
+    if (this.hasEventIdValue && this.hasCoordinateValue) {
+      tags.push(['a', this.coordinateValue, this.relayHintValue]);
+    }
+    return tags;
   }
 
   async publishRepost(event) {

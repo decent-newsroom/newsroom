@@ -8,7 +8,7 @@ use App\Entity\Article;
 use App\Repository\ArticleRepository;
 use App\Repository\UserEntityRepository;
 use App\Service\Cache\RedisCacheService;
-use App\Service\Nostr\NostrKeyService;
+use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 
 final readonly class FeaturedWritersFeed
 {
@@ -37,10 +37,10 @@ final readonly class FeaturedWritersFeed
     public function articles(?PublicArticleSelection $selection = null): array
     {
         $pubkeys = [];
-        $keys = new NostrKeyService();
         foreach ($this->users->findFeaturedWriterNpubs() as $npub) {
-            if (str_starts_with(strtolower(trim($npub)), 'npub1')) {
-                $pubkeys[] = $keys->convertToHex($npub);
+            $key = PublicKey::fromBech32(strtolower(trim($npub)));
+            if ($key !== null) {
+                $pubkeys[] = $key->toHex();
             }
         }
         if ($pubkeys === []) {

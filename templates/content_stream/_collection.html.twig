@@ -15,7 +15,7 @@
     <div class="article-card__body{% if not image %} article-card__body--text-only{% endif %}">
         <div class="article-card__content">
             <div class="metadata">
-                <span>{{ 'text.by'|trans }} <twig:Molecules:UserFromNpub :ident="itemPubkey" /></span>
+                <span>{{ 'text.by'|trans }} <twig:Molecules:UserFromNpub :ident="itemPubkey" :user="authorsMetadata[itemPubkey] ?? null" /></span>
                 {% if row.timestamp %}<time datetime="{{ row.timestamp|date('c') }}">{{ row.timestamp|date('M j, Y') }}</time>{% endif %}
             </div>
             <h2><a href="{{ href }}" data-turbo-frame="_top">{{ title }}</a></h2>

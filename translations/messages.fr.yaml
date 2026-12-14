@@ -625,6 +625,8 @@ highlights:
 
 # ── Multimédia ─────────────────────────────────────────────────────
 media:
+    actions: 'Actions de la publication multimédia'
+    shareFailed: 'Impossible de partager cette publication multimédia'
     heading: 'Multimédia'
     tagline: 'Découverte par sérendipité'
     endOfLine: 'Fin de la liste. Actualisez pour charger un nouveau lot.'

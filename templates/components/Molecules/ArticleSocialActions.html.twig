@@ -1,6 +1,12 @@
-{% set articleKind = article.kind.value|default(article.kind|default(30023)) %}
+{% set authorPubkey = exactEvent ? exactEvent.pubkey : article.pubkey %}
+{% set eventKind = exactEvent ? exactEvent.kind : article.kind.value|default(article.kind|default(30023)) %}
+{% set reactionTarget = exactEvent ? {eventId: exactEvent.id} : {coordinate: coordinate} %}
+{% set actionsLabel = exactEvent ? (eventKind == 9802 ? 'highlights.actions' : 'media.actions') : 'articleSocial.label' %}
+{% set shareError = exactEvent ? (eventKind == 9802 ? 'highlights.share_failed' : 'media.shareFailed') : 'articleSocial.shareFailed' %}
 {% set socialAttributes = attributes.without(
     'article',
+    'exactEvent',
+    'relayHint',
     'coordinate',
     'canonicalUrl',
     'naddrEncoded',
@@ -12,23 +18,30 @@
 ).defaults({class: 'article-social-actions'}) %}
 
 <nav {{ socialAttributes }}
-     aria-label="{{ 'articleSocial.label'|trans }}"
+     aria-label="{{ actionsLabel|trans }}"
      data-controller="ui--article-social-actions"
-     data-ui--article-social-actions-coordinate-value="{{ coordinate }}"
-     data-ui--article-social-actions-author-pubkey-value="{{ article.pubkey }}"
-     data-ui--article-social-actions-article-kind-value="{{ articleKind }}"
+     {% if coordinate is not empty %}data-ui--article-social-actions-coordinate-value="{{ coordinate }}"{% endif %}
+     {% if exactEvent %}
+     data-ui--article-social-actions-event-id-value="{{ exactEvent.id }}"
+     data-ui--article-social-actions-relay-hint-value="{{ relayHint }}"
+     data-ui--article-social-actions-reposted-label-value="{{ 'unfold_interactions.reposted'|trans }}"
+     data-ui--article-social-actions-repost-failed-label-value="{{ 'highlights.repost_failed'|trans }}"
+     {% else %}
+     data-ui--article-social-actions-article-title-value="{{ article.title|e('html_attr') }}"
+     {% endif %}
+     data-ui--article-social-actions-author-pubkey-value="{{ authorPubkey }}"
+     data-ui--article-social-actions-article-kind-value="{{ eventKind }}"
      data-ui--article-social-actions-comment-form-id-value="{{ commentFormId }}"
      data-ui--article-social-actions-canonical-url-value="{{ canonicalUrl|e('html_attr') }}"
-     data-ui--article-social-actions-article-title-value="{{ article.title|e('html_attr') }}"
-     data-ui--article-social-actions-reaction-fetch-url-value="{{ path('api_reactions_current', {coordinate: coordinate}) }}"
+     data-ui--article-social-actions-reaction-fetch-url-value="{{ path('api_reactions_current', reactionTarget) }}"
      data-ui--article-social-actions-reaction-publish-url-value="{{ path('api_reactions_publish') }}"
      data-ui--article-social-actions-copied-label-value="{{ 'articleSocial.copied'|trans|e('html_attr') }}"
-     data-ui--article-social-actions-share-failed-label-value="{{ 'articleSocial.shareFailed'|trans|e('html_attr') }}"
+     data-ui--article-social-actions-share-failed-label-value="{{ shareError|trans|e('html_attr') }}"
      data-ui--article-social-actions-signer-unavailable-label-value="{{ 'articleSocial.signerUnavailable'|trans|e('html_attr') }}"
      data-ui--article-social-actions-liked-label-value="{{ 'articleSocial.liked'|trans|e('html_attr') }}"
      data-ui--article-social-actions-like-failed-label-value="{{ 'articleSocial.likeFailed'|trans|e('html_attr') }}">
-    <button
-        type="button"
+    <a
+        href="#{{ commentFormId }}"
         class="icon-button article-social-actions__button"
         data-action="click->ui--article-social-actions#openComment"
         aria-controls="{{ commentFormId }}"
@@ -36,7 +49,7 @@
     >
         {{ ux_icon('iconoir:chat-bubble', {class: 'icon article-social-actions__icon', 'aria-hidden': 'true'}) }}
         <span class="visually-hidden">{{ 'articleSocial.comment'|trans }}</span>
-    </button>
+    </a>
 
     <button
         type="button"
@@ -51,6 +64,17 @@
         <span class="article-social-actions__count" data-ui--article-social-actions-target="likeCount" hidden></span>
     </button>
 
+    {% if exactEvent %}
+        <button type="button" class="icon-button article-social-actions__button"
+                data-action="click->ui--article-social-actions#publishRepost"
+                data-ui--article-social-actions-target="repostButton"
+                title="{{ 'unfold_interactions.repost'|trans }}" aria-pressed="false">
+            {{ ux_icon('iconoir:refresh-circular', {class: 'icon article-social-actions__icon', 'aria-hidden': 'true'}) }}
+            <span class="visually-hidden">{{ 'unfold_interactions.repost'|trans }}</span>
+            <span class="article-social-actions__count" data-ui--article-social-actions-target="repostCount" hidden></span>
+        </button>
+    {% endif %}
+
     {% if app.user %}
         <button
             type="button"
@@ -58,7 +82,9 @@
             data-controller="ui--card-bookmark"
             data-ui--card-bookmark-target="button"
             data-action="click->ui--card-bookmark#toggle"
-            data-ui--card-bookmark-coordinate-value="{{ coordinate }}"
+            {% if exactEvent %}data-ui--card-bookmark-event-id-value="{{ exactEvent.id }}"
+            {% else %}data-ui--card-bookmark-coordinate-value="{{ coordinate }}"{% endif %}
+            aria-pressed="false"
             data-ui--card-bookmark-bookmark-fetch-url-value="{{ path('api_bookmarks_current') }}"
             data-ui--card-bookmark-bookmark-publish-url-value="{{ path('api_bookmarks_publish') }}"
             data-ui--card-bookmark-add-label-value="{{ 'articleSocial.bookmark'|trans|e('html_attr') }}"
@@ -90,20 +116,24 @@
     </button>
 
     <twig:Molecules:TipButton
-        recipientPubkey="{{ article.pubkey }}"
+        :recipientPubkey="authorPubkey"
+        :eventId="exactEvent ? exactEvent.id : null"
+        :eventKind="exactEvent ? eventKind : null"
         :recipientLud16="recipientLud16"
         :recipientLud06="recipientLud06"
         :iconOnly="true"
         btnClass="icon-button article-social-actions__button article-social-actions__button--tip"
     />
 
-    <twig:Molecules:ArticleActionsDropdown
-        class="article-actions-dropdown article-social-actions__more"
-        :article="article"
-        :coordinate="coordinate"
-        :canonicalUrl="canonicalUrl"
-        :naddrEncoded="naddrEncoded"
-        :isProtected="isProtected"
-        :relays="relays"
-    />
+    {% if article %}
+        <twig:Molecules:ArticleActionsDropdown
+            class="article-actions-dropdown article-social-actions__more"
+            :article="article"
+            :coordinate="coordinate"
+            :canonicalUrl="canonicalUrl"
+            :naddrEncoded="naddrEncoded"
+            :isProtected="isProtected"
+            :relays="relays"
+        />
+    {% endif %}
 </nav>

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Dto\EventWorkspace\EventPresentation;
+use App\Entity\Article;
 use App\Entity\Event as EventEntity;
 use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
@@ -12,11 +13,14 @@ use App\Repository\EventRepository;
 use App\Service\Cache\RedisCacheService;
 use App\Service\EventWorkspace\EventPresentationFactory;
 use App\Service\EventWorkspace\EventPreviewAccessPolicy;
+use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
 use App\Service\GenericEventProjector;
 use App\Service\Nostr\NostrClient;
+use App\Service\Nostr\NostrEventVerifier;
 use App\Service\Nostr\NostrLinkParser;
 use App\Service\Nostr\RelayRegistry;
 use App\Service\Reader\ContentAuthorAccessPolicy;
+use App\Service\Reader\ExactInteractionTarget;
 use App\Service\Reader\HighlightPage;
 use App\Service\Reader\HighlightSourceVisibility;
 use App\Util\Nip10TagParser;
@@ -286,6 +290,76 @@ class EventController extends AbstractController
         ]);
     }
 
+    private function redirectToPublicArticle(string $pubkey, string $identifier, ?string $source = null): Response
+    {
+        $parameters = ['npub' => $this->npubFromPubkey($pubkey)];
+        if ($identifier !== '') {
+            $parameters['slug'] = $identifier;
+        }
+        if ($source !== null) {
+            $parameters['source'] = $source;
+        }
+
+        return $this->redirectToRoute($identifier === '' ? 'author-article-empty' : 'author-article-slug', $parameters);
+    }
+
+    /** @param list<Article> $projections All locally stored copies of this exact revision. */
+    private function redirectExactArticle(
+        string $eventId,
+        ?EventEntity $event,
+        array $projections,
+        ?EventPreviewAccessPolicy $access,
+        ?NostrEventVerifier $verifier,
+    ): Response {
+        $first = $projections[0] ?? null;
+        $pubkey = $event?->getPubkey() ?? $first?->getPubkey();
+        $identifier = $event !== null ? $event->getSignedIdentifier() : $first?->getSlug();
+        if ($access === null || $pubkey === null || preg_match('/^[a-f0-9]{64}$/D', $pubkey) !== 1 || $identifier === null) {
+            throw new NotFoundHttpException('Event not found');
+        }
+
+        if ($event !== null) {
+            $tags = $event->getTags();
+            if ($event->getId() !== $eventId || EventWorkspaceScopePolicy::isScoped($tags)
+                || EventPresentation::hasSensitiveTagEvidence($tags) || !$access->isReadable($event)
+                || ($projections === [] && in_array('-', array_column($tags, 0), true))) {
+                throw new NotFoundHttpException('Event not found');
+            }
+        }
+
+        foreach ($projections as $article) {
+            $raw = $article->getRaw();
+            $tags = $raw['tags'] ?? null;
+            if ($article->getEventId() !== $eventId || !is_array($tags) || EventWorkspaceScopePolicy::isScoped($tags)
+                || EventPresentation::hasSensitiveTagEvidence($tags) || !$access->isArticleReadable($article, $pubkey, $identifier)
+                || ($event !== null && $article->getCreatedAt()?->getTimestamp() !== $event->getCreatedAt())) {
+                throw new NotFoundHttpException('Event not found');
+            }
+            if ($event === null) {
+                // Article projections may predate the Event table. Bind their
+                // local policy fields to the signed revision before redirecting.
+                if (($raw['id'] ?? null) !== $eventId || ($raw['pubkey'] ?? null) !== $pubkey
+                    || ($raw['kind'] ?? null) !== KindsEnum::LONGFORM->value
+                    || ($raw['created_at'] ?? null) !== $article->getCreatedAt()?->getTimestamp()) {
+                    throw new NotFoundHttpException('Event not found');
+                }
+                try {
+                    $verified = $verifier !== null && $verifier->verify($verifier->fromArray($raw));
+                } catch (\Throwable) {
+                    $verified = false;
+                }
+                if (!$verified) {
+                    throw new NotFoundHttpException('Event not found');
+                }
+            }
+        }
+
+        $response = $this->redirectToPublicArticle($pubkey, $identifier);
+        $response->setPrivate();
+        $response->headers->addCacheControlDirective('no-store');
+        return $response;
+    }
+
     private function redirectCurationIfNeeded(
         int $kind,
         string $pubkey,
@@ -329,6 +403,7 @@ class EventController extends AbstractController
         ?EventPresentationFactory $presentations,
         ?HighlightSourceVisibility $highlightSources,
         ?Converter $converter,
+        ?string $relayHint,
     ): Response {
         $this->authorAccess->assertReadable($event->pubkey);
         $publicationRedirect = $this->redirectPublicationIndexIfNeeded($event, $logger);
@@ -352,6 +427,17 @@ class EventController extends AbstractController
                 throw new NotFoundHttpException('Event not found');
             }
             $presentation = $presentations->fromAuthorizedEvent($localEvent);
+        }
+
+        $isMedia = ExactInteractionTarget::isMediaKind((int) $event->kind);
+        if ($isMedia && ($localEvent === null || $previewAccess === null || !ExactInteractionTarget::canReadMedia($localEvent, $previewAccess))) {
+            throw new NotFoundHttpException('Event not found');
+        }
+        $interactiveMedia = $isMedia && ExactInteractionTarget::allowsMediaActions($localEvent);
+        $mediaCoordinate = $isMedia ? ExactInteractionTarget::videoCoordinate($localEvent) : null;
+        $loadDiscussion = $request->query->get('discussion') === '1';
+        if ($loadDiscussion && $request->headers->get('Turbo-Frame') === 'event-discussion') {
+            return $this->discussionFrame($event, $nevent, $isMedia ? $relayHint : null, $redisCacheService, $converter, $mediaCoordinate);
         }
 
         $nostrLinks = [];
@@ -401,6 +487,11 @@ class EventController extends AbstractController
             'followPackProfiles' => $followPackProfiles,
             'eventPresentation' => $presentation,
             'hasHighlightOp' => $hasHighlightOp,
+            'isMedia' => $isMedia,
+            'interactiveMedia' => $interactiveMedia,
+            'relayHint' => $isMedia ? $relayHint : null,
+            'mediaCoordinate' => $mediaCoordinate,
+            'loadDiscussion' => $loadDiscussion,
         ]);
         // Keep nested metadata and body conversion local as well as the
         // controller's own lookups. The nullable argument preserves direct
@@ -413,7 +504,7 @@ class EventController extends AbstractController
 
         $responseContent = $response->getContent();
         $hasEmbeddedHighlight = is_string($responseContent) && str_contains($responseContent, 'data-highlight-embed');
-        if ($presentation !== null || $hasHighlightOp || $hasEmbeddedHighlight) {
+        if ($loadDiscussion || $isMedia || $presentation !== null || $hasHighlightOp || $hasEmbeddedHighlight) {
             // Mutes are viewer-specific; a shared cache must not bypass policy.
             $response->setPrivate();
             $response->headers->addCacheControlDirective('no-store');
@@ -430,8 +521,30 @@ class EventController extends AbstractController
         return $response;
     }
 
+    private function discussionFrame(
+        object $event,
+        string $nevent,
+        ?string $relayHint,
+        RedisCacheService $metadata,
+        ?Converter $converter,
+        ?string $mediaCoordinate = null,
+    ): Response {
+        $render = fn (): Response => $this->render('event/_thread.html.twig', [
+            'event' => $event, 'nevent' => $nevent, 'relayHint' => $relayHint,
+            'threadOnly' => true, 'loadDiscussion' => true, 'mediaCoordinate' => $mediaCoordinate,
+        ]);
+        $response = $converter === null ? $render() : $metadata->withLocalMetadataOnly(
+            fn (): Response => $converter->withLocalRendering($render),
+        );
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
+    }
+
     private function renderHighlight(
         EventEntity $event,
+        \Symfony\Component\HttpFoundation\Request $request,
+        string $nevent,
         HighlightPage $page,
         HighlightSourceVisibility $sources,
         RedisCacheService $metadata,
@@ -468,6 +581,14 @@ class EventController extends AbstractController
         }
 
         $sensitive = EventPresentation::hasSensitiveTagEvidence($tags);
+        $interactive = $source !== null && !$sensitive;
+        $loadDiscussion = $request->query->get('discussion') === '1';
+        if ($loadDiscussion && $request->headers->get('Turbo-Frame') === 'event-discussion') {
+            if (!$interactive) {
+                throw $this->createNotFoundException();
+            }
+            return $this->discussionFrame($this->entityToObject($event), $nevent, $relayHint, $metadata, $converter);
+        }
         $render = fn (): Response => $this->render('pages/highlight.html.twig', [
             'event' => $this->entityToObject($event),
             'author' => $metadata->getMetadata($event->getPubkey(), false),
@@ -477,7 +598,9 @@ class EventController extends AbstractController
             'comment' => $comment,
             'warning' => $warning,
             'sensitive' => $sensitive,
-            'interactive' => $source !== null && !$sensitive,
+            'interactive' => $interactive,
+            'loadDiscussion' => $loadDiscussion,
+            'nevent' => $nevent,
             'relayHint' => $relayHint,
         ]);
         $response = $converter === null ? $render() : $metadata->withLocalMetadataOnly(
@@ -504,7 +627,8 @@ class EventController extends AbstractController
                           ?Converter $converter = null,
                           ?ArticleRepository $articleRepository = null,
                           ?HighlightPage $highlightPage = null,
-                          ?RelayRegistry $relayRegistry = null): Response
+                          ?RelayRegistry $relayRegistry = null,
+                          ?NostrEventVerifier $eventVerifier = null): Response
     {
         $logger->info('Accessing event page', ['nevent' => $nevent]);
 
@@ -535,11 +659,25 @@ class EventController extends AbstractController
                     $logger->info('Looking up exact event in database', ['eventId' => $eventId]);
 
                     $dbEvent = $eventRepository->findById($eventId) ?? $highlightPage?->findProjection($eventId);
+                    if ($dbEvent?->getKind() === KindsEnum::LONGFORM_DRAFT->value) {
+                        throw new NotFoundHttpException('Event not found');
+                    }
+                    if ($dbEvent === null || $dbEvent->getKind() === KindsEnum::LONGFORM->value) {
+                        $projections = $articleRepository?->findHighlightSourcesByEventIds([$eventId])[$eventId] ?? [];
+                        if ($dbEvent === null && $projections !== [] && $projections[0]->getKind() !== KindsEnum::LONGFORM) {
+                            return $this->localUnavailable(null);
+                        }
+                        if ($dbEvent !== null || $projections !== []) {
+                            if ($articleRepository === null) {
+                                throw new \LogicException('Article repository is unavailable.');
+                            }
+                            return $this->redirectExactArticle($eventId, $dbEvent, $projections, $previewAccess, $eventVerifier);
+                        }
+                    }
                     if (!$dbEvent) {
                         $kindHint = $data->kind ?? null;
                         $canFetch = $kindHint !== KindsEnum::LONGFORM_DRAFT->value
-                            && ($previewAccess?->canFetchExactReference($eventId, $data->author ?? null, $kindHint) ?? true)
-                            && $articleRepository?->findOneBy(['eventId' => $eventId]) === null;
+                            && ($previewAccess?->canFetchExactReference($eventId, $data->author ?? null, $kindHint) ?? true);
 
                         return $this->localUnavailable($canFetch ? $nevent : null);
                     }
@@ -549,7 +687,7 @@ class EventController extends AbstractController
                         }
 
                         return $this->renderHighlight(
-                            $dbEvent, $highlightPage, $highlightSources, $redisCacheService, $converter,
+                            $dbEvent, $request, $nevent, $highlightPage, $highlightSources, $redisCacheService, $converter,
                             $relayRegistry?->getProjectRelay(),
                         );
                     }
@@ -576,15 +714,7 @@ class EventController extends AbstractController
                     // Preserve the established specialist routes.
                     if ($naddrKind === KindsEnum::LONGFORM->value && $naddrPubkey !== '') {
                         try {
-                            $npub = $this->npubFromPubkey($naddrPubkey);
-                            $parameters = $naddrIdentifier === '' ? ['npub' => $npub] : ['npub' => $npub, 'slug' => $naddrIdentifier];
-                            if (!empty($data->relays)) {
-                                $parameters['source'] = $nevent;
-                            }
-                            return $this->redirectToRoute(
-                                $naddrIdentifier === '' ? 'author-article-empty' : 'author-article-slug',
-                                $parameters,
-                            );
+                            return $this->redirectToPublicArticle($naddrPubkey, $naddrIdentifier, !empty($data->relays) ? $nevent : null);
                         } catch (\Throwable $e) {
                             $logger->warning('Failed to canonicalize long-form naddr to article route', [
                                 'pubkey' => $naddrPubkey,
@@ -648,6 +778,7 @@ class EventController extends AbstractController
                             $presentations,
                             $highlightSources,
                             $converter,
+                            $relayRegistry?->getProjectRelay(),
                         );
                     }
 
@@ -679,6 +810,7 @@ class EventController extends AbstractController
                 $presentations,
                 $highlightSources,
                 $converter,
+                $relayRegistry?->getProjectRelay(),
             );
 
         } catch (Exception $e) {

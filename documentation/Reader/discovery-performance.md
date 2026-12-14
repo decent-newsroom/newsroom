@@ -26,6 +26,12 @@ older public cards. Removals, tombstones, hidden coordinates, author moderation
 and viewer mutes still take effect at read time. A missing or expired snapshot
 uses the bounded database read.
 
+PostgreSQL indexes kind 30040 by creation time and event ID in feed order.
+The home feed batches visible publication and article bylines together.
+If the featured article or publication lookup fails, the page shows the
+remaining authorized rows and a status message. The application log records
+the failing source and warns when either lookup takes at least one second.
+
 ## Topics
 
 The bare `/topics` page skips article search. Predefined main categories,

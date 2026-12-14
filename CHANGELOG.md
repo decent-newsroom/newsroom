@@ -2,6 +2,11 @@
 
 ## v0.1.2
 
+- [Feature] Add the shared article interactions bar to standalone photo and video posts.
+- [Fix] Open published long-form note and nevent links in the canonical article reader.
+- [Improvement] Use the article interactions bar for standalone highlights, with controls targeting the highlight event.
+- [Improvement] Render local events before loading their discussion and use indexed tag lookups for replies and zaps.
+- [Fix] Keep the home feed available when optional editorial sources fail, skip malformed featured-writer keys, and index the recent publication lookup.
 - [Fix] Preserve two production Messenger workers and wait for the full Newsroom stack after the Books readiness check.
 - [Fix] Allow Books queries up to 15 seconds against Elasticsearch and log numeric upstream failures to distinguish timeouts from rejected queries.
 - [Improvement] Prepare publication cards in the background and streamline writer lookups for the server-rendered home feed.

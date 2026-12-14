@@ -9,7 +9,7 @@ use App\Message\PublishReactionMessage;
 use App\Service\GenericEventProjector;
 use App\Service\Nostr\NostrEventVerifier;
 use App\Service\Nostr\UserRelayListService;
-use App\Service\Reader\HighlightPage;
+use App\Service\Reader\ExactInteractionTarget;
 use Innis\Nostr\Core\Domain\Entity\Event;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 
@@ -31,20 +31,20 @@ final class ReactionController extends AbstractController
     }
 
     #[Route('/current', name: 'api_reactions_current', methods: ['GET'])]
-    public function current(Request $request, EntityManagerInterface $em, ?HighlightPage $highlights = null): JsonResponse
+    public function current(Request $request, EntityManagerInterface $em, ?ExactInteractionTarget $targets = null): JsonResponse
     {
         $eventId = $request->query->get('eventId');
         if ($eventId !== null) {
-            if (!is_string($eventId) || !preg_match('/^[0-9a-f]{64}$/D', $eventId) || $highlights?->findInteractive($eventId) === null) {
-                return new JsonResponse(['error' => 'Highlight not available'], 404);
+            if (!is_string($eventId) || !preg_match('/^[0-9a-f]{64}$/D', $eventId) || $targets?->find($eventId) === null) {
+                return new JsonResponse(['error' => 'Event not available'], 404, ['Cache-Control' => 'private, no-store']);
             }
 
             $identifier = $this->getUser()?->getUserIdentifier();
             $pubkey = is_string($identifier) && str_starts_with($identifier, 'npub1')
                 ? PublicKey::fromBech32($identifier)?->toHex()
                 : null;
-            $likes = $this->highlightState($eventId, KindsEnum::REACTION, $em, $pubkey);
-            $reposts = $this->highlightState($eventId, KindsEnum::GENERIC_REPOST, $em, $pubkey);
+            $likes = $this->exactEventState($eventId, KindsEnum::REACTION, $em, $pubkey);
+            $reposts = $this->exactEventState($eventId, KindsEnum::GENERIC_REPOST, $em, $pubkey);
             $response = new JsonResponse([
                 'count' => $likes['count'],
                 'liked' => $likes['active'],
@@ -108,7 +108,7 @@ final class ReactionController extends AbstractController
         GenericEventProjector $eventProjector,
         MessageBusInterface $messageBus,
         EntityManagerInterface $em,
-        ?HighlightPage $highlights = null,
+        ?ExactInteractionTarget $targets = null,
     ): JsonResponse {
         try {
             $data = json_decode($request->getContent(), true);
@@ -136,31 +136,45 @@ final class ReactionController extends AbstractController
             }
 
             $coordinate = $this->extractCoordinate($signedEvent['tags']);
+            $refs = array_values(array_filter($signedEvent['tags'], static fn ($tag): bool =>
+                is_array($tag) && in_array($tag[0] ?? null, ['e', 'p', 'k', 'a', 'A', 'E'], true)
+            ));
+            $tags = array_column($refs, 1, 0);
             $eventId = null;
-            if ($coordinate !== null) {
-                if ($kind !== KindsEnum::REACTION || !$this->isValidCoordinate($coordinate)) {
+            if ($coordinate !== null && $this->isValidCoordinate($coordinate)) {
+                if ($kind !== KindsEnum::REACTION) {
                     return new JsonResponse(['error' => 'Invalid article reaction'], 400);
+                }
+                // NIP-25 clients may sign both an article revision (e) and its address (a).
+                // Media and highlight revision checks cannot be bypassed by attaching an article address.
+                if (isset($tags['e'])) {
+                    $declaredKind = (int) ($tags['k'] ?? 0);
+                    if (!is_string($tags['e']) || !preg_match('/^[0-9a-f]{64}$/D', $tags['e'])
+                        || $declaredKind === KindsEnum::HIGHLIGHTS->value || ExactInteractionTarget::isMediaKind($declaredKind)
+                        || $targets?->requiresExactLookup($tags['e'])) {
+                        return new JsonResponse(['error' => 'Invalid article reaction target'], 400);
+                    }
                 }
                 $targetAuthor = explode(':', $coordinate, 3)[1];
             } else {
-                $refs = array_values(array_filter($signedEvent['tags'], static fn ($tag): bool =>
-                    is_array($tag) && in_array($tag[0] ?? null, ['e', 'p', 'k', 'a', 'A', 'E'], true)
-                ));
                 // Require a single target of each type. These are signed Nostr
                 // references, not author or target values from the page request.
-                $tags = array_column($refs, 1, 0);
                 $eventId = $tags['e'] ?? null;
-                if (count($refs) !== 3 || ($tags['k'] ?? null) !== (string) KindsEnum::HIGHLIGHTS->value
+                if (count($refs) !== ($coordinate === null ? 3 : 4) || count($tags) !== count($refs)
+                    || !isset($tags['p'], $tags['k']) || isset($tags['A']) || isset($tags['E'])
                     || !is_string($eventId) || !preg_match('/^[0-9a-f]{64}$/D', $eventId)) {
-                    return new JsonResponse(['error' => 'Invalid highlight reference'], 400);
+                    return new JsonResponse(['error' => 'Invalid event reference'], 400);
                 }
-                $highlight = $highlights?->findInteractive($eventId);
-                if ($highlight === null || ($tags['p'] ?? null) !== $highlight->getPubkey()) {
-                    return new JsonResponse(['error' => 'Highlight not available'], 404);
+                $target = $targets?->find($eventId);
+                if ($target === null || $tags['p'] !== $target->getPubkey() || $tags['k'] !== (string) $target->getKind()) {
+                    return new JsonResponse(['error' => 'Event not available'], 404);
                 }
-                $targetAuthor = $highlight->getPubkey();
+                if ($coordinate !== null && (($tags['a'] ?? null) !== $coordinate || $coordinate !== ExactInteractionTarget::videoCoordinate($target))) {
+                    return new JsonResponse(['error' => 'Coordinate does not match the event'], 400);
+                }
+                $targetAuthor = $target->getPubkey();
                 if ($kind === KindsEnum::GENERIC_REPOST && $signedEvent['content'] !== '') {
-                    return new JsonResponse(['error' => 'Highlight repost must use an exact event reference'], 400);
+                    return new JsonResponse(['error' => 'Repost must use an exact event reference'], 400);
                 }
             }
 
@@ -207,7 +221,7 @@ final class ReactionController extends AbstractController
                 'event_id' => $signedEvent['id'],
                 'count' => $eventId === null
                     ? $this->countLikes($coordinate, $em)
-                    : $this->highlightState($eventId, $kind, $em)['count'],
+                    : $this->exactEventState($eventId, $kind, $em)['count'],
                 'relays' => [
                     'total' => count($relays),
                     'queued' => true,
@@ -225,7 +239,7 @@ final class ReactionController extends AbstractController
     }
 
     /** @return array{count: int, active: bool} */
-    private function highlightState(string $eventId, KindsEnum $kind, EntityManagerInterface $em, ?string $pubkey = null): array
+    private function exactEventState(string $eventId, KindsEnum $kind, EntityManagerInterface $em, ?string $pubkey = null): array
     {
         $positive = $kind === KindsEnum::REACTION ? "AND content IN ('+', '')" : '';
         $result = $em->getConnection()->executeQuery(
@@ -267,6 +281,7 @@ final class ReactionController extends AbstractController
 
         return count($parts) === 3
             && ctype_digit($parts[0])
+            && !ExactInteractionTarget::isMediaKind((int) $parts[0])
             && preg_match('/^[0-9a-f]{64}$/', $parts[1]) === 1
             && $parts[2] !== '';
     }

@@ -7,7 +7,6 @@ namespace App\Service\Reader;
 use App\Dto\EventWorkspace\EventPresentation;
 use App\Entity\Event;
 use App\Enum\KindsEnum;
-use App\Repository\EventRepository;
 use App\Repository\HighlightRepository;
 use App\Service\EventWorkspace\EventPreviewAccessPolicy;
 use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
@@ -16,7 +15,6 @@ use App\Service\Nostr\NostrEventVerifier;
 final readonly class HighlightPage
 {
     public function __construct(
-        private EventRepository $events,
         private HighlightRepository $highlights,
         private NostrEventVerifier $verifier,
         private EventPreviewAccessPolicy $access,
@@ -68,13 +66,6 @@ final readonly class HighlightPage
             && preg_match('/^[0-9a-f]{64}$/D', $event->getPubkey()) === 1
             && !EventWorkspaceScopePolicy::isScoped($scopeTags)
             && $this->access->isReadable($event);
-    }
-
-    public function findInteractive(string $id): ?Event
-    {
-        $event = $this->events->findById($id) ?? $this->findProjection($id);
-
-        return $event !== null && $this->isInteractive($event) ? $event : null;
     }
 
     public function isInteractive(Event $event): bool

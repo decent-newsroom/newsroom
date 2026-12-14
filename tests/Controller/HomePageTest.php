@@ -83,6 +83,32 @@ final class HomePageTest extends WebTestCase
         self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('no-store'));
     }
 
+    public function testPublicationLookupFailureStillServesTheRecentFeed(): void
+    {
+        $client = static::createClient();
+        $pubkey = str_repeat('a', 64);
+        $views = $this->createMock(RedisViewStore::class);
+        $views->method('fetchLatestArticles')->willReturn([[
+            'article' => ['id' => 1, 'pubkey' => $pubkey, 'kind' => 30023, 'slug' => 'available',
+                'title' => 'Available article', 'createdAt' => '2026-01-01', 'publishedAt' => '2026-01-01',
+                'summary' => null, 'image' => null],
+            'author' => ['pubkey' => $pubkey, 'name' => 'Writer'],
+        ]]);
+        $events = $this->createMock(EventRepository::class);
+        $events->method('findRecentPublicationIndexIds')->willThrowException(new \RuntimeException('Unavailable'));
+        $events->method('findBy')->willThrowException(new \RuntimeException('Unavailable'));
+        $access = $this->createMock(ContentAuthorAccessPolicy::class);
+        $access->expects(self::once())->method('suppressedPubkeys')->with([$pubkey])->willReturn([]);
+        static::getContainer()->set(RedisViewStore::class, $views);
+        static::getContainer()->set(EventRepository::class, $events);
+        static::getContainer()->set(ContentAuthorAccessPolicy::class, $access);
+
+        $client->request('GET', '/home/stream');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('#home-stream-content [role="status"]');
+        self::assertSelectorTextContains('#home-stream-content .article-card__title-link', 'Available article');
+    }
+
     public function testHomeProvidesCompactTopicLinksBelowSearch(): void
     {
         $client = static::createClient();

@@ -12,12 +12,15 @@
 .article-social-actions__button,
 .article-social-actions .tip-trigger,
 .article-social-actions .article-actions-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 2.5rem;
     min-width: 2.5rem;
     height: 2.5rem;
     min-height: 2.5rem;
     padding: 0;
-    border-color: transparent;
+    border: 1px solid transparent;
     border-radius: 0;
     background: transparent;
     color: var(--color-text);

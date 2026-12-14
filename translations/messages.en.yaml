@@ -651,6 +651,8 @@ highlights:
 
 # ── Media Discovery ───────────────────────────────────────────────
 media:
+    actions: 'Media post actions'
+    shareFailed: 'Could not share this media post'
     heading: 'Multimedia'
     tagline: 'Discovery through serendipity'
     endOfLine: 'End of the line. Refresh to load a new batch.'

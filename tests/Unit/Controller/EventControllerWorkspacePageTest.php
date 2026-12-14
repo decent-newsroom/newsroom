@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Controller;
 
 use App\Controller\EventController;
+use App\Controller\Reader\ArticleController;
 use App\Dto\EventWorkspace\EventPresentation;
+use App\Entity\Article;
 use App\Entity\Event;
 use App\Entity\Highlight;
 use App\Enum\KindsEnum;
@@ -21,10 +23,12 @@ use App\Service\EventWorkspace\EventPreviewAccessPolicy;
 use App\Service\GenericEventProjector;
 use App\Service\Graph\RecordIdentityService;
 use App\Service\Nostr\NostrClient;
+use App\Service\Nostr\NostrEventVerifier;
 use App\Service\Nostr\NostrIdentityService;
 use App\Service\Nostr\NostrKeyService;
 use App\Service\Nostr\NostrLinkParser;
 use App\Service\Nostr\NostrNip19Service;
+use App\Service\Nostr\NostrSigner;
 use App\Service\Nostr\UserRelayListService;
 use App\Service\Reader\ArticleAccessService;
 use App\Service\Reader\ContentAuthorAccessPolicy;
@@ -34,15 +38,21 @@ use App\Service\UserMuteListService;
 use App\Tests\Unit\Support\HighlightSourceVisibilityFactory;
 use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19DecoderInterface;
 use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19EncoderInterface;
+use Innis\Nostr\Core\Infrastructure\Adapter\Secp256k1SignatureAdapter;
 use nostriphant\NIP19\Bech32;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use Symfony\Bundle\FrameworkBundle\Routing\AttributeRouteControllerLoader;
 use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Routing\Generator\UrlGenerator;
+use Symfony\Component\Routing\Matcher\UrlMatcher;
+use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 final class EventControllerWorkspacePageTest extends TestCase
@@ -81,6 +91,105 @@ final class EventControllerWorkspacePageTest extends TestCase
     {
         yield 'note' => [(new NostrNip19Service())->encodeNote(self::ID)];
         yield 'nevent' => [(string) Bech32::nevent(id: self::ID, kind: 1)];
+    }
+
+    /** @dataProvider exactArticleReferences */
+    public function testExactArticleUsesCanonicalRoute(string $reference, string $eventId, array $tags, ?string $slug): void
+    {
+        $event = $this->event(30023, $tags);
+        $event->setId($eventId);
+        $request = Request::create('/e/' . $reference);
+        $routes = (new AttributeRouteControllerLoader())->load(EventController::class);
+        $match = (new UrlMatcher($routes, new RequestContext()))->match($request->getPathInfo());
+        self::assertSame('nevent', $match['_route']);
+        [, $response] = $this->request($event, $this->policy(), identifier: $match['nevent'], request: $request);
+
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        $articleRoutes = (new AttributeRouteControllerLoader())->load(ArticleController::class);
+        $target = (new UrlMatcher($articleRoutes, new RequestContext()))->match($response->getTargetUrl());
+        self::assertSame($slug === null ? 'author-article-empty' : 'author-article-slug', $target['_route']);
+        self::assertSame((new NostrNip19Service())->encodeNpub(self::AUTHOR), $target['npub']);
+        self::assertSame($slug ?? '', $target['slug']);
+        self::assertTrue($response->headers->hasCacheControlDirective('private'));
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+    }
+
+    public static function exactArticleReferences(): iterable
+    {
+        yield 'reported note URL' => [
+            'note1tpa8uzj45l4m6jgu36spmegjd2gwk384zxvsf4d49uxyzmvqm7xq6ux4up',
+            '587a7e0a55a7ebbd491c8ea01de5126a90eb44f5119904d5b52f0c416d80df8c',
+            [['d', 'first:slug'], ['d', 'ignored']], 'first:slug',
+        ];
+        $nevent = (string) Bech32::nevent(id: self::ID, relays: ['wss://hint.example'], author: self::VIEWER, kind: 1);
+        yield 'misleading nevent hints' => [$nevent, self::ID, [['d', '  a/b  ']], '  a/b  '];
+        yield 'explicit empty identifier' => [$nevent, self::ID, [['d', ''], ['d', 'ignored']], null];
+        yield 'implicit empty identifier' => [$nevent, self::ID, [], null];
+    }
+
+    /** @dataProvider deniedArticles */
+    public function testRestrictedExactArticleIsNeverRenderedOrRedirected(array $tags, string $reason, int $kind = 30023): void
+    {
+        $metadata = $this->createMock(RedisCacheService::class);
+        $metadata->expects(self::never())->method('getMetadata');
+        $this->expectException(NotFoundHttpException::class);
+        $this->request($this->event($kind, $tags), $this->policy($reason), $metadata);
+    }
+
+    public static function deniedArticles(): iterable
+    {
+        yield 'draft' => [[['d', 'draft']], '', 30024];
+        yield 'unprojected protected article' => [[['d', 'private'], ['-']], ''];
+        yield 'scoped article' => [[['d', 'private'], ['h', 'group']], ''];
+        yield 'sensitive article' => [[['d', 'private'], ['content-warning', 'warning']], ''];
+        yield 'malformed first signed d' => [[['d'], ['d', 'public']], ''];
+        yield 'hidden coordinate' => [[['d', 'hidden']], 'hidden'];
+        yield 'muted author' => [[['d', 'muted']], 'muted'];
+        yield 'tombstoned revision' => [[['d', 'deleted']], 'deleted'];
+    }
+
+    /** @dataProvider projectedArticleCases */
+    public function testExactArticleChecksStoredProjection(bool $hasEvent, string $case): void
+    {
+        $signer = new NostrSigner(Secp256k1SignatureAdapter::create());
+        $raw = $signer->signWithPrivateKey(30023, [['d', 'signed']], 'article', str_repeat('1', 64), 123)->toArray();
+        $event = $this->event(30023, $raw['tags']);
+        $event->setPubkey($raw['pubkey']);
+        $event->setId($raw['id']);
+        $article = (new Article())->setKind(30023)->setEventId($raw['id'])->setPubkey($raw['pubkey'])
+            ->setCreatedAt(123)->setSlug('signed');
+        if ($case === 'tampered') {
+            $raw['content'] = 'changed after signing';
+        }
+        if ($case === 'wrong projection') {
+            $article->setSlug('other');
+        }
+        $article->setRaw($raw);
+        $rows = [$article];
+        if (in_array($case, ['exclusive duplicate', 'authorized member'], true)) {
+            $rows[] = (clone $article)->setEssayistExclusive(true);
+        }
+        $articles = $this->createMock(ArticleRepository::class);
+        $articles->expects(self::once())->method('findHighlightSourcesByEventIds')
+            ->with([$raw['id']])->willReturn([$raw['id'] => $rows]);
+        if (!in_array($case, ['readable', 'authorized member'], true)) {
+            $this->expectException(NotFoundHttpException::class);
+        }
+        [, $response] = $this->request(
+            $event, $this->policy($case), articles: $articles, eventStored: $hasEvent, articleVerifier: new NostrEventVerifier($signer),
+        );
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame('/p/' . (new NostrNip19Service())->encodeNpub($raw['pubkey']) . '/d/signed', $response->getTargetUrl());
+    }
+
+    public static function projectedArticleCases(): iterable
+    {
+        foreach ([true, false] as $hasEvent) {
+            foreach (['readable', 'wrong projection', 'exclusive duplicate', 'authorized member'] as $case) {
+                yield [$hasEvent, $case];
+            }
+        }
+        yield 'projection-only signature mismatch' => [false, 'tampered'];
     }
 
     /** @dataProvider specialistAddresses */
@@ -168,6 +277,31 @@ final class EventControllerWorkspacePageTest extends TestCase
         self::assertTrue($response->headers->hasCacheControlDirective('private'));
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
         self::assertFalse($response->headers->hasCacheControlDirective('public'));
+    }
+
+    public function testDiscussionFrameRechecksSourceAccessBeforeRendering(): void
+    {
+        $frameRequest = Request::create('/?discussion=1');
+        $frameRequest->headers->set('Turbo-Frame', 'event-discussion');
+        $sourceId = str_repeat('d', 64);
+        $target = $this->event(KindsEnum::TEXT_NOTE->value, []);
+        $target->setId($sourceId);
+        $sources = $this->createMock(EventRepository::class);
+        $sources->expects(self::exactly(2))->method('findHighlightSourceTargets')
+            ->with([], [$sourceId])->willReturnOnConsecutiveCalls(
+                ['eventIds' => [$sourceId => $target], 'coordinates' => []],
+                ['eventIds' => [], 'coordinates' => []],
+            );
+        $highlight = $this->event(KindsEnum::HIGHLIGHTS->value, [['e', $sourceId]]);
+        $visibility = $this->highlightSources($sources, true);
+        [$controller, $response] = $this->request($highlight, $this->policy(), highlightSources: $visibility, request: $frameRequest);
+        self::assertSame('event/_thread.html.twig', $controller->view);
+        self::assertTrue($controller->parameters['loadDiscussion']);
+        self::assertTrue($controller->parameters['threadOnly']);
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+
+        $this->expectException(NotFoundHttpException::class);
+        $this->request($highlight, $this->policy(), highlightSources: $visibility, request: $frameRequest);
     }
 
     public function testHighlightPageIgnoresUppercaseEventSourceTag(): void
@@ -339,8 +473,6 @@ final class EventControllerWorkspacePageTest extends TestCase
     {
         yield 'unknown scoped kind' => [65000, [['h', 'private-group']]];
         yield 'comment specialist' => [1111, [['A', 'scope']]];
-        yield 'picture specialist' => [20, []];
-        yield 'article fallback' => [30023, []];
         yield 'chapter fallback' => [30041, []];
         yield 'warning' => [1, [['content-warning', 'warning']]];
         yield 'sensitive label' => [1, [['t', 'nsfw']]];
@@ -358,6 +490,50 @@ final class EventControllerWorkspacePageTest extends TestCase
         yield 'malformed a coordinate pubkey' => [1, [['a', '30040:not-a-pubkey:identifier']]];
         // A self-root is ignored by the existing OP resolver.
         yield 'threaded note' => [1, [['e', self::ID, '', 'root']]];
+    }
+
+    /** @dataProvider mediaKinds */
+    public function testMediaDetailUsesTheAuthorizedSignedRevision(int $kind, array $tags, ?string $dTag): void
+    {
+        [$controller, $response] = $this->request($this->event($kind, $tags), $this->policy());
+        self::assertSame('event/index.html.twig', $controller->view);
+        self::assertTrue($controller->parameters['interactiveMedia']);
+        self::assertSame($dTag === null ? null : $kind . ':' . self::AUTHOR . ':' . $dTag, $controller->parameters['mediaCoordinate']);
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+    }
+
+    public static function mediaKinds(): iterable
+    {
+        yield [20, [], null];
+        yield [21, [], null];
+        yield [22, [], null];
+        yield [34235, [['d', 'film'], ['d', 'ignore']], 'film'];
+        yield [34236, [], ''];
+    }
+
+    /** @dataProvider deniedMedia */
+    public function testDeniedMediaCannotBeRenderedOrUsedToReadTheDiscussion(array $tags, string $reason): void
+    {
+        $this->expectException(NotFoundHttpException::class);
+        $this->request($this->event(20, $tags), $this->policy($reason),
+            request: new Request(['discussion' => '1'], server: ['HTTP_TURBO_FRAME' => 'event-discussion']));
+    }
+
+    public static function deniedMedia(): iterable
+    {
+        yield 'scoped' => [[['h', 'private']], ''];
+        yield 'muted' => [[], 'muted'];
+        yield 'deleted' => [[], 'deleted'];
+    }
+
+    public function testReadableWarnedAndProtectedMediaRetainTheirDetailWithoutNewActions(): void
+    {
+        foreach ([[['content-warning']], [['-']]] as $tags) {
+            [$controller, $response] = $this->request($this->event(21, $tags), $this->policy());
+            self::assertFalse($controller->parameters['interactiveMedia']);
+            self::assertSame('event/index.html.twig', $controller->view);
+            self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        }
     }
 
     private function event(int $kind, array $tags): Event
@@ -382,6 +558,10 @@ final class EventControllerWorkspacePageTest extends TestCase
         ?Event $rootEvent = null,
         string $renderedContent = 'rendered',
         ?HighlightRepository $projection = null,
+        ?Request $request = null,
+        ?ArticleRepository $articles = null,
+        bool $eventStored = true,
+        ?NostrEventVerifier $articleVerifier = null,
     ): array
     {
         $controller = new class($this->createMock(ArticleEventProjector::class), $this->createMock(ContentAuthorAccessPolicy::class)) extends EventController {
@@ -396,9 +576,15 @@ final class EventControllerWorkspacePageTest extends TestCase
             }
         };
         $controller->renderedContent = $renderedContent;
+        if ($event->getKind() === KindsEnum::LONGFORM->value) {
+            $container = new Container();
+            $routes = (new AttributeRouteControllerLoader())->load(ArticleController::class);
+            $container->set('router', new UrlGenerator($routes, new RequestContext()));
+            $controller->setContainer($container);
+        }
         $repository = $this->createMock(EventRepository::class);
         if ($rootEvent === null) {
-            $repository->expects(self::once())->method('findById')->with($event->getId())->willReturn($projection === null ? $event : null);
+            $repository->expects(self::once())->method('findById')->with($event->getId())->willReturn($eventStored && $projection === null ? $event : null);
         } else {
             $repository->expects(self::exactly(2))->method('findById')
                 ->willReturnCallback(static fn (string $id): ?Event => match ($id) {
@@ -414,15 +600,17 @@ final class EventControllerWorkspacePageTest extends TestCase
         $logger = new NullLogger();
         $highlightSources ??= $this->highlightSources($this->createMock(EventRepository::class), false);
         $response = $controller->index(
-            $identifier ?? (new NostrNip19Service())->encodeNote($event->getId()), new Request(),
+            $identifier ?? (new NostrNip19Service())->encodeNote($event->getId()), $request ?? new Request(),
             $metadata ?? $this->createMock(RedisCacheService::class),
             new NostrLinkParser($logger), $logger, $repository, $bus, $client,
             $this->createMock(GenericEventProjector::class),
             $this->createMock(UserRelayListService::class), $policy,
             new EventPresentationFactory(new RecordIdentityService(), new NostrNip19Service()),
             $highlightSources,
-            highlightPage: new HighlightPage($repository, $projection ?? $this->createMock(HighlightRepository::class),
+            articleRepository: $articles ?? $this->createStub(ArticleRepository::class),
+            highlightPage: new HighlightPage($projection ?? $this->createMock(HighlightRepository::class),
                 $this->makeHighlightVerifier(), $policy, $highlightSources),
+            eventVerifier: $articleVerifier,
         );
         return [$controller, $response];
     }
@@ -443,15 +631,18 @@ final class EventControllerWorkspacePageTest extends TestCase
     {
         $deletions = $this->createMock(DeletedEventRepository::class);
         $deletions->method('isSuppressed')->willReturn($reason === 'deleted');
+        $hidden = $this->createStub(HiddenCoordinateRepository::class);
+        $hidden->method('isHidden')->willReturn($reason === 'hidden');
         $security = $this->createMock(Security::class);
         $mutes = $this->createMock(UserMuteListService::class);
-        if (in_array($reason, ['muted', 'failure'], true)) {
+        if (in_array($reason, ['muted', 'failure', 'authorized member'], true)) {
             $user = $this->createMock(UserInterface::class);
             $user->method('getUserIdentifier')->willReturn(self::VIEWER);
+            $user->method('getRoles')->willReturn($reason === 'authorized member' ? ['ROLE_ESSAYIST_MEMBER'] : []);
             $security->method('getUser')->willReturn($user);
             if ($reason === 'failure') {
                 $mutes->method('getMutedPubkeysStrict')->willThrowException(new \RuntimeException('unavailable'));
-            } else {
+            } elseif ($reason === 'muted') {
                 $mutes->method('getMutedPubkeysStrict')->willReturn([self::AUTHOR]);
             }
         }
@@ -459,7 +650,7 @@ final class EventControllerWorkspacePageTest extends TestCase
         return new EventPreviewAccessPolicy(
             $this->createMock(ContentAuthorAccessPolicy::class),
             $deletions,
-            $this->createMock(HiddenCoordinateRepository::class),
+            $hidden,
             new RecordIdentityService(),
             $security,
             $mutes,

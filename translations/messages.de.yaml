@@ -622,6 +622,8 @@ highlights:
 
 # ── Multimedia ─────────────────────────────────────────────────────
 media:
+    actions: 'Aktionen für den Medienbeitrag'
+    shareFailed: 'Dieser Medienbeitrag konnte nicht geteilt werden'
     heading: 'Multimedia'
     tagline: 'Entdeckung durch Zufall'
     endOfLine: 'Ende der Reihe. Aktualisieren für eine neue Ladung.'

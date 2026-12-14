@@ -68,35 +68,7 @@
 }
 
 .highlight-page__actions {
-    gap: var(--spacing-1) var(--spacing-2);
     margin-top: var(--spacing-5);
-}
-
-.highlight-page__actions .highlight-page__action {
-    display: inline-flex;
-    min-width: max-content;
-    width: auto;
-    min-height: 2.75rem;
-    height: auto;
-    align-items: center;
-    gap: var(--spacing-1);
-    padding: var(--spacing-1) var(--spacing-2);
-    border: 1px solid transparent;
-    border-radius: 0;
-    background: transparent;
-    color: var(--color-text);
-    font: inherit;
-    font-size: 0.875rem;
-    text-decoration: none;
-}
-
-.highlight-page__actions .highlight-page__action:hover,
-.highlight-page__actions .highlight-page__action:focus-visible {
-    border-color: var(--color-border-strong);
-}
-
-.highlight-page__actions .highlight-page__action.is-active {
-    color: var(--color-primary-link);
 }
 
 .highlight-page__discussion {

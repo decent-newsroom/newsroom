@@ -32,6 +32,10 @@ Highlights are Nostr kind 9802 events (NIP-84) — user-selected excerpts from a
 
 ### Standalone interactions
 
+Standalone highlights use the article interactions bar. Its controls target
+the exact highlight event. The quote, toolbar and comment composer render
+immediately, and the discussion loads separately with a fresh visibility check.
+
 When the highlight and its source are locally readable and the highlight has no
 content warning, the page offers comments and replies, likes, reposts,
 bookmarks, sharing, and payment controls where the highlighter has configured

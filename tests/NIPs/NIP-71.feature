@@ -7,6 +7,14 @@ Feature: NIP-71 Video Events
     Given I have a valid nostr keypair
     And I am connected to a relay
 
+  Scenario: Interacting with one revision of an addressable video
+    Given a readable local kind 34235 video has a signed d tag
+    When I like or repost it from its standalone page
+    Then the signed event references the displayed revision with an e tag
+    And its a tag identifies that video's signed coordinate
+    And the reaction count looks up the same exact e target
+    And its comment form uses the video's address as the discussion root
+
   Scenario: Creating a basic normal video event
     Given I create a video event with kind 21
     And I set a title tag with "My First Video"

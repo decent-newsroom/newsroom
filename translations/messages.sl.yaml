@@ -625,6 +625,8 @@ highlights:
 
 # ── Multimedija ───────────────────────────────────────────────────
 media:
+    actions: 'Dejanja za medijsko objavo'
+    shareFailed: 'Medijske objave ni bilo mogoče deliti'
     heading: 'Multimedija'
     tagline: 'Odkrivanje skozi naključje'
     endOfLine: 'Konec seznama. Osvežite za nov izbor.'

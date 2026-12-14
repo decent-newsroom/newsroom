@@ -1,4 +1,7 @@
 <turbo-frame id="home-stream-content" data-content--stream-target="frame">
+    {% if editorialPending|default(false) %}
+        <p role="status">{{ 'content_stream.editorial_pending'|trans }}</p>
+    {% endif %}
     {% include 'content_stream/_items.html.twig' %}
     {% include 'content_stream/_pagination.html.twig' with {route: 'home', routeParams: {}, turboAction: 'advance'} %}
 </turbo-frame>

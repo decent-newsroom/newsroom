@@ -51,6 +51,19 @@ stream rows use the same component directly. Gallery interaction lives in
 `assets/controllers/ui/gallery_controller.js`, with shared styling in
 `assets/styles/03-components/picture-event.css`.
 
+## Social interactions on media posts
+
+Opening a photo or video post from a gallery brings up the same interactions
+bar used on articles and highlights. Readers can open the comment composer,
+like, repost, bookmark, share the permalink, or tip the author when payment
+details are available. The bar appears once on the post, including posts with
+multiple images. Gallery tiles can load without fetching interaction counts.
+
+The bar supports picture events (kind 20), videos and short videos (kinds 21
+and 22), and addressable videos (kinds 34235 and 34236). Likes and reposts
+reference the displayed event ID. For addressable videos they also carry the
+video coordinate. The discussion loads separately from the media.
+
 ### Key Files
 
 | Component | File |

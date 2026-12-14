@@ -7,6 +7,15 @@ information encoded in event tags was silently dropped.
 
 The page includes event metadata and thread context.
 
+Links to locally resolved kind 30023 events open the canonical article reader
+for the author and signed identifier. The empty identifier uses the author's
+`d-empty` route. An index on `article.event_id` serves exact-revision lookups
+even when the article is stored only as a projection.
+
+On event pages with comments, the composer is available with the event. A
+lazy Turbo frame loads the local thread when it approaches the viewport.
+The discussion link also works as a full-page request without JavaScript.
+
 ## Kind 1111 (NIP-22 comments): parent + root cards
 
 Comments are the most context-sensitive event kind: the content alone is

@@ -156,6 +156,13 @@ final class EventPublicationIndexTargetRepositoryTest extends TestCase
         self::assertSame(['coordinates' => [], 'eventIds' => []], $repository->findWorkspacePreviewTargets([], []));
         self::assertCount(0, $queries);
 
+        // The home window uses date/ID order. Its literal kind can use the
+        // publication-only index even in a generic PostgreSQL prepared plan.
+        self::assertSame([str_repeat('f', 64), str_repeat('c', 64)], $repository->findRecentPublicationIndexIds(2));
+        self::assertCount(1, $queries);
+        self::assertStringContainsString('30040', $queries[0]);
+        self::assertStringNotContainsString('tags', strtolower($queries[0]));
+
         $entityManager->close();
     }
 

@@ -10,7 +10,11 @@ use Symfony\UX\TwigComponent\Attribute\AsTwigComponent;
 #[AsTwigComponent('Molecules:ArticleSocialActions')]
 final class ArticleSocialActions
 {
-    public Article $article;
+    public ?Article $article = null;
+
+    public ?\stdClass $exactEvent = null;
+
+    public ?string $relayHint = null;
 
     public string $coordinate = '';
 

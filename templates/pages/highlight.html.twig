@@ -75,23 +75,22 @@
             {% endif %}
 
             {% if interactive %}
-                {% include 'pages/_highlight_actions.html.twig' with {event: event, author: author, permalink: permalink, relayHint: relayHint} only %}
+                <twig:Molecules:ArticleSocialActions
+                    class="highlight-page__actions"
+                    :exactEvent="event"
+                    :relayHint="relayHint"
+                    :canonicalUrl="permalink"
+                    commentFormId="highlight-comment-form"
+                    :recipientLud16="author.lud16|first|default(null)"
+                    :recipientLud06="author.lud06|first|default(null)"
+                />
             {% endif %}
         </article>
 
         {% if interactive %}
-            {% set root = {tag: 'E', value: event.id, relay: relayHint, pubkey: event.pubkey, kind: event.kind} %}
-            {% set parent = root|merge({tag: 'e'}) %}
-            {% set publishUrl = path('comment_publish') %}
-            {% set token = csrf_token('comment_publish') %}
             <section id="highlight-discussion" class="highlight-page__discussion" aria-labelledby="highlight-discussion-title">
                 <h2 id="highlight-discussion-title">{{ 'highlights.discussion'|trans }}</h2>
-                <details id="highlight-comment-form" class="comment-form-toggle">
-                    <summary class="btn btn-primary comment-form-toggle__cta">{{ 'comments.writeCta'|trans }}</summary>
-                    <twig:Organisms:CommentForm :publish_url="publishUrl" :csrf_token="token" :root_context="root" :parent_context="parent" />
-                </details>
-                <twig:Organisms:Comments :current="event.id" :authorPubkey="event.pubkey" :rootContext="root"
-                    :replyPublishUrl="publishUrl" :replyCsrfToken="token" />
+                {% include 'event/_thread.html.twig' with {formId: 'highlight-comment-form'} %}
             </section>
         {% endif %}
     </div>

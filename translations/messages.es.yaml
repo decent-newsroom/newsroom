@@ -625,6 +625,8 @@ highlights:
 
 # ── Multimedia ──────────────────────────────────────────────────────
 media:
+    actions: 'Acciones de la publicación multimedia'
+    shareFailed: 'No se pudo compartir esta publicación multimedia'
     heading: 'Multimedia'
     tagline: 'Descubrimiento por casualidad'
     endOfLine: 'Fin de la línea. Actualiza para cargar un nuevo lote.'

@@ -1,0 +1,36 @@
+{% if event.kind not in [30023, 30024, 30004, 30005, 30006, 42] %}
+    {% set dTag = null %}
+    {% if event.kind >= 30000 and event.kind < 40000 %}
+        {% for tag in event.tags %}
+            {% if dTag is null and tag[0]|default(null) == 'd' and tag[1] is defined %}
+                {% set dTag = tag[1] %}
+            {% endif %}
+        {% endfor %}
+    {% endif %}
+    {% set discussionCoordinate = mediaCoordinate|default(dTag is null ? null : event.kind ~ ':' ~ event.pubkey ~ ':' ~ dTag) %}
+    {% set rootContext = {
+        tag: discussionCoordinate is null ? 'E' : 'A',
+        value: discussionCoordinate ?? event.id,
+        relay: relayHint|default(null),
+        pubkey: event.pubkey,
+        kind: event.kind
+    } %}
+    {% set publishUrl = path('comment_publish') %}
+    {% set token = csrf_token('comment_publish') %}
+    {% if not threadOnly|default(false) %}
+        <details{% if formId|default(null) %} id="{{ formId }}"{% endif %} class="comment-form-toggle">
+            <summary class="btn btn-primary comment-form-toggle__cta">{{ 'comments.writeCta'|trans }}</summary>
+            <twig:Organisms:CommentForm :publish_url="publishUrl" :csrf_token="token" :root_context="rootContext"
+                :parent_context="rootContext|merge({tag: rootContext.tag|lower})" />
+        </details>
+    {% endif %}
+    {% set discussionUrl = path('nevent', {nevent: nevent ?? (event.id|nEncode), discussion: 1}) %}
+    <turbo-frame id="event-discussion"{% if not loadDiscussion|default(false) %} loading="lazy" src="{{ discussionUrl }}"{% endif %}>
+        {% if loadDiscussion|default(false) %}
+            <twig:Organisms:Comments :current="rootContext.value" :authorPubkey="event.pubkey" :rootContext="rootContext"
+                :replyPublishUrl="publishUrl" :replyCsrfToken="token" />
+        {% else %}
+            <a href="{{ discussionUrl }}#event-discussion">{{ 'content_stream.view_article_discussion'|trans }}</a>
+        {% endif %}
+    </turbo-frame>
+{% endif %}

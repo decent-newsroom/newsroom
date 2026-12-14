@@ -27,8 +27,8 @@ class EventRepository extends ServiceEntityRepository
     {
         return $this->createQueryBuilder('e')
             ->select('e.id')
-            ->where('e.kind = :kind')
-            ->setParameter('kind', KindsEnum::PUBLICATION_INDEX->value)
+            // A literal also permits the publication-only index in generic PostgreSQL plans.
+            ->where('e.kind = ' . KindsEnum::PUBLICATION_INDEX->value)
             ->orderBy('e.created_at', 'DESC')
             ->addOrderBy('e.id', 'ASC')
             ->setMaxResults($limit)
@@ -1461,40 +1461,32 @@ class EventRepository extends ServiceEntityRepository
         $params = [];
         $rootCondition = $this->buildTagContainmentOrCondition('e.tags', $rootPairs, $params);
 
-        $sql = "WITH RECURSIVE tree AS (
-                    SELECT e.id
+        // Only comments can have descendants. Zaps, legacy notes and reactions are leaves.
+        // Containment lets PostgreSQL probe the tags GIN index for each parent. It
+        // ignores array positions, so also verify the exact E/e reference on candidates.
+        $sql = "WITH RECURSIVE tree (id, kind) AS (
+                    SELECT e.id, e.kind
                     FROM event e
-                    WHERE e.kind = 1111
+                    WHERE e.kind IN (:noteKind, :commentKind, :zapKind, :reactionKind)
                       AND {$rootCondition}
 
                     UNION
 
-                    SELECT child.id
-                    FROM event child
-                    JOIN tree ON child.kind = 1111
-                    WHERE EXISTS (
-                        SELECT 1 FROM jsonb_array_elements(child.tags) AS tag
-                        WHERE (tag->>0 = 'E' OR tag->>0 = 'e')
-                          AND tag->>1 = tree.id
-                    )
+                    SELECT child.id, child.kind
+                    FROM tree
+                    JOIN event child
+                      ON child.kind IN (:commentKind, :zapKind)
+                     AND child.tags @> jsonb_build_array(jsonb_build_array(tree.id))
+                     AND EXISTS (
+                         SELECT 1 FROM jsonb_array_elements(child.tags) AS tag
+                         WHERE tag->>0 IN ('E', 'e') AND tag->>1 = tree.id
+                     )
+                    WHERE tree.kind = :commentKind
                 )
-                SELECT * FROM event e
-                WHERE (
-                    (e.kind IN (:noteKind, :commentKind, :zapKind, :reactionKind) AND {$rootCondition})
-                    OR (e.kind = 1111 AND e.id IN (SELECT id FROM tree))
-                    OR (e.kind = 9735 AND EXISTS (
-                        SELECT 1
-                        FROM tree
-                        WHERE EXISTS (
-                            SELECT 1 FROM jsonb_array_elements(e.tags) AS tag
-                            WHERE (tag->>0 = 'E' OR tag->>0 = 'e')
-                              AND tag->>1 = tree.id
-                        )
-                    ))
-                )";
+                SELECT e.* FROM tree JOIN event e ON e.id = tree.id";
 
         if ($since !== null && $since > 0) {
-            $sql .= " AND e.created_at > :since";
+            $sql .= " WHERE e.created_at > :since";
             $params['since'] = $since;
         }
 

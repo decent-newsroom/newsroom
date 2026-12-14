@@ -33,4 +33,17 @@ final class FeaturedWritersFeedTest extends TestCase
         self::assertSame([$article], $result['articles']);
         self::assertArrayHasKey($pubkey, $result['authorsMetadata']);
     }
+
+    public function testMalformedFeaturedIdentityDoesNotPreventOtherWritersFromRendering(): void
+    {
+        $pubkey = str_repeat('b', 64);
+        $users = $this->createMock(UserEntityRepository::class);
+        $users->method('findFeaturedWriterNpubs')->willReturn(['npub1bad', PublicKey::fromHex($pubkey)->toBech32()]);
+        $article = (new Article())->setPubkey($pubkey);
+        $articles = $this->createMock(ArticleRepository::class);
+        $articles->expects(self::once())->method('findLatestByPubkeys')->with([$pubkey], 50)->willReturn([$article]);
+        $feed = new FeaturedWritersFeed($users, $articles, $this->createMock(RedisCacheService::class));
+
+        self::assertSame([$article], $feed->articles());
+    }
 }
