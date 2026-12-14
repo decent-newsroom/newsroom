@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## v0.1.2
+
+- [Fix] Serve both signed-in and signed-out home streams from the shared recent-article cache with a local database fallback, skip per-user feed assembly, and load recent highlights and comments separately in the sidebar.
+
+
 ## v0.1.1
 
 - [Fix] Use indexed tag lookups to speed up publication links in the article sidebar.

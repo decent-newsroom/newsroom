@@ -14,7 +14,7 @@ use Twig\Environment;
 
 final class HomePageTest extends WebTestCase
 {
-    public function testGuestHomePageProvidesMobileNavigation(): void
+    public function testGuestHomePageProvidesMobileNavigationAndDefersRecentActivity(): void
     {
         $client = static::createClient();
 
@@ -26,6 +26,8 @@ final class HomePageTest extends WebTestCase
         self::assertSelectorCount(1, '#leftNav');
         self::assertSelectorExists('#home-stream-content .content-stream');
         self::assertSelectorNotExists('#home-stream-content[src]');
+        self::assertSelectorNotExists('#home-stream-content [data-stream-key^="highlight:"]');
+        self::assertSelectorExists('aside#rightNav turbo-frame#home-recent-activity[loading="lazy"][src="/home/recent-activity"]');
         self::assertSelectorNotExists('.profile-tabs');
         self::assertSelectorTextContains('h1', 'Follow good ideas further.');
     }
@@ -68,6 +70,18 @@ final class HomePageTest extends WebTestCase
         $client->request('GET', '/home/stream');
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('turbo-frame#home-stream-content .content-stream');
+        self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('private'));
+        self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('no-store'));
+    }
+
+    public function testRecentActivityRequestRendersOnlyTheSidebarFrame(): void
+    {
+        $client = static::createClient();
+        $client->request('GET', '/home/recent-activity', server: ['HTTP_TURBO_FRAME' => 'home-recent-activity']);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('turbo-frame#home-recent-activity');
+        self::assertSelectorNotExists('#home-stream-content');
         self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('private'));
         self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('no-store'));
     }

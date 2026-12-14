@@ -64,6 +64,7 @@
 {% endblock %}
 
 {% block aside %}
+    <turbo-frame id="home-recent-activity" src="{{ path('home_recent_activity') }}" loading="lazy"></turbo-frame>
     <section class="context-panel">
         <p class="eyebrow">{{ 'content_stream.context_title'|trans }}</p>
         <p>{{ 'content_stream.context_description'|trans }}</p>

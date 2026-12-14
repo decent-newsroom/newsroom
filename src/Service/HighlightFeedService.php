@@ -23,7 +23,7 @@ class HighlightFeedService
     /**
      * @return array{highlights: array<int, array<string, mixed>>, from_redis_view: bool}
      */
-    public function loadLatestHighlights(int $limit = 200): array
+    public function loadLatestHighlights(int $limit = 200, bool $refreshOnMiss = true): array
     {
         $cachedView = $this->viewStore->fetchLatestHighlights();
 
@@ -79,7 +79,7 @@ class HighlightFeedService
         }
 
         $highlightsWithArticles = $this->highlightRepository->findLatestWithArticles($limit);
-        $highlights = $this->buildHighlightsFromDatabaseRows($highlightsWithArticles);
+        $highlights = $this->buildHighlightsFromDatabaseRows($highlightsWithArticles, $refreshOnMiss);
 
         return [
             'highlights' => $highlights,
@@ -91,7 +91,7 @@ class HighlightFeedService
      * @param array<array{highlight: \App\Entity\Highlight, article: ?\App\Entity\Article}> $rows
      * @return array<int, array<string, mixed>>
      */
-    private function buildHighlightsFromDatabaseRows(array $rows): array
+    private function buildHighlightsFromDatabaseRows(array $rows, bool $refreshOnMiss): array
     {
         $pubkeys = [];
         foreach ($rows as $item) {
@@ -110,7 +110,7 @@ class HighlightFeedService
         $metadataMap = [];
         $uniquePubkeys = array_values(array_unique(array_filter($pubkeys)));
         if ($uniquePubkeys !== []) {
-            $metadataMap = $this->redisCacheService->getMultipleMetadata($uniquePubkeys);
+            $metadataMap = $this->redisCacheService->getMultipleMetadata($uniquePubkeys, refreshOnMiss: $refreshOnMiss);
         }
 
         $highlights = [];

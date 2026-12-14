@@ -11,30 +11,22 @@ single-stream behavior taking precedence over its older profile-tab suggestion.
 
 | Surface | Retained sources |
 |---|---|
-| Public home | Recent articles, featured writers' articles, public highlights, recent public publication indexes |
-| Signed-in home | Public discovery plus discussed/followed/interest articles, the selected follow pack's articles, followed authors' highlights and long-form comments, local subscription updates |
+| Home stream | Recent articles, featured writers’ articles, and recent public publication indexes for visitors and signed-in readers |
+| Home sidebar | Up to one recent highlight and one recent comment on a public article, loaded by a separate Turbo frame |
 | Author profile | Public articles, existing media kinds, highlights, locally stored authored publication indexes, authored/featured publications, reading lists and follow packs |
 | Own profile | The public profile sources plus owner-only drafts |
 
-No new event kinds, entitlements, payment terms, or relay discovery mechanisms
-are introduced. Newsstand, Bookshelf, topics, search, collection management and
-focused reading/editing routes remain available. Subscription notifications are
-labeled as local updates; visiting home never marks them seen or read.
-Recent public articles retain the persisted kind-0 author eligibility check;
-the recent source does not queue missing profile metadata to fill its list.
-Home follow-based selections now use the latest locally stored kind-3 list.
-If it is missing, those selections are empty until independent ingestion
-supplies it; a home read does not fetch the list from relays. The follows,
-discussed and personal article tabs and nested profile bylines use local
-metadata without scheduling profile refreshes.
+The initial home stream uses the shared `view:articles:latest:v2` Redis view.
+The warming command checks for persisted kind-0 profiles and embeds author
+metadata in the view. If the view has no usable articles, home queries up to
+50 recent candidates in PostgreSQL and checks their persisted profiles in one
+batch. Signed-in readers’ stored mute lists apply to both paths. Reading Nook,
+My Interests, and Subscriptions links provide access to personal content.
 
-The home stream shares one local follow lookup between articles and activity,
-and one strict mute lookup between stream filtering and publication indexes.
-Readers without a linked Nostr key can still open discovery.
-Discussed articles and their comment counts use the newest 2,000 locally stored
-comment events, selected with a partial index before parsing root tags.
-Activity reference titles and subscription update details are loaded only for
-rows on the current page. Subscription visibility is checked before pagination.
+The sidebar requests `/home/recent-activity` as it comes into view. It checks up
+to 30 recent highlights against locally readable sources and up to 30 local
+kind-1111 comments against public long-form article roots. Each excerpt links to
+its event page. The activity response is private and marked `no-store`.
 
 Both streams also read up to 200 recent locally stored kind `30040` events
 (globally on home, per author on profiles), including books, magazines, and
@@ -49,28 +41,22 @@ resolution. The bounded window may omit older or heavily duplicated entries.
 
 `ContentStreamBuilder` merges the selected records by descending source date.
 Coordinate-backed article/collection revisions are deduplicated without folding
-case-sensitive identifiers or merging drafts with published work. Highlights
-shared by public discovery and followed-author activity appear once. Source
-labels survive deduplication. Equal-date rows use an identity tie-breaker.
-Legacy collection snapshots without dates sort last instead of appearing new.
-Local update records remain distinct notification rows.
+case-sensitive identifiers or merging drafts with published work. Source labels
+survive deduplication. Equal-date rows use an identity tie-breaker.
+Legacy collection snapshots without dates sort last.
 
 The home stream also inserts featured-writer profile carousels as feed breaks.
 They use the locally stored follow pack configured for the `ESSAYIST_WRITERS`
 purpose (the same featured pack as Essayist), for visitors and signed-in
-readers alike. If no site pack is configured, signed-in readers see members
-of their own selected pack instead, labeled accordingly; that pack continues
-to supply articles separately. Cards link to profiles and the originating pack, and do not follow
-anyone or alter a kind-3 list. Missing or empty packs produce no break.
+readers alike. Cards link to profiles and the originating pack. Missing or empty
+packs produce no break.
 Suppressed, muted, excluded and current-reader profiles are omitted. Pack order
 is preserved, up to 24 profiles are displayed per page, and larger packs rotate
 their starting point on subsequent pages. Metadata is resolved in a bounded
 batch from local cache and database, without scheduling refreshes on misses.
 The source is the `follow_pack_source` row with purpose `essayist_writers`;
 its `39089:<author hex>:<d-tag>` coordinate must refer to a follow-pack event
-already stored locally. There is currently no source-configuration UI. Without
-that row, visitors see no suggestions; signed-in readers need a locally stored
-selected pack. A configured site pack without a local event produces no break.
+already stored locally. There is currently no source-configuration UI.
 An operator can configure the existing site source with a database upsert,
 substituting the coordinate of the intended locally stored public pack:
 
@@ -81,8 +67,7 @@ ON CONFLICT (purpose) DO UPDATE
 SET coordinate = EXCLUDED.coordinate, updated_at = EXCLUDED.updated_at;
 ```
 
-This also changes the featured pack on the Essayist home page. Readers can
-choose their own fallback pack at `/settings/follow-pack`.
+This also changes the featured pack on the Essayist home page.
 
 Recommendations are inserted after five and, when there are enough entries and
 profiles, fifteen content rows; short or empty streams still show one carousel.
@@ -91,13 +76,9 @@ navigation supports touch, keyboard and buttons. If the carousel controller is
 unavailable, its profile links remain horizontally scrollable. The initial home
 response includes the stream cards.
 
-Both streams paginate the merged results at 20 rows per page, not one page per
-content type. Existing source bounds still apply: for example personalized
-articles 60, selected-pack articles 50, activity 60, updates 50, author articles
-500, highlights 50, and the media service's existing 200-record local window.
-All 200 media records can now participate in profile pagination, rather than
-only the former first 24. These are bounded local selections, not complete
-Nostr-network inventories.
+Both streams paginate the merged results at 20 rows per page. Profile pagination
+uses the local windows of up to 500 author articles, 50 highlights, and 200 media
+records.
 
 ## Rendering and navigation
 

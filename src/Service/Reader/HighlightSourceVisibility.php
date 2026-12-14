@@ -21,8 +21,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
 
 /**
- * Keeps guest-facing highlights tied to sources currently present locally.
- * The signed-in feed and the shared Redis snapshots remain unchanged.
+ * Resolves highlights against currently readable local sources.
  */
 final readonly class HighlightSourceVisibility
 {
@@ -51,8 +50,17 @@ final readonly class HighlightSourceVisibility
      */
     public function filter(array $items): array
     {
-        if (!$this->isAnonymous() || $items === []) {
-            return $items;
+        return $this->isAnonymous() ? $this->filterAvailableSources($items) : $items;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>|\stdClass> $items
+     * @return list<array<string, mixed>|\stdClass>
+     */
+    public function filterAvailableSources(array $items): array
+    {
+        if ($items === []) {
+            return [];
         }
 
         $ids = [];

@@ -16,8 +16,6 @@ use App\Service\Cache\RedisCacheService;
 use App\Service\MutedPubkeysService;
 use App\Service\LatestArticles\LatestArticlesExclusionPolicy;
 use App\Service\Nostr\UserProfileService;
-use App\Service\Reader\ContentStreamBuilder;
-use App\Service\Search\ArticleSearchFactory;
 use App\Service\UserMuteListService;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 use PHPUnit\Framework\TestCase;
@@ -50,7 +48,6 @@ final class HomeLocalFollowsTest extends TestCase
         $this->call($controller, 'followsTab', $articles, $events, $this->createMock(RedisCacheService::class), new NullLogger());
         self::assertSame([], $controller->parameters['articles']);
         self::assertSame(0, $controller->parameters['followCount']);
-        self::assertSame([], $this->call($controller, 'followedActivityData', $events, new NullLogger(), []));
     }
 
     public static function unavailableLists(): array
@@ -100,42 +97,12 @@ final class HomeLocalFollowsTest extends TestCase
         $mutes->method('getMutedPubkeys')->willReturn([]);
         $excluded = $this->createMock(LatestArticlesExclusionPolicy::class);
         $excluded->method('getAllExcludedPubkeys')->willReturn([]);
-        $profiles = $this->createMock(UserProfileService::class);
-        $profiles->method('getInterests')->willReturn([]);
         $controller = $this->controller();
 
         $this->call($controller, 'followsTab', $articles, $events, $cache, new NullLogger());
         self::assertArrayHasKey(self::AUTHOR, $controller->parameters['authorsMetadata']);
         $this->call($controller, 'discussedTab', $articles, $cache, $excluded, $mutes);
         self::assertArrayHasKey(self::AUTHOR, $controller->parameters['authorsMetadata']);
-        $personal = $this->call(
-            $controller, 'personalArticlesData', $articles, $profiles,
-            $this->createMock(ArticleSearchFactory::class), new NullLogger(), self::READER, [self::AUTHOR], [],
-        );
-        self::assertSame([$article], $personal['articles']);
-    }
-
-    public function testLocalActivityRemainsNewestFirst(): void
-    {
-        $events = $this->createMock(EventRepository::class);
-        $old = self::event([]);
-        $old->setId('old');
-        $old->setPubkey(self::AUTHOR);
-        $old->setCreatedAt(10);
-        $new = self::event([]);
-        $new->setId('new');
-        $new->setPubkey(self::AUTHOR);
-        $new->setCreatedAt(20);
-        $events->expects(self::exactly(2))->method('findMediaEventsByPubkeys')
-            ->willReturnCallback(static function (array $pubkeys, array $kinds, int $limit) use ($old, $new): array {
-                self::assertSame([self::AUTHOR], $pubkeys);
-                self::assertSame(100, $limit);
-                return $kinds === [KindsEnum::HIGHLIGHTS->value] ? [$old, $new] : [];
-            });
-
-        $data = $this->call($this->controller(), 'followedActivityData', $events, new NullLogger(), [self::AUTHOR]);
-
-        self::assertSame(['new', 'old'], array_column($data, 'id'));
     }
 
     public function testMediaKeepsMuteExclusionsAndNeverCallsFollowService(): void
@@ -158,22 +125,6 @@ final class HomeLocalFollowsTest extends TestCase
         $this->call($controller, 'mediaTab', $events, $profiles, $adminMutes, $userMutes, new NullLogger());
 
         self::assertSame([], $controller->parameters['mediaEvents']);
-    }
-
-    public function testFollowedHighlightKeepsItsReferenceTitleAfterMerging(): void
-    {
-        $reference = '30023:' . self::AUTHOR . ':article';
-        $event = self::event([['title', 'Followed article']]);
-        $events = $this->createMock(EventRepository::class);
-        $events->expects(self::once())->method('findByCoordinates')->with([$reference])->willReturn([$reference => $event]);
-        $rows = (new ContentStreamBuilder())->build([
-            ['type' => 'activity', 'items' => [['type' => 'highlight', 'id' => 'followed', 'article_ref' => $reference]]],
-            ['type' => 'highlight', 'items' => [['id' => 'public', 'article_ref' => $reference, 'article_title' => 'Cached title']]],
-        ]);
-
-        $rows = $this->call($this->controller(), 'preparePageRows', $rows, $events, new NullLogger());
-
-        self::assertSame(['Followed article', 'Cached title'], array_column(array_column($rows, 'item'), 'article_title'));
     }
 
     private function controller(): HomeFeedController

@@ -8,12 +8,11 @@ Direct page links still render a complete page. The home response and stream
 fragment are private and marked `no-store` because their content can depend on
 the signed-in reader.
 
-The home stream reuses the Redis views for recent articles and highlights.
-It also reuses a short-lived Redis list of article IDs for the current set of
-featured writers. The stream still reads recent publication indexes locally
-and applies current visibility and mute rules before pagination. It resolves
-missing article bylines, activity reference titles, and subscription details for
-the displayed rows.
+The [home stream](home-feed-logged-in.md) reads recent articles from Redis with
+a bounded PostgreSQL fallback. It also reuses a short-lived Redis list of
+featured article IDs, loads recent publication indexes locally, and resolves
+missing bylines for visible article rows. The right sidebar loads highlights
+and comments in its own Turbo request.
 
 ## Topics
 
@@ -37,5 +36,5 @@ needs formula support.
 Compare `/`, `/topics`, and a frequently visited filtered Topics URL with both
 warm and cold caches. Record p50 and p95 time to first byte and time to the
 first visible card, plus the number and size of stylesheet and JavaScript
-requests. Include a signed-in home load, a frame pagination click, and a refresh
-to cover personalized paths.
+requests. Include a signed-in home load, a frame pagination click, a stream
+refresh, and a separate timing for the recent-activity request.

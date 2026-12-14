@@ -1,0 +1,18 @@
+<turbo-frame id="home-recent-activity">
+    {% if recentHighlight or recentComment %}
+        <section class="context-panel">
+            <h2>{{ 'content_stream.recent_activity'|trans }}</h2>
+            {% for type, item in {highlight: recentHighlight, comment: recentComment} %}
+                {% if item %}
+                    {% set excerpt = item.content|trim %}
+                    <article>
+                        <p class="eyebrow">{{ ('content_stream.type.' ~ type)|trans }}</p>
+                        <p><a href="{{ path('nevent', {nevent: item.id|nEncode}) }}" data-turbo-frame="_top">
+                            {{ excerpt|length > 160 ? excerpt|slice(0, 160) ~ '…' : excerpt }}
+                        </a></p>
+                    </article>
+                {% endif %}
+            {% endfor %}
+        </section>
+    {% endif %}
+</turbo-frame>

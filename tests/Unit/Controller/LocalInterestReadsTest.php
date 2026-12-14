@@ -6,37 +6,26 @@ namespace App\Tests\Unit\Controller;
 
 use App\Controller\Reader\ForumController;
 use App\Controller\Reader\HomeFeedController;
-use App\Entity\Article;
 use App\Entity\Event;
 use App\Entity\User;
 use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
 use App\Repository\EventRepository;
-use App\Repository\SubscriptionChangeRepository;
-use App\Repository\UpdateRepository;
 use App\Repository\UserEntityRepository;
 use App\Service\Cache\RedisCacheService;
 use App\Service\Cache\RedisViewStore;
-use App\Service\FollowPackService;
-use App\Service\HighlightFeedService;
 use App\Service\LatestArticles\LatestArticlesExclusionPolicy;
 use App\Service\Nostr\NostrRequestExecutor;
 use App\Service\Nostr\NostrKeyService;
-use App\Service\Nostr\NostrNip19Service;
 use App\Service\Nostr\RelaySetFactory;
 use App\Service\Nostr\UserProfileService;
 use App\Service\Nostr\UserRelayListService;
-use App\Service\Search\ArticleSearchFactory;
-use App\Service\Search\ArticleSearchInterface;
 use App\Service\Search\ContentSearchService;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\Reader\ContentStreamBuilder;
 use App\Service\Reader\FeaturedWritersFeed;
 use App\Service\Reader\FeaturedWritersRecommendations;
 use App\Service\Reader\PublicationIndexStream;
-use App\Service\Update\SubscriptionFeed;
-use App\Service\Update\SubscriptionSource;
-use App\Service\Update\UpdateMatcher;
 use App\Service\UserMuteListService;
 use App\Tests\Unit\Support\HighlightSourceVisibilityFactory;
 use Doctrine\ORM\EntityManagerInterface;
@@ -154,77 +143,34 @@ final class LocalInterestReadsTest extends TestCase
         self::assertNull($controller->parameters['userInterests']);
     }
 
-    public function testPersonalArticleInterestsUseLocalTagsAndKeepMutedAuthorsExcluded(): void
+    public function testSignedInStreamUsesCachedArticlesAndSkipsPersonalizedLookups(): void
     {
-        $list = $this->event([['t', ' #Bitcoin '], ['t', 'NEWS'], ['a', '30015:' . self::OTHER . ':set']]);
+        $visible = ['pubkey' => self::PUBKEY, 'slug' => 'visible', 'title' => 'Cached article', 'createdAt' => 100];
+        $muted = ['pubkey' => self::OTHER, 'slug' => 'muted', 'title' => 'Muted article', 'createdAt' => 200];
+        $views = $this->createMock(RedisViewStore::class);
+        $views->expects(self::once())->method('fetchLatestArticles')->willReturn([
+            ['article' => $visible, 'author' => ['pubkey' => self::PUBKEY, 'name' => 'Cached writer']],
+            ['article' => $muted, 'author' => ['pubkey' => self::OTHER, 'name' => 'Muted writer']],
+        ]);
         $events = $this->createMock(EventRepository::class);
         $events->expects(self::once())->method('findLatestByPubkeyAndKind')
-            ->with(self::PUBKEY, KindsEnum::INTERESTS->value)->willReturn($list);
-        $article = $this->createMock(Article::class);
-        $article->method('getPubkey')->willReturn(self::OTHER);
-        $article->method('getSlug')->willReturn('muted');
-        $search = $this->createMock(ArticleSearchInterface::class);
-        $search->method('isAvailable')->willReturn(true);
-        $search->expects(self::once())->method('findByTopics')->with(['bitcoin', 'news'], 50, 0)->willReturn([$article]);
-        $factory = $this->createMock(ArticleSearchFactory::class);
-        $factory->method('create')->willReturn($search);
+            ->with(self::PUBKEY, KindsEnum::MUTE_LIST->value)
+            ->willReturn($this->event([['p', self::OTHER]]));
+        $events->expects(self::never())->method('findMediaEventsByPubkeys');
         $articles = $this->createMock(ArticleRepository::class);
-        $articles->method('findArticlesWithComments')->willReturn(['articles' => [], 'commentCounts' => []]);
-        $controller = new class($this->user()) extends HomeFeedController {
-            public function __construct(private User $user) {}
-            protected function getUser(): ?UserInterface { return $this->user; }
-        };
-        $method = new \ReflectionMethod(HomeFeedController::class, 'personalArticlesData');
-
-        $data = $method->invoke(
-            $controller, $articles, $this->profiles($events),
-            $factory, new NullLogger(), self::PUBKEY, [], [self::OTHER],
-        );
-
-        self::assertSame([], $data['articles']);
-        self::assertSame([], $data['sourceLabels']);
-    }
-
-    /** @dataProvider localFollowsAvailability */
-    public function testSignedInStreamRouteReadsInterestsFromLocalEvent(bool $hasFollows): void
-    {
-        $list = $this->event([['t', '#News']]);
-        $follows = $hasFollows ? $this->event([]) : null;
-        $events = $this->createMock(EventRepository::class);
-        $events->expects(self::exactly(2))->method('findLatestByPubkeyAndKind')->willReturnCallback(
-            static fn (string $pubkey, int $kind) => $pubkey === self::PUBKEY
-                ? match ($kind) {
-                    KindsEnum::FOLLOWS->value => $follows,
-                    KindsEnum::INTERESTS->value => $list,
-                    default => null,
-                } : null,
-        );
-        $articles = $this->createMock(ArticleRepository::class);
-        $articles->expects(self::once())->method('findArticlesWithComments')->with(50, [], false, 2000)
-            ->willReturn(['articles' => [], 'commentCounts' => []]);
-        $search = $this->createMock(ArticleSearchInterface::class);
-        $search->method('isAvailable')->willReturn(true);
-        $search->expects(self::once())->method('findByTopics')->with(['news'], 50, 0)->willReturn([]);
-        $factory = $this->createMock(ArticleSearchFactory::class);
-        $factory->method('create')->willReturn($search);
-        $views = $this->createMock(RedisViewStore::class);
-        $views->method('fetchLatestArticles')->willReturn([]);
+        $articles->expects(self::never())->method('findLatestArticles');
+        $articles->expects(self::never())->method('findLatestForRecentFeed');
+        $articles->expects(self::never())->method('findArticlesWithComments');
+        $articles->expects(self::never())->method('findLatestByPubkeys');
+        $profiles = $this->createMock(UserProfileService::class);
+        $profiles->expects(self::never())->method('getInterests');
+        $profiles->expects(self::never())->method('getInterestSets');
         $cache = $this->createMock(RedisCacheService::class);
         $security = $this->createMock(Security::class);
         $access = $this->makeHighlightPreviewAccess($security);
-        $updates = $this->createMock(UpdateRepository::class);
-        $updates->expects(self::once())->method('findRecentForUser')
-            ->willThrowException(new \RuntimeException('Subscription store unavailable'));
-        $mutes = $this->createMock(UserMuteListService::class);
-        $mutes->expects(self::once())->method('getMutedPubkeysStrict')->with(self::PUBKEY)->willReturn([]);
-        $nip19 = new NostrNip19Service();
-        $subscriptionFeed = new SubscriptionFeed(
-            $updates, $events, $articles, $this->createMock(SubscriptionChangeRepository::class),
-            new SubscriptionSource($nip19, $events), $access, $this->createMock(UpdateMatcher::class), $nip19,
-        );
-        $controller = new class($subscriptionFeed, $this->user()) extends HomeFeedController {
+        $controller = new class($this->user()) extends HomeFeedController {
             public array $parameters = [];
-            public function __construct(SubscriptionFeed $feed, private User $user) { parent::__construct($feed); }
+            public function __construct(private User $user) {}
             protected function getUser(): ?UserInterface { return $this->user; }
             public function render(string $view, array $parameters = [], ?Response $response = null): Response
             {
@@ -232,21 +178,21 @@ final class LocalInterestReadsTest extends TestCase
                 return $response ?? new Response();
             }
         };
-        $feed = $this->createMock(HighlightFeedService::class);
-        $feed->method('loadLatestHighlights')->willReturn(['highlights' => []]);
         $featured = new FeaturedWritersFeed($this->createMock(UserEntityRepository::class), $articles, $cache);
         $index = new PublicationIndexStream($this->createMock(EventRepository::class), $access, $security, new NostrKeyService());
+        $request = Request::create('/home/stream');
+        $request->attributes->set('_route', 'home_feed_stream');
 
         $response = $controller->contentStream(
-            Request::create('/home/stream'), $cache, $views, $this->createMock(LatestArticlesExclusionPolicy::class),
-            $factory, $articles, $events, $this->profiles($events), $mutes,
-            $this->createMock(FollowPackService::class), new NullLogger(),
-            $this->createMock(ContentSearchService::class), $feed, $featured,
+            $request, $cache, $views, $this->createMock(LatestArticlesExclusionPolicy::class),
+            $articles, $events, $profiles, new UserMuteListService($events, new NullLogger()),
+            new NullLogger(), $featured,
             $this->createMock(FeaturedWritersRecommendations::class), new ContentStreamBuilder(),
-            $this->createMock(ContentAuthorAccessPolicy::class), $index, $this->makeHighlightVisibility($events, security: $security),
+            $this->createMock(ContentAuthorAccessPolicy::class), $index,
         );
 
-        self::assertSame([], $controller->parameters['rows']);
+        self::assertSame(['Cached article'], array_column(array_column($controller->parameters['rows'], 'item'), 'title'));
+        self::assertSame('Cached writer', $controller->parameters['authorsMetadata'][self::PUBKEY]->name);
         self::assertTrue($response->headers->hasCacheControlDirective('private'));
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
     }
@@ -260,11 +206,6 @@ final class LocalInterestReadsTest extends TestCase
         self::assertSame(['GET'], $stream->methods);
         self::assertSame('/home/tab/{tab}', $tab->path);
         self::assertSame('/my-interests', $interests->path);
-    }
-
-    public static function localFollowsAvailability(): array
-    {
-        return ['empty local list' => [true], 'missing local list' => [false]];
     }
 
     private function profiles(EventRepository $events): UserProfileService
