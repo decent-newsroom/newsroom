@@ -1,11 +1,15 @@
 # Event fetching and browser index enrichment
 
-The event routes for `note`, `nevent`, and `naddr` resolve locally stored events
-and projections. A local miss is shown as unavailable locally; loading the
-page does not query relays or queue a fetch. Article naddr URLs redirect to the
-event route. A separate explicit Fetch action on a local miss connects to
-relays from the browser, not the application server. Other routes and components
-may still initiate relay work.
+Event, article and standalone chapter pages first look for locally stored events
+and projections. On an eligible local miss, **Fetch** opens a relay
+connection from the browser when the reader clicks it. Loading the page is a
+local read. Missing event embeds and exact bookmarks link to the corresponding
+event page, where the reader can use the same action.
+
+Public article URLs with a known author and identifier show the action on the
+404 page. NIP-19 article links carry relay hints into that page. Magazine article
+links can reach the same page when their category identifies the public article.
+An article slug by itself cannot identify a Nostr event.
 
 Reading Nook missing article, index, and chapter TOC occurrences reuse this
 browser fetcher through an explicit Fetch button. A local-only preparation GET
@@ -50,8 +54,10 @@ rendering rather than fetching referenced events or refreshing profiles.
 The allowlist covers supported public `KindsEnum` values, excluding deletion
 requests (`5`), HTTP authentication (`27235`), drafts (`30024`) and arbitrary
 application data (`30078`). NIP-42 authentication events are never uploaded.
-Requests are throttled to one per client IP per second; a Redis throttle
-failure is logged and the best-effort upload proceeds.
+Protected kind `30023` articles can be previewed from a relay but are excluded
+from browser enrichment because the upload cannot establish trusted relay
+provenance for Essayist access. Requests are throttled to one per client IP per
+second. A Redis throttle failure is logged and the best-effort upload proceeds.
 
 Relay connections, verification and waiting are moved to the browser; database
 and projection work still happen on the server. Fetching is user-triggered,

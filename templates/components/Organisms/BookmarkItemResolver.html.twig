@@ -21,6 +21,10 @@
                         <span class="tag">e</span>
                         <span class="text-muted">{{ value|slice(0, 16) }}...</span>
                         <span class="text-muted">{{ 'local_content.not_available'|trans }}</span>
+                        {% set identifier = value|neventEncodeOrNull(relay) %}
+                        {% if identifier %}
+                            <a href="{{ path('nevent', {nevent: identifier}) }}" data-turbo-frame="_top">{{ 'event_fetch.action'|trans }}</a>
+                        {% endif %}
                     </div>
                 {% endif %}
             </div>

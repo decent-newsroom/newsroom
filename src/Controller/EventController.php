@@ -87,7 +87,7 @@ class EventController extends AbstractController
         return null;
     }
 
-    private function localUnavailable(string $identifier): Response
+    private function localUnavailable(?string $identifier): Response
     {
         $response = $this->render('event/local_unavailable.html.twig', ['identifier' => $identifier]);
         $response->setPrivate();
@@ -499,41 +499,31 @@ class EventController extends AbstractController
             // Sort which event type this is using $data->type
             switch ($decoded->type) {
                 case 'note':
-                    // Handle note (regular event) - check DB first
-                    $eventId = $data->data;
-                    $logger->info('Looking up note in database', ['eventId' => $eventId]);
+                case 'nevent':
+                    $eventId = $decoded->type === 'note' ? $data->data : $data->id;
+                    if (!is_string($eventId) || preg_match('/^[0-9a-f]{64}$/iD', $eventId) !== 1) {
+                        throw new NotFoundHttpException('Invalid event identifier');
+                    }
+                    $eventId = strtolower($eventId);
+                    $logger->info('Looking up exact event in database', ['eventId' => $eventId]);
 
                     $dbEvent = $eventRepository->findById($eventId);
-                    if ($dbEvent) {
-                        $logger->info('Event found in database', ['eventId' => $eventId]);
-                        $event = $this->entityToObject($dbEvent);
-                    } else {
-                        return $this->localUnavailable($nevent);
+                    if (!$dbEvent) {
+                        $kindHint = $data->kind ?? null;
+                        $canFetch = $kindHint !== KindsEnum::LONGFORM_DRAFT->value
+                            && ($previewAccess?->canFetchExactReference($eventId, $data->author ?? null, $kindHint) ?? true)
+                            && $articleRepository?->findOneBy(['eventId' => $eventId]) === null;
+
+                        return $this->localUnavailable($canFetch ? $nevent : null);
                     }
+                    $logger->info('Event found in database', ['eventId' => $eventId]);
+                    $event = $this->entityToObject($dbEvent);
                     break;
 
                 case 'nprofile':
                     // Redirect to author profile if it's a profile identifier
                     $logger->info('Redirecting to author profile', ['pubkey' => $data->pubkey]);
                     return $this->redirectToRoute('author-redirect', ['pubkey' => $data->pubkey]);
-
-                case 'nevent':
-                    // Handle nevent identifier (event with additional metadata) - check DB first
-                    $eventId = $data->id;
-                    $authorPubkey = $data->author ?? null;
-                    $logger->info('Looking up nevent in database', [
-                        'eventId' => $eventId,
-                        'authorPubkey' => $authorPubkey,
-                    ]);
-
-                    $dbEvent = $eventRepository->findById($eventId);
-                    if ($dbEvent) {
-                        $logger->info('Event found in database', ['eventId' => $eventId]);
-                        $event = $this->entityToObject($dbEvent);
-                    } else {
-                        return $this->localUnavailable($nevent);
-                    }
-                    break;
 
                 case 'naddr':
                     // Handle naddr (parameterized replaceable event) - check DB first
@@ -550,9 +540,13 @@ class EventController extends AbstractController
                     if ($naddrKind === KindsEnum::LONGFORM->value && $naddrPubkey !== '') {
                         try {
                             $npub = $this->npubFromPubkey($naddrPubkey);
+                            $parameters = $naddrIdentifier === '' ? ['npub' => $npub] : ['npub' => $npub, 'slug' => $naddrIdentifier];
+                            if (!empty($data->relays)) {
+                                $parameters['source'] = $nevent;
+                            }
                             return $this->redirectToRoute(
                                 $naddrIdentifier === '' ? 'author-article-empty' : 'author-article-slug',
-                                $naddrIdentifier === '' ? ['npub' => $npub] : ['npub' => $npub, 'slug' => $naddrIdentifier],
+                                $parameters,
                             );
                         } catch (\Throwable $e) {
                             $logger->warning('Failed to canonicalize long-form naddr to article route', [
@@ -617,7 +611,10 @@ class EventController extends AbstractController
                         );
                     }
 
-                    return $this->localUnavailable($nevent);
+                    $canFetch = $naddrKind !== KindsEnum::LONGFORM_DRAFT->value
+                        && ($previewAccess?->canFetchAddress($naddrKind, $naddrPubkey, $naddrIdentifier) ?? true);
+
+                    return $this->localUnavailable($canFetch ? $nevent : null);
 
                 default:
                     $logger->error('Unsupported event type', ['type' => $decoded->type]);

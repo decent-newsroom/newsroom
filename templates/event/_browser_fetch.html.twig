@@ -2,7 +2,7 @@
      {% if prepareUrl|default(null) %}
          data-content--browser-event-fetch-prepare-url-value="{{ prepareUrl }}"
      {% else %}
-         data-content--browser-event-fetch-identifier-value="{{ identifier }}"
+         data-content--browser-event-fetch-identifier-value="{{ identifier|e('html_attr') }}"
      {% endif %}
      data-content--browser-event-fetch-token-value="{{ csrf_token('browser_event_enrichment') }}"
      data-content--browser-event-fetch-kinds-value="{{ constant('App\\Controller\\Api\\EventEnrichmentController::SUPPORTED_KINDS')|json_encode|e('html_attr') }}"

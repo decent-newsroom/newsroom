@@ -54,9 +54,13 @@ class BrowserEventEnrichment
             $this->authors->assertAllowed($raw['pubkey']);
             $dTag = null;
             foreach ($raw['tags'] as $tag) {
-                if (($tag[0] ?? null) === 'd') {
+                // Only trusted relay ingestion can distinguish protected
+                // Essayist articles from other protected longform events.
+                if ($raw['kind'] === KindsEnum::LONGFORM->value && $tag[0] === '-') {
+                    return ['id' => $id, 'status' => 'unsupported'];
+                }
+                if ($dTag === null && $tag[0] === 'd') {
                     $dTag = $tag[1] ?? '';
-                    break;
                 }
             }
             if ($this->deletions->isSuppressed($id, $raw['kind'], $raw['pubkey'], $dTag, $raw['created_at'])) {

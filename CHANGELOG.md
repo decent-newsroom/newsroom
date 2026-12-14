@@ -2,6 +2,7 @@
 
 ## v0.1.2
 
+- [Fix] Offer browser relay fetching for missing public articles and standalone chapters, and restore recovery links for missing embedded and bookmarked events.
 - [Fix] Serve both signed-in and signed-out home streams from the shared recent-article cache with a local database fallback, skip per-user feed assembly, and load recent highlights and comments separately in the sidebar.
 - [Improvement] Run the Books API as an independently deployable PHP service with Symfony rate limiting and route the existing `/books/api/*` URLs through Newsroom Caddy.
 

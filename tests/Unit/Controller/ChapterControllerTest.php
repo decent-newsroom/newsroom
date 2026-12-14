@@ -70,7 +70,8 @@ final class ChapterControllerTest extends TestCase
         self::assertArrayNotHasKey('parentPublication', $controller->renderedParameters);
     }
 
-    public function testDbAndBooksMissRendersLocalMissWithoutDispatch(): void
+    /** @dataProvider chapterVisibility */
+    public function testDbAndBooksMissRendersLocalMissWithoutDispatch(bool $hidden): void
     {
         $pubkey = str_repeat('a', 64);
         $naddr = $this->encodeNaddr(KindsEnum::PUBLICATION_CONTENT->value, $pubkey, 'missing');
@@ -88,7 +89,10 @@ final class ChapterControllerTest extends TestCase
         $booksLookup->expects(self::once())->method('findLocally')
             ->with($pubkey, 'missing')->willReturn(null);
 
-        $controller = $this->makeController();
+        $coordinates = $this->createMock(HiddenCoordinateRepository::class);
+        $coordinates->expects(self::once())->method('isHidden')
+            ->with('30041:' . $pubkey . ':missing')->willReturn($hidden);
+        $controller = $this->makeController($coordinates);
         $response = $controller->show(
             $naddr,
             $repository,
@@ -100,6 +104,15 @@ final class ChapterControllerTest extends TestCase
         self::assertSame('rendered:chapter/loading.html.twig', $response->getContent());
         self::assertSame($naddr, $controller->renderedParameters['naddr']);
         self::assertSame('30041:' . $pubkey . ':missing', $controller->renderedParameters['coordinate']);
+        self::assertSame(!$hidden, $controller->renderedParameters['canFetch']);
+        self::assertTrue($response->headers->hasCacheControlDirective('private'));
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+    }
+
+    public static function chapterVisibility(): iterable
+    {
+        yield 'visible public coordinate' => [false];
+        yield 'hidden coordinate' => [true];
     }
 
     public function testDbMissRendersBooksIndexChapterWithoutDispatchingFetch(): void
@@ -191,13 +204,13 @@ final class ChapterControllerTest extends TestCase
         self::assertSame('/__redirect/nevent?nevent=' . rawurlencode($naddr), $response->getTargetUrl());
     }
 
-    private function makeController(): ChapterController
+    private function makeController(?HiddenCoordinateRepository $coordinates = null): ChapterController
     {
         $authors = $this->createMock(ContentAuthorAccessPolicy::class);
         $access = new EventPreviewAccessPolicy(
             $authors,
             $this->createMock(DeletedEventRepository::class),
-            $this->createMock(HiddenCoordinateRepository::class),
+            $coordinates ?? $this->createMock(HiddenCoordinateRepository::class),
             new RecordIdentityService(),
             $this->createMock(Security::class),
             $this->createMock(UserMuteListService::class),

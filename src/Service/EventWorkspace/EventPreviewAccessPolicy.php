@@ -55,6 +55,61 @@ final readonly class EventPreviewAccessPolicy
         }
     }
 
+    public function canFetchAddress(int $kind, string $pubkey, string $identifier): bool
+    {
+        $author = strtolower($pubkey);
+        if (preg_match('/^[0-9a-f]{64}$/D', $author) !== 1 || $kind === KindsEnum::LONGFORM_DRAFT->value) {
+            return false;
+        }
+
+        try {
+            $coordinate = $this->identities->deriveCoordinate($kind, $author, $identifier);
+            if ($coordinate === null || $this->hiddenCoordinates->isHidden($coordinate)) {
+                return false;
+            }
+            $this->authors->assertReadable($author);
+
+            // A coordinate tombstone applies to specific revisions. Ingestion
+            // checks it once the fetched event's signed timestamp is available.
+            return !$this->isAuthorMuted($author);
+        } catch (NotFoundHttpException) {
+            return false;
+        } catch (\Throwable $exception) {
+            $this->logger->error('Event address access check failed; denying browser fetch.', ['exception' => $exception]);
+
+            return false;
+        }
+    }
+
+    public function canFetchExactReference(string $eventId, ?string $authorHint, ?int $kindHint): bool
+    {
+        if (preg_match('/^[0-9a-f]{64}$/D', $eventId) !== 1 || $kindHint === KindsEnum::LONGFORM_DRAFT->value) {
+            return false;
+        }
+
+        try {
+            if ($authorHint === null) {
+                return true;
+            }
+            $author = strtolower($authorHint);
+            if (preg_match('/^[0-9a-f]{64}$/D', $author) !== 1) {
+                return false;
+            }
+            $this->authors->assertReadable($author);
+
+            // A deletion from another signer cannot suppress this reference.
+            // Enrichment checks again against the signed author on ingest.
+            return $this->deletions->findByTargetRef($eventId)?->getPubkey() !== $author
+                && !$this->isAuthorMuted($author);
+        } catch (NotFoundHttpException) {
+            return false;
+        } catch (\Throwable $exception) {
+            $this->logFailure($eventId, 'exact_fetch_access', $exception);
+
+            return false;
+        }
+    }
+
     /**
      * Batch only the common identity policy. The caller must separately check
      * kind-specific scope, warning and drive structure before presenting data.
@@ -268,18 +323,9 @@ final readonly class EventPreviewAccessPolicy
                 return false;
             }
 
-            $viewer ??= $this->security->getUser();
-            if ($viewer instanceof UserInterface) {
-                $stage = 'viewer_identity';
-                $viewerPubkey = $this->keys->convertToHex($viewer->getUserIdentifier());
-                $stage = 'strict_nip51_mute_list';
-                $mutedPubkeys = array_map('strtolower', $this->mutes->getMutedPubkeysStrict($viewerPubkey));
-                if (in_array(strtolower($author), $mutedPubkeys, true)) {
-                    return false;
-                }
-            }
+            $stage = 'strict_nip51_mute_list';
 
-            return true;
+            return !$this->isAuthorMuted($author, $viewer);
         } catch (NotFoundHttpException) {
             // Author suppression is an expected visibility denial.
             return false;
@@ -288,6 +334,18 @@ final readonly class EventPreviewAccessPolicy
 
             return false;
         }
+    }
+
+    private function isAuthorMuted(string $author, ?UserInterface $viewer = null): bool
+    {
+        $viewer ??= $this->security->getUser();
+        if (!$viewer instanceof UserInterface) {
+            return false;
+        }
+
+        $viewerPubkey = $this->keys->convertToHex($viewer->getUserIdentifier());
+
+        return in_array($author, array_map('strtolower', $this->mutes->getMutedPubkeysStrict($viewerPubkey)), true);
     }
 
     private function logFailure(string $eventId, string $stage, \Throwable $exception): void

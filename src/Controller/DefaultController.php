@@ -1659,12 +1659,13 @@ class DefaultController extends AbstractController
         ];
     }
 
-    private function resolveCategoryArticlePubkeyFromMagazine(
+    /** @return array{kind: int, pubkey: string, relay: ?string}|null */
+    private function resolveCategoryArticleReferenceFromMagazine(
         object $magazine,
         string $categorySlug,
         string $articleSlug,
         EventRepository $eventRepository,
-    ): ?string {
+    ): ?array {
         if (!method_exists($magazine, 'getTags')) {
             return null;
         }
@@ -1705,8 +1706,13 @@ class DefaultController extends AbstractController
                     continue;
                 }
 
-                if ((int) $coordParts[0] === KindsEnum::LONGFORM->value || (int) $coordParts[0] === KindsEnum::LONGFORM_DRAFT->value) {
-                    return $coordParts[1];
+                $kind = (int) $coordParts[0];
+                if ($kind === KindsEnum::LONGFORM->value || $kind === KindsEnum::LONGFORM_DRAFT->value) {
+                    return [
+                        'kind' => $kind,
+                        'pubkey' => $coordParts[1],
+                        'relay' => is_string($catTag[2] ?? null) ? $catTag[2] : null,
+                    ];
                 }
             }
         }
@@ -1736,10 +1742,11 @@ class DefaultController extends AbstractController
         $slug = urldecode($slug);
 
         // Resolve the exact coordinate from this magazine/category using one batched lookup.
-        $pubkeyFromCoordinate = null;
+        $reference = null;
         if (is_object($magazine) && $eventRepository instanceof EventRepository) {
-            $pubkeyFromCoordinate = $this->resolveCategoryArticlePubkeyFromMagazine($magazine, $cat, $slug, $eventRepository);
+            $reference = $this->resolveCategoryArticleReferenceFromMagazine($magazine, $cat, $slug, $eventRepository);
         }
+        $pubkeyFromCoordinate = $reference['pubkey'] ?? null;
 
         // Fetch only the newest revision for the resolved coordinate.
         if ($pubkeyFromCoordinate) {
@@ -1749,6 +1756,23 @@ class DefaultController extends AbstractController
         }
 
         if (!$article instanceof Article) {
+            if (($reference['kind'] ?? null) === KindsEnum::LONGFORM->value
+                && preg_match('/^[0-9a-f]{64}$/iD', $pubkeyFromCoordinate) === 1) {
+                $nip19 = new NostrNip19Service();
+                $relay = $reference['relay'];
+                if ($relay !== null && preg_match('/^[\x21-\x7e]{1,255}$/D', $relay) === 1
+                    && strlen($slug) <= 255 && preg_match('/[^\x00-\x7f]/', $slug) === 0) {
+                    return $this->redirectToRoute('article-naddr', [
+                        'naddr' => $nip19->encodeAddr($pubkeyFromCoordinate, $slug, KindsEnum::LONGFORM->value, [$relay]),
+                    ]);
+                }
+
+                return $this->redirectToRoute('author-article-slug', [
+                    'npub' => $nip19->encodeNpub($pubkeyFromCoordinate),
+                    'slug' => $slug,
+                ]);
+            }
+
             return $this->render('pages/article_not_found.html.twig', [
                 'message' => 'The article could not be found.',
                 'searchQuery' => $slug
@@ -1919,7 +1943,7 @@ class DefaultController extends AbstractController
 
     private function handleNaddrPreview(
         array $decoded,
-        string $identifier,
+        string $encodedAddress,
         EntityManagerInterface $entityManager,
         LoggerInterface $logger,
         EventPresentationFactory $eventPresentations,
@@ -1929,9 +1953,9 @@ class DefaultController extends AbstractController
     ): Response
     {
         try {
-            $bech = new \nostriphant\NIP19\Bech32($identifier);
+            $bech = new \nostriphant\NIP19\Bech32($encodedAddress);
             if ($bech->type !== 'naddr'
-                || (isset($decoded['bech']) && $decoded['bech'] !== $identifier)) {
+                || (isset($decoded['bech']) && $decoded['bech'] !== $encodedAddress)) {
                 throw new \InvalidArgumentException('Conflicting address identifier.');
             }
             $address = $bech();
@@ -1952,7 +1976,7 @@ class DefaultController extends AbstractController
             $identifier = $addressIdentifier;
         } catch (\Throwable $exception) {
             $logger->warning('Nostr preview: invalid or conflicting naddr identifier.', [
-                'identifier' => $identifier,
+                'identifier' => $encodedAddress,
                 'exception' => $exception,
             ]);
 
@@ -2158,15 +2182,17 @@ class DefaultController extends AbstractController
             );
         }
 
-        $event = null;
-        if (in_array((int) $kind, self::API_PREVIEW_GENERIC_NADDR_KINDS, true) && $pubkey && $identifier) {
+        if (in_array((int) $kind, self::API_PREVIEW_GENERIC_NADDR_KINDS, true) && $pubkey) {
             $repository = $entityManager->getRepository(Event::class);
-            $event = $repository instanceof EventRepository
-                ? $repository->findByNaddr((int) $kind, (string) $pubkey, (string) $identifier)
-                : null;
-        }
-        if ($event instanceof Event) {
-            if (!$this->matchesPreviewNaddr($event, (int) $kind, (string) $pubkey, (string) $identifier)
+            if (!$repository instanceof EventRepository) {
+                return $this->missingNostrEventPreview();
+            }
+            $event = $repository->findByNaddr((int) $kind, (string) $pubkey, (string) $identifier);
+            if ($event === null && $eventPreviewAccess->canFetchAddress((int) $kind, (string) $pubkey, (string) $identifier)) {
+                return $this->render('event_workspace/_api_missing_event.html.twig', ['identifier' => $encodedAddress]);
+            }
+            if (!$event instanceof Event
+                || !$this->matchesPreviewNaddr($event, (int) $kind, (string) $pubkey, (string) $identifier)
                 || !$eventPreviewAccess->isReadable($event)) {
                 return $this->missingNostrEventPreview();
             }
@@ -2213,6 +2239,7 @@ class DefaultController extends AbstractController
     ): Response
     {
         $eventId = $decoded['id'] ?? ($decoded[0] ?? null);
+        $bech = null;
 
         // The deferred controller sends raw Bech32, while older callers send
         // decoded IDs. When raw data is present it is authoritative: a supplied
@@ -2234,7 +2261,7 @@ class DefaultController extends AbstractController
             }
         }
 
-        if (!is_string($eventId) || preg_match('/^[0-9a-f]{64}$/i', $eventId) !== 1) {
+        if (!is_string($eventId) || preg_match('/^[0-9a-f]{64}$/iD', $eventId) !== 1) {
             return new Response('<div class="alert alert-warning">Invalid event identifier.</div>', 200);
         }
         $eventId = strtolower($eventId);
@@ -2244,8 +2271,19 @@ class DefaultController extends AbstractController
         // separate from naddr handling above.
         $event = $entityManager->getRepository(Event::class)->findOneBy(['id' => $eventId]);
 
-        if (!$event instanceof Event
-            || strtolower($event->getId()) !== $eventId
+        if ($event === null) {
+            if (!$eventPreviewAccess->canFetchExactReference(
+                $eventId, $bech?->data->author ?? null, $bech?->data->kind ?? null,
+            ) || $entityManager->getRepository(Article::class)->findOneBy(['eventId' => $eventId]) !== null) {
+                return $this->missingNostrEventPreview();
+            }
+
+            return $this->render('event_workspace/_api_missing_event.html.twig', [
+                'identifier' => $bech === null ? (string) \nostriphant\NIP19\Bech32::note($eventId) : $identifier,
+            ]);
+        }
+
+        if (!$event instanceof Event || strtolower($event->getId()) !== $eventId
             || !$eventPreviewAccess->isReadable($event)) {
             return $this->missingNostrEventPreview();
         }

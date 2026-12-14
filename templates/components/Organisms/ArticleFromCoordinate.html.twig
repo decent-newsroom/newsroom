@@ -5,13 +5,14 @@
             :relayHints="relayHints"
             :mag="mag"
         />
-    {% elseif error and parsedPubkey and parsedSlug %}
+    {% elseif error and parsedPubkey and parsedSlug is not null %}
         {# Article not found locally – retain its reference in a placeholder #}
         <twig:Molecules:CardPlaceholder :item="{
             kind: parsedKind,
             pubkey: parsedPubkey,
             slug: parsedSlug,
-            coordinate: coordinate
+            coordinate: coordinate,
+            relayHints: relayHints
         }" />
     {% elseif error %}
         {# Parse error – show simple message #}

@@ -61,8 +61,9 @@ test('invalid, failed and empty responses preserve the unresolved placeholder li
     }
 });
 
-test('local-missing and warning-only fragments retain the established successful response handling', async () => {
+test('missing-event links and linkless denial or warning fragments replace the placeholder', async () => {
     for (const html of [
+        '<div class="alert alert-info">Event not found locally. <a href="/e/note1exact">Fetch</a></div>',
         '<div class="alert alert-info">Event not found locally.</div>',
         '<div class="nostr-event-preview"><p class="event-preview__sensitive">Content warning</p></div>',
     ]) {

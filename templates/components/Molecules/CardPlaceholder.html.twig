@@ -18,6 +18,17 @@
                     <small>{{ item.id|slice(0, 12) }}...{{ item.id|slice(-8) }}</small>
                 </p>
             {% endif %}
+            {% set coordinate = item.coordinate ?? '' %}
+            {% set kind = item.kind.value ?? item.kind ?? null %}
+            {% if kind != 30024 and not (coordinate starts with '30024:') %}
+                {% set identifier = (item.id ?? null)|neventEncodeOrNull(item.relayHint ?? null) %}
+                {% if not identifier and coordinate matches '/^3[0-9]{4}:/' %}
+                    {% set identifier = coordinate|naddrEncodeCoordinateOrNull(item.relayHints ?? item.relayHint ?? null) ?: coordinate|naddrEncodeCoordinateOrNull %}
+                {% endif %}
+                {% if identifier %}
+                    <a href="{{ path('nevent', {nevent: identifier}) }}" data-turbo-frame="_top">{{ 'event_fetch.action'|trans }}</a>
+                {% endif %}
+            {% endif %}
         </div>
     </div>
 {% endif %}

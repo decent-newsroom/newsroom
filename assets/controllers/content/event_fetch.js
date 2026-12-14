@@ -23,6 +23,11 @@ export function normalizeRelay(value) {
 }
 
 export function decodeTarget(identifier) {
+    // Author-scoped article URLs can contain d-tags too long for a NIP-19 TLV.
+    const coordinate = /^(3[0-9]{4}):([0-9a-f]{64}):([\s\S]*)$/.exec(identifier);
+    if (coordinate) {
+        return { kind: Number(coordinate[1]), pubkey: coordinate[2], identifier: coordinate[3], relays: [] };
+    }
     const { type, data } = nip19.decode(identifier);
     if (type === 'note' && typeof data === 'string' && HEX.test(data)) {
         return { id: data, relays: [] };

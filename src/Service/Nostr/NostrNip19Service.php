@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Service\Nostr;
 
 use nostriphant\NIP19\Bech32;
+use nostriphant\NIP19\Bits;
+use nostriphant\NIP19\Checksum;
 
 /**
  * Application-facing NIP-19 encoder/decoder.
@@ -33,6 +35,16 @@ final class NostrNip19Service
     public function encodeNote(string $eventId): string
     {
         return (string) Bech32::note(strtolower(trim($eventId)));
+    }
+
+    public function encodeEventReference(string $eventId, string $relayHint): string
+    {
+        // The library's nevent factory requires a kind. Reference tags only
+        // provide the exact ID and optional relay, so encode those TLVs alone.
+        $bytes = Bech32::encodeTLV([Bech32::fromHexToBytes($eventId)], Bech32::fromRelaysToBytes([$relayHint]));
+        $checksum = new Checksum('nevent', Bits::encode($bytes));
+
+        return $checksum(static fn (string $encoded, int $word): string => $encoded . Bech32::BECH32_CHARSET[$word]);
     }
 
     public function encodeNpub(string $pubkey): string

@@ -55,7 +55,8 @@ export default class extends Controller {
             if (coordinate && !matchesTarget(result.event, coordinate)) throw new Error('Pinned event does not match its coordinate');
             this.renderEvent(result.event);
             this.statusTarget.textContent = this.labelsValue.found;
-            if (this.kindsValue.includes(result.event.kind)) {
+            const protectedArticle = result.event.kind === 30023 && result.event.tags.some(tag => tag[0] === '-');
+            if (this.kindsValue.includes(result.event.kind) && !protectedArticle) {
                 this.upload?.abort();
                 const upload = new AbortController();
                 this.upload = upload;

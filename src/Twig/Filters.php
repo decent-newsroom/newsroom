@@ -22,6 +22,7 @@ class Filters extends AbstractExtension
             new TwigFilter('linkify', [$this, 'linkify'], ['is_safe' => ['html']]),
             new TwigFilter('mentionify', [$this, 'mentionify'], ['is_safe' => ['html']]),
             new TwigFilter('nEncode', [$this, 'nEncode']),
+            new TwigFilter('neventEncodeOrNull', [$this, 'neventEncodeOrNull']),
             new TwigFilter('naddrEncode', [$this, 'naddrEncode']),
             new TwigFilter('naddrEncodeCoordinate', [$this, 'naddrEncodeCoordinate']),
             new TwigFilter('naddrEncodeCoordinateOrNull', [$this, 'naddrEncodeCoordinateOrNull']),
@@ -92,6 +93,21 @@ class Filters extends AbstractExtension
         }
     }
 
+    public function neventEncodeOrNull(mixed $eventId, mixed $relayHint = null): ?string
+    {
+        if (!is_string($eventId) || preg_match('/^[0-9a-f]{64}$/iD', $eventId) !== 1) {
+            return null;
+        }
+
+        $nip19 = new NostrNip19Service();
+        $eventId = strtolower($eventId);
+        if (is_string($relayHint) && preg_match('/^[\x21-\x7e]{1,255}$/D', $relayHint) === 1) {
+            return $nip19->encodeEventReference($eventId, $relayHint);
+        }
+
+        return $nip19->encodeNote($eventId);
+    }
+
     /**
      * @throws Exception
      */
@@ -159,8 +175,13 @@ class Filters extends AbstractExtension
         }
 
         try {
-            $encoded = $this->naddrEncodeCoordinate($coordinate, is_string($relayHint) ? $relayHint : null);
-            $decoded = (new NostrNip19Service())->decode($encoded);
+            $relays = array_values(array_filter(
+                is_array($relayHint) ? $relayHint : [$relayHint],
+                static fn (mixed $relay): bool => is_string($relay) && preg_match('/^[\x21-\x7e]{1,255}$/D', $relay) === 1,
+            ));
+            $nip19 = new NostrNip19Service();
+            $encoded = $nip19->encodeAddr($parts[1], $parts[2], (int) $kind, $relays);
+            $decoded = $nip19->decode($encoded);
             if (($decoded['kind'] ?? null) !== (int) $kind
                 || ($decoded['pubkey'] ?? null) !== strtolower($parts[1])
                 || ($decoded['identifier'] ?? null) !== $parts[2]) {

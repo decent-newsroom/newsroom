@@ -48,7 +48,7 @@ final readonly class ArticlePageLoader
         ], ['createdAt' => 'DESC']);
 
         if (!$article instanceof Article) {
-            return ArticlePageResult::notFound('reading_list_editor.article.not_found', $slug);
+            return ArticlePageResult::notFound('reading_list_editor.article.not_found', $slug, $pubkey);
         }
 
         if ($article->isEssayistExclusive() && !$this->articleAccess->canViewEssayistExclusive($viewer, $article)) {

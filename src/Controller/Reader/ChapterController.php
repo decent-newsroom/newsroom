@@ -59,11 +59,16 @@ class ChapterController extends AbstractController
             $chapter = $booksChapterLookup->findLocally($pubkey, $identifier);
         }
         if (!$chapter instanceof Event) {
-            return $this->render('chapter/loading.html.twig', [
+            $response = $this->render('chapter/loading.html.twig', [
                 'naddr' => $naddr,
                 'coordinate' => $kind . ':' . $pubkey . ':' . $identifier,
                 'relayHints' => $relays,
+                'canFetch' => $this->access->canFetchAddress($kind, $pubkey, $identifier),
             ]);
+            $response->setPrivate();
+            $response->headers->addCacheControlDirective('no-store');
+
+            return $response;
         }
 
         $firstIdentifier = null;

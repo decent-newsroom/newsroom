@@ -701,6 +701,32 @@ final class DefaultControllerNostrPreviewTest extends TestCase
         self::assertStringContainsString('Preview for kind 30078 not yet supported.', $response->getContent());
     }
 
+    public function testMissingPublicationIndexLinksToItsOriginalAddress(): void
+    {
+        $reference = ['kind' => 30040, 'pubkey' => self::AUTHOR, 'identifier' => '', 'relays' => ['wss://relay.example.com']];
+        $events = $this->createMock(EventRepository::class);
+        $events->expects(self::exactly(2))->method('findByNaddr')->with(30040, self::AUTHOR, '')->willReturn(null);
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->method('getRepository')->with(Event::class)->willReturn($events);
+        $controller = new class extends DefaultController {
+            protected function render(string $view, array $parameters = [], ?Response $response = null): Response
+            {
+                TestCase::assertSame('event_workspace/_api_missing_event.html.twig', $view);
+
+                return new Response($parameters['identifier']);
+            }
+        };
+
+        $response = $this->invokeNaddr($reference, $entityManager, $controller);
+        self::assertSame(
+            (new NostrNip19Service())->encodeAddr(self::AUTHOR, '', 30040, $reference['relays']),
+            $response->getContent(),
+        );
+        $denied = $this->invokeNaddr($reference, $entityManager, eventPreviewAccess: $this->accessPolicy(false));
+        self::assertStringContainsString('Event not found locally.', $denied->getContent());
+        self::assertStringNotContainsString('<a ', $denied->getContent());
+    }
+
     public function testExactEventPreviewUsesSharedPresentationAndKeepsOrderedOccurrences(): void
     {
         $event = new Event();
@@ -776,18 +802,17 @@ final class DefaultControllerNostrPreviewTest extends TestCase
         );
     }
 
-    public function testMissingExactEventRetainsSuccessfulHtmlFragmentResponse(): void
+    public function testMissingLegacyExactEventOffersAnExactNoteLink(): void
     {
         $repository = $this->createMock(EventRepository::class);
         $repository->expects(self::once())
             ->method('findOneBy')
             ->with(['id' => self::EVENT_ID])
             ->willReturn(null);
+        $articles = $this->createMock(ArticleRepository::class);
+        $articles->expects(self::once())->method('findOneBy')->with(['eventId' => self::EVENT_ID])->willReturn(null);
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->expects(self::once())
-            ->method('getRepository')
-            ->with(Event::class)
-            ->willReturn($repository);
+        $entityManager->method('getRepository')->willReturnMap([[Event::class, $repository], [Article::class, $articles]]);
 
         $requestStack = new RequestStack();
         $requestStack->push(new Request(content: json_encode([
@@ -796,7 +821,15 @@ final class DefaultControllerNostrPreviewTest extends TestCase
             'decoded' => ['id' => self::EVENT_ID],
         ], JSON_THROW_ON_ERROR)));
 
-        $response = (new DefaultController())->nostrPreview(
+        $controller = new class extends DefaultController {
+            protected function render(string $view, array $parameters = [], ?Response $response = null): Response
+            {
+                TestCase::assertSame('event_workspace/_api_missing_event.html.twig', $view);
+
+                return new Response($parameters['identifier']);
+            }
+        };
+        $response = $controller->nostrPreview(
             $requestStack,
             $entityManager,
             $this->createMock(LoggerInterface::class),
@@ -807,7 +840,7 @@ final class DefaultControllerNostrPreviewTest extends TestCase
         );
 
         self::assertSame(200, $response->getStatusCode());
-        self::assertStringContainsString('Event not found locally.', $response->getContent());
+        self::assertSame((new NostrNip19Service())->encodeNote(self::EVENT_ID), $response->getContent());
     }
 
     public function testPartialExactEventStillRendersSharedGenericIdentity(): void

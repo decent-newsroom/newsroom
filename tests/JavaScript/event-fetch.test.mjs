@@ -148,6 +148,23 @@ test('address uses exact d and newest timestamp then lowest id', async () => {
     assert.equal(result.event.id, 'e'.repeat(64));
 });
 
+test('raw article coordinates preserve empty and long literal identifiers', async () => {
+    for (const identifier of ['', `  literal%2F:slug:${'é'.repeat(130)}  `]) {
+        const fixture = await utilityFixture({
+            onSend: (socket, frame) => queueMicrotask(() => {
+                assert.deepEqual(frame[2].kinds, [30023]);
+                assert.deepEqual(frame[2].authors, [author]);
+                assert.deepEqual(frame[2]['#d'], [identifier]);
+                socket.receive(['EVENT', frame[1], makeEvent({ kind: 30023, tags: [['d', identifier]] })]);
+                socket.receive(['EOSE', frame[1]]);
+            }),
+        });
+        const result = await fixture.api.fetchEvent(`30023:${author}:${identifier}`, new AbortController().signal);
+        assert.equal(result.status, 'found');
+        assert.equal(result.event.tags[0][1], identifier);
+    }
+});
+
 test('AUTH is relay-bound and validates signer identity, and no signer is visible', async () => {
     let signedTags;
     const signer = {
@@ -519,6 +536,18 @@ test('unsupported index kinds remain readable without an enrichment request', as
     const fixture = await controllerFixture(async () => ({ status: 'found', event: makeEvent({ kind: 22242 }) }),
         () => { uploads++; });
     await fixture.controller.fetch();
+    assert.equal(fixture.controller.statusTarget.textContent, 'found');
+    assert.equal(uploads, 0);
+});
+
+test('protected articles are previewed without uploading them', async () => {
+    let uploads = 0;
+    const event = makeEvent({ kind: 30023, tags: [['d', 'story'], ['-']] });
+    const fixture = await controllerFixture(async () => ({ status: 'found', event }), () => { uploads++; });
+    fixture.controller.kindsValue = [30023];
+
+    await fixture.controller.fetch();
+
     assert.equal(fixture.controller.statusTarget.textContent, 'found');
     assert.equal(uploads, 0);
 });

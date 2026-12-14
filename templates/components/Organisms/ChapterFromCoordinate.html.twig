@@ -7,6 +7,12 @@
                 <p class="placeholder-meta">
                     <small>{{ coordinate }}</small>
                 </p>
+                {% if not mag and parsedKind == '30041' %}
+                    {% set naddr = coordinate|naddrEncodeCoordinateOrNull(relayHints) ?: coordinate|naddrEncodeCoordinateOrNull %}
+                    {% if naddr %}
+                        <a href="{{ path('chapter', {naddr: naddr}) }}" data-turbo-frame="_top">{{ 'event_fetch.action'|trans }}</a>
+                    {% endif %}
+                {% endif %}
             </div>
         </div>
     {% elseif error %}

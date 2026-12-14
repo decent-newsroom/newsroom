@@ -22,6 +22,10 @@
             {% endif %}
         </section>
 
+        {% if fetchIdentifier|default(null) is not null %}
+            {% include 'event/_browser_fetch.html.twig' with {identifier: fetchIdentifier} only %}
+        {% endif %}
+
         {% if not localOnly|default(false) %}
         <section class="search-section">
             <twig:SearchComponent :query="searchQuery" />

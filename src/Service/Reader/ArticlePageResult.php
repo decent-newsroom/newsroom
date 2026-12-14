@@ -33,6 +33,7 @@ final readonly class ArticlePageResult
         public ?string $notFoundMessage = null,
         public ?string $searchQuery = null,
         public ?string $markdown = null,
+        public ?string $missingPubkey = null,
     ) {
     }
 
@@ -83,12 +84,13 @@ final readonly class ArticlePageResult
         return new self(status: self::STATUS_READY, markdown: $content);
     }
 
-    public static function notFound(string $message, string $searchQuery): self
+    public static function notFound(string $message, string $searchQuery, ?string $missingPubkey = null): self
     {
         return new self(
             status: self::STATUS_NOT_FOUND,
             notFoundMessage: $message,
             searchQuery: $searchQuery,
+            missingPubkey: $missingPubkey,
         );
     }
 

@@ -117,6 +117,18 @@ final class BrowserEventEnrichmentTest extends TestCase
         self::assertSame('invalid', $this->service->enrich($event)['status']);
     }
 
+    public function testProtectedArticleCannotBeStoredThroughBrowserEnrichment(): void
+    {
+        $event = $this->signer->signWithPrivateKey(
+            KindsEnum::LONGFORM->value, [['d', 'slug'], ['-']], 'protected', str_repeat('0', 63) . '1',
+        )->toArray();
+        $this->events->expects(self::never())->method('find');
+        $this->projector->expects(self::never())->method('projectEventFromNostrEvent');
+        $this->articles->expects(self::never())->method('project');
+
+        self::assertSame(['id' => $event['id'], 'status' => 'unsupported'], $this->service->enrich($event));
+    }
+
     public function testPublicKindAllowlistAndExcludedKindsAreExplicit(): void
     {
         $allowed = EventEnrichmentController::SUPPORTED_KINDS;

@@ -7,6 +7,9 @@
         <section class="event-loading">
             <h2>{{ 'chapter.local_missing.title'|trans }}</h2>
             <p>{{ 'chapter.local_missing.detail'|trans }}</p>
+            {% if canFetch %}
+                {% include 'event/_browser_fetch.html.twig' with {identifier: naddr} only %}
+            {% endif %}
             <a href="{{ path('home') }}">{{ 'chapter.loading.return_home'|trans }}</a>
         </section>
     </div>

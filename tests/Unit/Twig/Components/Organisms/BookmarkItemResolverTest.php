@@ -86,7 +86,7 @@ final class BookmarkItemResolverTest extends KernelTestCase
         $this->assertRemove($html, 'e', self::ID);
     }
 
-    public function testMissingEventShowsLocalAbsenceWithoutFetchOrPersistence(): void
+    public function testMissingEventLinksToExactRelayFetchWithoutFetchingOrPersistingOnRender(): void
     {
         $events = $this->createMock(EventRepository::class);
         // No NostrEmbed (and therefore no second lookup) for a missing e.
@@ -97,6 +97,10 @@ final class BookmarkItemResolverTest extends KernelTestCase
         $html = $this->render($resolver, $events);
         self::assertNull($resolver->event);
         self::assertStringContainsString('Not available locally', $html);
+        self::assertSame(1, preg_match('~href="/e/(nevent1[a-z0-9]+)"~', $html, $link));
+        $decoded = (new NostrNip19Service())->decode($link[1]);
+        self::assertSame(self::ID, $decoded['event_id']);
+        self::assertSame([self::RELAY], $decoded['relays']);
         self::assertStringNotContainsString('data-action="live#action"', $html);
         self::assertStringNotContainsString('data-live-action-param="fetchEvent"', $html);
         self::assertFalse(method_exists($resolver, 'fetchEvent'));
@@ -123,6 +127,7 @@ final class BookmarkItemResolverTest extends KernelTestCase
         $html = $this->render($resolver, $events);
 
         self::assertStringContainsString('Failed to load event', $html);
+        self::assertStringNotContainsString('href="/e/', $html);
         self::assertStringNotContainsString('nostr--deferred-embed', $html);
         $this->assertRemove($html, 'e', self::ID);
     }
@@ -594,6 +599,7 @@ final class BookmarkItemResolverTestKernel extends Kernel
     private function configureRoutes(RoutingConfigurator $routes): void
     {
         $routes->add('topics', '/topics/{tag}');
+        $routes->add('nevent', '/e/{nevent}');
         $routes->add('api_bookmarks_publish', '/api/bookmarks/publish');
     }
 

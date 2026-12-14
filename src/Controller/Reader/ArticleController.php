@@ -4,7 +4,10 @@ namespace App\Controller\Reader;
 
 use App\Entity\Article;
 use App\Enum\KindsEnum;
+use App\Repository\EventRepository;
 use App\Service\ArticlePublicationIndexer;
+use App\Service\EventWorkspace\EventPreviewAccessPolicy;
+use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
 use App\Service\Reader\ArticleAccessService;
 use App\Service\Reader\ArticlePageLoader;
 use App\Service\Reader\ContentAuthorAccessPolicy;
@@ -17,6 +20,7 @@ use App\Service\Cache\RedisCacheService;
 use App\Util\CommonMark\Converter;
 use nostriphant\NIP19\Bech32;
 use nostriphant\NIP19\Bits;
+use nostriphant\NIP19\Data\NAddr;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use App\Service\Nostr\NostrKeyService;
@@ -99,6 +103,9 @@ class ArticleController  extends AbstractController
             $empty = $address['identifier'] === '';
             $route = $isDraft ? ($empty ? 'author-draft-empty' : 'author-draft-slug') : ($empty ? 'author-article-empty' : 'author-article-slug');
             $parameters = $empty ? ['npub' => $npub] : ['npub' => $npub, 'slug' => $address['identifier']];
+            if (!$isDraft && !empty($address['relays'])) {
+                $parameters['source'] = $naddr;
+            }
             return $this->redirectToRoute($route, $parameters);
         }
         return $this->redirectToRoute('nevent', ['nevent' => $naddr]);
@@ -445,11 +452,19 @@ class ArticleController  extends AbstractController
         LoggerInterface $logger,
         RedisCacheService $metadata,
         Converter $converter,
+        EventPreviewAccessPolicy $previewAccess,
+        EventRepository $events,
         $npub = null,
         $vanity = null
     ): Response
     {
-        $resolved = $this->resolveVanityOrRedirect($npub, $vanity, 'author-vanity-article-slug', ['slug' => $slug], $metadata, $converter);
+        $source = $request->query->all()['source'] ?? null;
+        $source = is_string($source) && str_starts_with($source, 'naddr1') ? $source : null;
+        $parameters = ['slug' => $slug];
+        if ($source !== null) {
+            $parameters['source'] = $source;
+        }
+        $resolved = $this->resolveVanityOrRedirect($npub, $vanity, 'author-vanity-article-slug', $parameters, $metadata, $converter);
         if ($resolved instanceof Response) {
             return $resolved;
         }
@@ -463,11 +478,18 @@ class ArticleController  extends AbstractController
         }
 
         if ($page->isNotFound()) {
+            $kind = KindsEnum::LONGFORM->value;
+            $pubkey = $page->missingPubkey;
+            $fetchIdentifier = $pubkey !== null && $this->canFetchMissingArticle($pubkey, $slug, $previewAccess, $events, $logger)
+                ? ($this->matchingArticleSource($source, $pubkey, $slug) ?? "$kind:$pubkey:$slug")
+                : null;
+            $response = new Response(status: Response::HTTP_NOT_FOUND, headers: ['Cache-Control' => 'private, no-store']);
             return $this->renderLocally('pages/article_not_found.html.twig', [
                 ...$page->notFoundTemplateParameters(),
                 'localOnly' => true,
                 'translateMessage' => true,
-            ], $metadata, $converter, new Response(status: Response::HTTP_NOT_FOUND));
+                'fetchIdentifier' => $fetchIdentifier,
+            ], $metadata, $converter, $response);
         }
 
         if ($page->requiresAccess()) {
@@ -499,6 +521,58 @@ class ArticleController  extends AbstractController
             ]);
             throw $e;
         }
+    }
+
+    private function canFetchMissingArticle(string $pubkey, string $slug, EventPreviewAccessPolicy $access, EventRepository $events, LoggerInterface $logger): bool
+    {
+        $kind = KindsEnum::LONGFORM->value;
+        if (!$access->canFetchAddress($kind, $pubkey, $slug)) {
+            return false;
+        }
+
+        try {
+            $event = $events->findByNaddr($kind, $pubkey, $slug);
+        } catch (\Throwable $exception) {
+            $logger->error('Could not check the local event before offering article fetch.', ['exception' => $exception]);
+
+            return false;
+        }
+
+        if ($event === null) {
+            return true;
+        }
+
+        $tags = $event->getTags();
+        foreach ($tags as $tag) {
+            // Protected longform may require Essayist access. A raw event
+            // alone cannot establish entitlement without its projection.
+            if (($tag[0] ?? null) === '-') {
+                return false;
+            }
+        }
+
+        return !EventWorkspaceScopePolicy::isScoped($tags) && $access->isReadable($event);
+    }
+
+    private function matchingArticleSource(?string $source, string $pubkey, string $slug): ?string
+    {
+        if ($source === null) {
+            return null;
+        }
+
+        try {
+            $this->validateNaddrTlv($source);
+            $data = (new Bech32($source))->data;
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return $data instanceof NAddr
+            && (int) $data->kind === KindsEnum::LONGFORM->value
+            && strtolower($data->pubkey) === $pubkey
+            && $data->identifier === $slug
+            ? $source
+            : null;
     }
 
     private function prefersMarkdown(Request $request): bool

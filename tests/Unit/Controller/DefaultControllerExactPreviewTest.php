@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Controller;
 
 use App\Controller\DefaultController;
 use App\Entity\Article;
+use App\Entity\DeletedEvent;
 use App\Entity\Event;
 use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
@@ -39,6 +40,7 @@ use Symfony\Component\Security\Core\User\UserInterface;
 use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
 use Twig\TwigFilter;
+use Twig\TwigFunction;
 use Innis\Nostr\Core\Domain\Service\SignatureServiceInterface;
 
 final class DefaultControllerExactPreviewTest extends TestCase
@@ -141,11 +143,64 @@ final class DefaultControllerExactPreviewTest extends TestCase
         }
     }
 
-    public function testMissingOrWrongRevisionNeverFallsForwardToCoordinateOrProjection(): void
+    public function testMismatchedLocalRevisionDoesNotOfferBrowserFetch(): void
     {
-        foreach ([null, $this->event(id: self::OTHER)] as $event) {
-            $response = $this->preview(self::browserPayload('nevent'), $event);
-            self::assertStringContainsString('Event not found locally.', $response->getContent());
+        $response = $this->preview(self::browserPayload('nevent'), $this->event(id: self::OTHER));
+        self::assertStringContainsString('Event not found locally.', $response->getContent());
+        self::assertStringNotContainsString('<a ', $response->getContent());
+    }
+
+    /** @dataProvider browserFetchReferences */
+    public function testMissingExactEventLinksToItsOriginalReference(string $type): void
+    {
+        $payload = self::browserPayload($type, kind: 1);
+        $payload['decoded']['id'] = self::OTHER;
+        $response = $this->preview($payload, missingProjectionLookup: true);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString('event_workspace.target.missing', $response->getContent());
+        self::assertStringContainsString('href="/e/' . $payload['identifier'] . '"', $response->getContent());
+        self::assertStringContainsString('event_fetch.action', $response->getContent());
+    }
+
+    public static function browserFetchReferences(): iterable
+    {
+        yield ['note'];
+        yield ['nevent'];
+    }
+
+    public function testUnrelatedDeletionDoesNotBlockExactFetch(): void
+    {
+        $response = $this->preview(self::browserPayload('nevent', kind: 1), denial: 'unrelated tombstone',
+            missingProjectionLookup: true);
+
+        self::assertStringContainsString('event_fetch.action', $response->getContent());
+    }
+
+    public function testExactIdWithoutAuthorDoesNotTrustAnUnverifiedDeletion(): void
+    {
+        $response = $this->preview(self::browserPayload(), denial: 'unread tombstone', missingProjectionLookup: true);
+
+        self::assertStringContainsString('event_fetch.action', $response->getContent());
+    }
+
+    /** @dataProvider browserFetchDenials */
+    public function testMissingExactEventWithoutLocalAccessNeverLinksToFetch(string $denial): void
+    {
+        $payload = self::browserPayload('nevent', kind: $denial === 'draft' ? 30024 : 1);
+        $projection = $denial === 'projection' ? $this->article()->setEssayistExclusive(true) : null;
+        $response = $this->preview($payload, article: $projection, denial: $denial, viewer: 'user',
+            missingProjectionLookup: $projection !== null);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString('Event not found locally.', $response->getContent());
+        self::assertStringNotContainsString('<a ', $response->getContent());
+    }
+
+    public static function browserFetchDenials(): iterable
+    {
+        foreach (['draft', 'projection', 'exact tombstone', 'author', 'hinted author mute', 'tombstone lookup failure'] as $denial) {
+            yield $denial => [$denial];
         }
     }
 
@@ -243,10 +298,10 @@ final class DefaultControllerExactPreviewTest extends TestCase
         }
     }
 
-    private static function browserPayload(string $type = 'note'): array
+    private static function browserPayload(string $type = 'note', int $kind = 30024): array
     {
         $bech = $type === 'note' ? (string) Bech32::note(self::ID) : (string) Bech32::nevent(
-            id: self::ID, relays: ['wss://untrusted.invalid'], author: self::OTHER, kind: 30024,
+            id: self::ID, relays: ['wss://untrusted.invalid'], author: self::OTHER, kind: $kind,
         );
         return ['identifier' => $bech, 'type' => $type, 'decoded' => ['bech' => $bech, 'type' => $type]];
     }
@@ -278,6 +333,7 @@ final class DefaultControllerExactPreviewTest extends TestCase
         bool $invalid = false,
         string $denial = '',
         string $viewer = 'anonymous',
+        bool $missingProjectionLookup = false,
     ): Response {
         $events = $this->createMock(EventRepository::class);
         $events->expects(self::never())->method('findByNaddr');
@@ -291,7 +347,7 @@ final class DefaultControllerExactPreviewTest extends TestCase
         $projectionExpected = !$invalid && $event?->getId() === self::ID && $event?->getKind() === 30023
             && !in_array($denial, ['author', 'tombstone', 'hidden', 'mute', 'mute failure', 'event lookup failure'], true)
             && ($event->getTags()[0][1] ?? null) === 'article';
-        $projectionLookup = $articles->expects($projectionExpected ? self::once() : self::never())->method('findOneBy')
+        $projectionLookup = $articles->expects($projectionExpected || $missingProjectionLookup ? self::once() : self::never())->method('findOneBy')
             ->with(['eventId' => self::ID]);
         if ($denial === 'projection lookup failure') {
             $projectionLookup->willThrowException(new \RuntimeException('Projection unavailable'));
@@ -311,13 +367,26 @@ final class DefaultControllerExactPreviewTest extends TestCase
         }
         $deletions = $this->createMock(DeletedEventRepository::class);
         $deletions->method('isSuppressed')->willReturn($denial === 'tombstone');
+        if ($denial === 'tombstone lookup failure') {
+            $deletions->method('findByTargetRef')->willThrowException(new \RuntimeException('Tombstone database unavailable'));
+        } elseif (in_array($denial, ['exact tombstone', 'unrelated tombstone'], true)) {
+            $deletions->expects(self::once())->method('findByTargetRef')->with(self::ID)->willReturn(
+                (new DeletedEvent())->setPubkey($denial === 'exact tombstone' ? self::OTHER : self::AUTHOR),
+            );
+        } elseif ($denial === 'unread tombstone') {
+            $deletions->expects(self::never())->method('findByTargetRef');
+        }
         $hidden = $this->createMock(HiddenCoordinateRepository::class);
         $hidden->method('isHidden')->willReturn($denial === 'hidden');
         $mutes = $this->createMock(UserMuteListService::class);
         if ($denial === 'mute failure') {
             $mutes->method('getMutedPubkeysStrict')->willThrowException(new \RuntimeException('Mutes unavailable'));
         } else {
-            $mutes->method('getMutedPubkeysStrict')->willReturn($denial === 'mute' ? [self::AUTHOR] : []);
+            $mutes->method('getMutedPubkeysStrict')->willReturn(match ($denial) {
+                'mute' => [self::AUTHOR],
+                'hinted author mute' => [self::OTHER],
+                default => [],
+            });
         }
         $security = $this->createMock(Security::class);
         if ($viewer !== 'anonymous') {
@@ -343,6 +412,7 @@ final class DefaultControllerExactPreviewTest extends TestCase
                 $twig = new Environment(new FilesystemLoader(dirname(__DIR__, 3) . '/templates'), ['strict_variables' => true]);
                 $twig->addGlobal('app', ['user' => null]);
                 $twig->addFilter(new TwigFilter('trans', static fn (string $key, array $parameters = []): string => strtr($key, $parameters)));
+                $twig->addFunction(new TwigFunction('path', static fn (string $name, array $parameters): string => '/e/' . $parameters['nevent']));
                 return new Response($twig->render($view, $parameters));
             }
         };

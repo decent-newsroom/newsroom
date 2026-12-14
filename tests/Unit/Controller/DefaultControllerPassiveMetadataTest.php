@@ -266,6 +266,41 @@ final class DefaultControllerPassiveMetadataTest extends TestCase
         self::assertFalse($htmlCache->getItem('article_event-id')->isHit());
     }
 
+    public function testMissingMagazineArticleFollowsItsExactPublicAddressAndRelayHint(): void
+    {
+        $categoryCoordinate = '30040:' . self::AUTHOR . ':category';
+        $articleCoordinate = '30023:' . self::MEMBER . ':story';
+        $relay = 'wss://hint.example.com';
+        $magazine = new Event();
+        $magazine->setTags([['a', $categoryCoordinate]]);
+        $category = new Event();
+        $category->setTags([['a', $articleCoordinate, $relay]]);
+        $metadata = $this->createMock(RedisCacheService::class);
+        $metadata->method('getMagazineIndexLocally')->with('book')->willReturn($magazine);
+        $articles = $this->createMock(ArticleRepository::class);
+        $articles->expects(self::once())->method('findOneBy')->with(['pubkey' => self::MEMBER, 'slug' => 'story'])->willReturn(null);
+        $events = $this->createMock(EventRepository::class);
+        $events->expects(self::once())->method('findByCoordinates')->with([$categoryCoordinate])
+            ->willReturn([$categoryCoordinate => $category]);
+        $em = $this->createMock(EntityManagerInterface::class);
+        $em->method('getRepository')->willReturnCallback(static fn (string $class) => $class === Article::class ? $articles : $events);
+        $controller = new class extends PassiveMetadataCaptureController {
+            protected function generateUrl(string $route, array $parameters = [], int $referenceType = 1): string
+            {
+                $this->parameters = $parameters;
+                return '/' . $route;
+            }
+        };
+
+        $response = $controller->magArticle('book', 'category', 'story', $metadata, new ArrayAdapter(), $em,
+            $this->createMock(Converter::class), new NullLogger(), new NostrEventParser());
+
+        self::assertSame('/article-naddr', $response->headers->get('Location'));
+        self::assertSame([
+            'pubkey' => self::MEMBER, 'identifier' => 'story', 'kind' => 30023, 'relays' => [$relay],
+        ], (new NostrNip19Service())->decode($controller->parameters['naddr']));
+    }
+
     private function metadata(array $cached = [], bool $magazine = false): RedisCacheService
     {
         $pool = new ArrayAdapter();
