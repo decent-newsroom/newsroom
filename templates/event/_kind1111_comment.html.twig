@@ -100,7 +100,7 @@
 <div class="event-content comment-content">
     <twig:Atoms:Content :content="event.content" />
 </div>
-{% include 'partial/_gallery.html.twig' with {event: event, isEmbed: false} %}
+{% include 'partial/_gallery.html.twig' with {event: event, isEmbed: false, hideWhenEmpty: true} %}
 
 {# ── "In thread" – root, only if different from the parent ─────── #}
 {% if not parentIsRoot and rootReferenceType is not null %}

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Twig;
 
 use App\Service\Nostr\NostrNip19Service;
+use App\Twig\Components\Molecules\PictureGallery;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -190,7 +191,27 @@ final class CommentContextTemplateTest extends KernelTestCase
         self::assertStringContainsString('external:identity', $html);
         self::assertStringNotContainsString('href="external:identity"', $html);
         self::assertStringContainsString('<div>comment body</div>', $html);
+        self::assertStringNotContainsString('picture-gallery', $html);
         self::assertStringNotContainsString('data-controller="nostr--deferred-embed"', $html);
+    }
+
+    public function testCommentWithAnImageRendersItsGallery(): void
+    {
+        $html = $this->render([
+            ['imeta', 'url https://example.test/attachment.png', 'm image/png'],
+        ]);
+
+        self::assertStringContainsString('class="picture-gallery"', $html);
+        self::assertStringContainsString('src="https://example.test/attachment.png"', $html);
+    }
+
+    public function testCommentWithoutImagesRetainsItsContentWarning(): void
+    {
+        $html = $this->render([['content-warning', 'Spoilers']]);
+
+        self::assertStringContainsString('class="content-warning"', $html);
+        self::assertStringContainsString('Spoilers', $html);
+        self::assertStringNotContainsString('picture-gallery', $html);
     }
 
     public function testUnsafeExternalIdentityIsRenderedAsTextInParentAndRoot(): void
@@ -299,6 +320,7 @@ final class CommentContextTemplateTestKernel extends Kernel
         $services->set(\App\Twig\Filters::class)->autowire()->autoconfigure();
         $services->set(CommentContextEmbedFixture::class)->autowire()->autoconfigure();
         $services->set(CommentContextContentFixture::class)->autowire()->autoconfigure();
+        $services->set(PictureGallery::class)->autowire()->autoconfigure();
         $services->set(CommentContextTemplateExtension::class)->autowire()->autoconfigure();
     }
 

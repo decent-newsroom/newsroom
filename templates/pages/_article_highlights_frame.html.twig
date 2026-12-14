@@ -38,6 +38,11 @@
                             <mark class="highlight-mark-compact">{{ highlight.content }}</mark>
                         {% endif %}
                     </div>
+                    {% if highlight.id|default('') matches '/^[0-9a-f]{64}$/iD' %}
+                        <a class="highlight-card-compact__permalink" href="{{ path('nevent', {nevent: highlight.id|nEncode}) }}" data-turbo-frame="_top">
+                            {{ 'highlights.open_highlight'|trans }}
+                        </a>
+                    {% endif %}
                 </div>
             {% endfor %}
         </div>

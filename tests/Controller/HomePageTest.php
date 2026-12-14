@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace App\Tests\Controller;
 
 use App\Dto\UserMetadata;
+use App\Entity\Article;
+use App\Entity\Event;
+use App\Service\Cache\RedisCacheService;
 use App\Service\Nostr\NostrKeyService;
+use App\Service\Nostr\NostrNip19Service;
 use App\Service\Reader\FeaturedWritersRecommendations;
 use App\Util\ForumTopics;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -84,6 +88,58 @@ final class HomePageTest extends WebTestCase
         self::assertSelectorNotExists('#home-stream-content');
         self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('private'));
         self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('no-store'));
+    }
+
+    /** @dataProvider recentActivitySources */
+    public function testRecentActivityRendersExcerptsAndLinksToTheirSources(string $slug, bool $exactSource): void
+    {
+        self::bootKernel();
+        $container = static::getContainer();
+        $pubkey = str_repeat('a', 64);
+        $nip19 = new NostrNip19Service();
+        $sourceId = str_repeat('b', 64);
+        $sourceAddress = $nip19->encodeAddr($pubkey, 'source', 30023);
+        $author = $this->createMock(RedisCacheService::class);
+        $author->expects(self::exactly(2))->method('getMetadata')->with($pubkey, false)
+            ->willReturn(new UserMetadata(name: 'Local writer'));
+        $container->set(RedisCacheService::class, $author);
+
+        $comment = new Event();
+        $comment->setPubkey($pubkey);
+        $comment->setContent('Comment text');
+        $comment->setCreatedAt(1200);
+        $article = (new Article())->setPubkey($pubkey)->setSlug($slug)->setTitle('Discussed article');
+
+        $crawler = new Crawler($container->get(Environment::class)->render('home/_recent_activity.html.twig', [
+            'recentHighlight' => [
+                'id' => str_repeat('c', 64),
+                'pubkey' => $pubkey,
+                'content' => 'A <script>quoted passage</script>',
+                'created_at' => 1300,
+                'event_ref' => $exactSource ? $sourceId : null,
+                'naddr' => $sourceAddress,
+                'article_title' => 'Source article',
+            ],
+            'recentComment' => ['event' => $comment, 'article' => $article],
+        ]));
+
+        self::assertSame('A <script>quoted passage</script>', $crawler->filter('blockquote')->text());
+        self::assertCount(0, $crawler->filter('script'));
+        self::assertCount(2, $crawler->filter('time[datetime]'));
+        self::assertSame('Local writer', $crawler->filter('.recent-activity__byline a')->first()->text());
+        $links = $crawler->filter('a.recent-activity__source[data-turbo-frame="_top"]');
+        self::assertCount(2, $links);
+        self::assertSame('/e/' . ($exactSource ? $nip19->encodeNote($sourceId) : $sourceAddress), $links->first()->attr('href'));
+        self::assertSame($exactSource ? 'View source' : 'Source article View source', $links->first()->text());
+        self::assertSame('Discussed article Read the discussion', $links->last()->text());
+        $articlePath = $slug === '' ? '/d-empty' : '/d/' . $slug;
+        self::assertSame('/p/' . $nip19->encodeNpub($pubkey) . $articlePath . '#article-comments', $links->last()->attr('href'));
+    }
+
+    public static function recentActivitySources(): iterable
+    {
+        yield 'exact highlight source and named article' => ['article', true];
+        yield 'addressable highlight source and empty article slug' => ['', false];
     }
 
     public function testFeaturedPackCardsRenderInsideTheHomeStream(): void

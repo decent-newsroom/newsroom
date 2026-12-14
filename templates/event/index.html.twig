@@ -2,7 +2,7 @@
 
 {% block stylesheets %}
     {{ parent() }}
-    {% if event.kind == 9802 or hasHighlightOp|default(false) %}
+    {% if hasHighlightOp|default(false) %}
         <meta name="turbo-cache-control" content="no-cache">
     {% endif %}
 {% endblock %}
@@ -142,42 +142,6 @@
             {% include 'event/_kind39089_followPack.html.twig' %}
         {% elseif event.kind == 1111 %}
             {% include 'event/_kind1111_comment.html.twig' %}
-        {% elseif event.kind == 9802 %}
-            {% set highlightContext = null %}
-            {% set highlightArticleRef = null %}
-            {% set highlightArticleTitle = null %}
-            {% set highlightUrl = null %}
-
-            {% for tag in event.tags %}
-                {% if tag[0] in ['a', 'A'] and highlightArticleRef is null and tag[1] is defined %}
-                    {% set highlightArticleRef = tag[1] %}
-                {% elseif tag[0] == 'context' and highlightContext is null and tag[1] is defined %}
-                    {% set highlightContext = tag[1] %}
-                {% elseif tag[0] == 'title' and highlightArticleTitle is null and tag[1] is defined %}
-                    {% set highlightArticleTitle = tag[1] %}
-                {% elseif tag[0] == 'r' and highlightUrl is null and tag[1] is defined %}
-                    {% set highlightUrl = tag[1] %}
-                {% endif %}
-            {% endfor %}
-
-            {% set highlight = {
-                content: event.content|default(''),
-                context: highlightContext,
-                pubkey: event.pubkey,
-                created_at: event.created_at,
-                event_ref: highlightEventRef|default(null),
-                article_ref: highlightArticleRef,
-                article_title: highlightArticleTitle,
-                url: highlightUrl,
-                naddr: null,
-                preview: null,
-            } %}
-
-            {% if highlightGuestSource is defined and highlightGuestSource is not null %}
-                {% set highlight = highlight|merge(highlightGuestSource) %}
-            {% endif %}
-
-            {% include 'partial/_highlight_feed_card.html.twig' with {highlight: highlight} %}
         {% else %}
             {% if eventPresentation is defined and eventPresentation %}
                 {% include 'event/_workspace_note_body.html.twig' with {presentation: eventPresentation} %}

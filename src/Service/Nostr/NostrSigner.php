@@ -102,6 +102,8 @@ class NostrSigner
      * @param string $comment Optional comment/note
      * @param array $relays Optional list of relays
      * @param array $zapSplits Optional zap splits configuration [['recipient' => hex, 'relay' => url, 'weight' => int]]
+     * @param ?string $eventId Exact event receiving the zap
+     * @param ?int $eventKind Kind of the event receiving the zap
      * @return string JSON-encoded signed zap request
      */
     public function buildZapRequest(
@@ -110,7 +112,9 @@ class NostrSigner
         string $lnurl,
         string $comment = '',
         array $relays = [],
-        array $zapSplits = []
+        array $zapSplits = [],
+        ?string $eventId = null,
+        ?int $eventKind = null,
     ): string {
         $tags = [
             ['p', $recipientPubkey],
@@ -118,9 +122,14 @@ class NostrSigner
             ['lnurl', $lnurl],
         ];
 
-        // Add relays if provided
-        foreach ($relays as $relay) {
-            $tags[] = ['relays', $relay];
+        if ($relays !== []) {
+            $tags[] = ['relays', ...array_values($relays)];
+        }
+        if ($eventId !== null) {
+            $tags[] = ['e', $eventId];
+            if ($eventKind !== null) {
+                $tags[] = ['k', (string) $eventKind];
+            }
         }
 
         // Add zap splits if provided (NIP-57)

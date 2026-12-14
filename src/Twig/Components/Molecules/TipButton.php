@@ -43,6 +43,12 @@ final class TipButton
     #[LiveProp]
     public string $recipientPubkey = '';
 
+    #[LiveProp]
+    public ?string $eventId = null;
+
+    #[LiveProp]
+    public ?int $eventKind = null;
+
     /** Cached recipient lud16 from kind 0 metadata. */
     #[LiveProp]
     public ?string $recipientLud16 = null;
@@ -406,7 +412,9 @@ final class TipButton
                 lnurl: $lnurlInfo->bech32 ?? $lightningTarget,
                 comment: $this->comment,
                 relays: $this->projectRelays,
-                zapSplits: []
+                zapSplits: [],
+                eventId: $this->eventId,
+                eventKind: $this->eventKind,
             );
 
             $this->bolt11 = $this->lnurlResolver->requestInvoice(

@@ -1,3 +1,4 @@
+{% if images is not empty or not hideWhenEmpty %}
 <div {{ attributes.defaults({class: 'picture-gallery', 'data-controller': 'ui--gallery'}) }}>
     {% set gallery %}
         <div class="gallery-view">
@@ -71,3 +72,9 @@
         {{ gallery }}
     {% endif %}
 </div>
+{% elseif sensitive %}
+    <div class="content-warning">
+        <strong>{{ 'event.preview.sensitive'|trans }}</strong>
+        {% if warning %}<p>{{ warning }}</p>{% endif %}
+    </div>
+{% endif %}

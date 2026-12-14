@@ -173,7 +173,8 @@ class HomeFeedController extends AbstractController
             $highlights = array_values(array_filter($highlights, static function (array $highlight) use ($excluded): bool {
                 $pubkey = $highlight['pubkey'] ?? null;
 
-                return is_string($pubkey) && !isset($excluded[strtolower($pubkey)])
+                return is_string($pubkey) && preg_match('/^[0-9a-f]{64}$/iD', $pubkey) === 1
+                    && !isset($excluded[strtolower($pubkey)])
                     && trim((string) ($highlight['content'] ?? '')) !== '';
             }));
             $recentHighlight = $highlightSources->filterAvailableSources($highlights)[0] ?? null;
@@ -197,13 +198,16 @@ class HomeFeedController extends AbstractController
         return $response;
     }
 
-    /** @param array<string, true> $excluded */
+    /**
+     * @param array<string, true> $excluded
+     * @return array{event: Event, article: Article}|null
+     */
     private function recentArticleComment(
         EventRepository $events,
         ArticleRepository $articles,
         EventPreviewAccessPolicy $previewAccess,
         array $excluded,
-    ): ?Event {
+    ): ?array {
         $candidates = $events->findBy(
             ['kind' => KindsEnum::COMMENTS->value],
             ['created_at' => 'DESC', 'id' => 'ASC'],
@@ -253,7 +257,7 @@ class HomeFeedController extends AbstractController
             if ($article !== null && !$article->isEssayistExclusive() && is_array($tags)
                 && !EventWorkspaceScopePolicy::isScoped($tags) && !EventPresentation::hasSensitiveTagEvidence($tags)
                 && $previewAccess->isArticleReadable($article, $coordinates[$coordinate]['pubkey'], $coordinates[$coordinate]['slug'])) {
-                return $comment;
+                return ['event' => $comment, 'article' => $article];
             }
         }
 

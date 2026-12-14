@@ -61,17 +61,15 @@ async function readAllSnapshots() {
   return Array.isArray(rows) ? rows : [];
 }
 
-function hasCoordinate(tags, coordinate) {
-  return tags.some((tag) => Array.isArray(tag) && tag[0] === 'a' && tag[1] === coordinate);
+function hasReference(tags, type, value) {
+  return tags.some((tag) => tag[0] === type && tag[1] === value);
 }
 
-function toggleCoordinate(tags, coordinate, remove) {
-  const filtered = tags.filter(
-    (tag) => !(Array.isArray(tag) && tag[0] === 'a' && tag[1] === coordinate)
-  );
+function toggleReference(tags, type, value, remove) {
+  const filtered = tags.filter((tag) => !(tag[0] === type && tag[1] === value));
 
   if (!remove) {
-    filtered.push(['a', coordinate]);
+    filtered.push([type, value]);
   }
 
   return filtered;
@@ -82,8 +80,8 @@ function getRetryDelayMs(retryCount) {
   return Math.min(backoff, RETRY_MAX_DELAY_MS);
 }
 
-async function fetchBookmarkTagsOnce(fetchUrl) {
-  if (Array.isArray(bookmarkStateCache)) {
+async function fetchBookmarkStateOnce(fetchUrl) {
+  if (bookmarkStateCache !== null) {
     return bookmarkStateCache;
   }
 
@@ -95,11 +93,11 @@ async function fetchBookmarkTagsOnce(fetchUrl) {
     headers: { Accept: 'application/json' },
   }).then(async (response) => {
     if (!response.ok) {
-      return null;
+      throw new Error(`Could not load bookmark list (HTTP ${response.status})`);
     }
 
     const data = await response.json();
-    bookmarkStateCache = normalizeTags(data.tags || []);
+    bookmarkStateCache = { tags: normalizeTags(data.tags), content: data.content ?? '' };
     return bookmarkStateCache;
   }).finally(() => {
     bookmarkStatePromise = null;
@@ -108,20 +106,25 @@ async function fetchBookmarkTagsOnce(fetchUrl) {
   return bookmarkStatePromise;
 }
 
-function updateBookmarkStateCache(tags) {
-  bookmarkStateCache = normalizeTags(tags);
-}
-
 export default class extends Controller {
   static targets = ['button', 'icon', 'label'];
 
   static values = {
     coordinate: String,
+    eventId: String,
     bookmarkFetchUrl: String,
     bookmarkPublishUrl: String,
     addLabel: String,
     removeLabel: String,
   };
+
+  get referenceType() {
+    return this.hasEventIdValue ? 'e' : 'a';
+  }
+
+  get referenceValue() {
+    return this.hasEventIdValue ? this.eventIdValue : this.coordinateValue;
+  }
 
   connect() {
     this.bookmarkTags = [];
@@ -148,12 +151,11 @@ export default class extends Controller {
     if (!this.hasBookmarkFetchUrlValue || !this.bookmarkFetchUrlValue) return;
 
     try {
-      const tags = await fetchBookmarkTagsOnce(this.bookmarkFetchUrlValue);
-      if (!Array.isArray(tags)) return;
+      const { tags } = await fetchBookmarkStateOnce(this.bookmarkFetchUrlValue);
       if (this.hasLocalMutation) return;
 
       this.bookmarkTags = tags;
-      this.isBookmarked = hasCoordinate(this.bookmarkTags, this.coordinateValue);
+      this.isBookmarked = hasReference(tags, this.referenceType, this.referenceValue);
       this.updateUI();
     } catch (error) {
       console.warn('[card-bookmark] Failed to fetch bookmark state:', error);
@@ -163,7 +165,7 @@ export default class extends Controller {
   async toggle(event) {
     event.preventDefault();
 
-    if (this.isSubmitting || !this.coordinateValue || !this.hasBookmarkPublishUrlValue) {
+    if (this.isSubmitting || !this.referenceValue || !this.hasBookmarkPublishUrlValue) {
       return;
     }
 
@@ -175,15 +177,15 @@ export default class extends Controller {
       const pubkey = await signer.getPublicKey();
 
       const baseSnapshot = await this.getBaseSnapshot(pubkey);
-      const baseTags = normalizeTags(baseSnapshot?.tags ?? this.bookmarkTags);
-      const currentlyBookmarked = hasCoordinate(baseTags, this.coordinateValue);
-      const nextTags = toggleCoordinate(baseTags, this.coordinateValue, currentlyBookmarked);
+      const baseTags = normalizeTags(baseSnapshot.tags);
+      const currentlyBookmarked = hasReference(baseTags, this.referenceType, this.referenceValue);
+      const nextTags = toggleReference(baseTags, this.referenceType, this.referenceValue, currentlyBookmarked);
 
       const skeleton = {
         kind: 10003,
         created_at: Math.floor(Date.now() / 1000),
         tags: nextTags,
-        content: '',
+        content: baseSnapshot.event?.content ?? baseSnapshot.content,
         pubkey,
       };
 
@@ -205,7 +207,7 @@ export default class extends Controller {
 
       this.hasLocalMutation = true;
       this.bookmarkTags = nextTags;
-      updateBookmarkStateCache(nextTags);
+      bookmarkStateCache = { tags: nextTags, content: signedEvent.content };
       this.isBookmarked = !currentlyBookmarked;
       this.updateUI();
       this.broadcastState();
@@ -228,15 +230,16 @@ export default class extends Controller {
 
   async getBaseSnapshot(pubkey) {
     const cached = await readSnapshot(pubkey);
-    if (cached && Array.isArray(cached.tags)) {
+    if (cached && Array.isArray(cached.tags) && typeof (cached.event?.content ?? cached.content) === 'string') {
       return cached;
     }
 
-    const tagsFromServer = await this.fetchTagsFromServer();
+    const state = await fetchBookmarkStateOnce(this.bookmarkFetchUrlValue);
 
     const seeded = {
       pubkey,
-      tags: tagsFromServer,
+      tags: state.tags,
+      content: state.content,
       event: null,
       status: 'synced',
       retryCount: 0,
@@ -249,19 +252,6 @@ export default class extends Controller {
     await writeSnapshot(seeded);
 
     return seeded;
-  }
-
-  async fetchTagsFromServer() {
-    if (!this.hasBookmarkFetchUrlValue || !this.bookmarkFetchUrlValue) {
-      return [];
-    }
-
-    try {
-      const tags = await fetchBookmarkTagsOnce(this.bookmarkFetchUrlValue);
-      return Array.isArray(tags) ? tags : [];
-    } catch {
-      return [];
-    }
   }
 
   async publishSnapshot(snapshot) {
@@ -367,10 +357,16 @@ export default class extends Controller {
 
     if (Array.isArray(detail.tags)) {
       this.bookmarkTags = normalizeTags(detail.tags);
-      updateBookmarkStateCache(detail.tags);
+      if (bookmarkStateCache !== null) {
+        bookmarkStateCache = { ...bookmarkStateCache, tags: this.bookmarkTags };
+      }
+      this.isBookmarked = hasReference(this.bookmarkTags, this.referenceType, this.referenceValue);
+      this.updateUI();
+      return;
     }
 
-    if (!detail.coordinate || detail.coordinate !== this.coordinateValue) {
+    const reference = this.hasEventIdValue ? detail.eventId : detail.coordinate;
+    if (!reference || reference !== this.referenceValue) {
       return;
     }
 
@@ -385,7 +381,9 @@ export default class extends Controller {
   broadcastState() {
     document.dispatchEvent(new CustomEvent('bookmark:state-changed', {
       detail: {
-        coordinate: this.coordinateValue,
+        coordinate: this.hasEventIdValue ? null : this.coordinateValue,
+        eventId: this.hasEventIdValue ? this.eventIdValue : null,
+        tags: this.bookmarkTags,
         bookmarked: this.isBookmarked,
       },
     }));
@@ -406,6 +404,7 @@ export default class extends Controller {
       this.buttonTarget.disabled = this.isSubmitting;
       this.buttonTarget.classList.toggle('is-active', this.isBookmarked);
       this.buttonTarget.classList.toggle('is-loading', this.isSubmitting);
+      this.buttonTarget.setAttribute('aria-pressed', String(this.isBookmarked));
       this.buttonTarget.title = this.isBookmarked
         ? (this.removeLabelValue || 'Bookmarked')
         : (this.addLabelValue || 'Bookmark');

@@ -15,7 +15,9 @@ use App\Service\EventWorkspace\EventPreviewAccessPolicy;
 use App\Service\GenericEventProjector;
 use App\Service\Nostr\NostrClient;
 use App\Service\Nostr\NostrLinkParser;
+use App\Service\Nostr\RelayRegistry;
 use App\Service\Reader\ContentAuthorAccessPolicy;
+use App\Service\Reader\HighlightPage;
 use App\Service\Reader\HighlightSourceVisibility;
 use App\Util\Nip10TagParser;
 use App\Util\CommonMark\Converter;
@@ -199,22 +201,6 @@ class EventController extends AbstractController
         return $kind === KindsEnum::LONGFORM->value || $kind === KindsEnum::LONGFORM_DRAFT->value;
     }
 
-    private function extractNip84EventReference(array $tags): ?string
-    {
-        foreach ($tags as $tag) {
-            if (!is_array($tag)
-                || ($tag[0] ?? null) !== 'e'
-                || !is_string($tag[1] ?? null)
-                || !preg_match('/^[0-9a-f]{64}$/i', $tag[1])) {
-                continue;
-            }
-
-            return strtolower($tag[1]);
-        }
-
-        return null;
-    }
-
     /** A note with an explicit community/group scope is outside this slice. */
     private function hasUnsupportedNoteScope(array $tags): bool
     {
@@ -345,17 +331,6 @@ class EventController extends AbstractController
         ?Converter $converter,
     ): Response {
         $this->authorAccess->assertReadable($event->pubkey);
-        $isHighlight = (int) ($event->kind ?? 0) === KindsEnum::HIGHLIGHTS->value;
-        $highlightGuestSource = null;
-        if ($isHighlight) {
-            if ($highlightSources === null) {
-                throw new \LogicException('Highlight source visibility service is unavailable.');
-            }
-            $highlightGuestSource = $highlightSources->prepareEventSource(is_array($event->tags ?? null) ? $event->tags : []);
-            if ($highlightGuestSource === null) {
-                throw new NotFoundHttpException('Event not found');
-            }
-        }
         $publicationRedirect = $this->redirectPublicationIndexIfNeeded($event, $logger);
         if ($publicationRedirect instanceof Response) {
             return $publicationRedirect;
@@ -417,12 +392,6 @@ class EventController extends AbstractController
             }
         }
 
-        $highlightEventRef = null;
-        if ((int) ($event->kind ?? 0) === KindsEnum::HIGHLIGHTS->value
-            && is_array($event->tags ?? null)) {
-            $highlightEventRef = $this->extractNip84EventReference($event->tags);
-        }
-
         $render = fn (): Response => $this->render('event/index.html.twig', [
             'event' => $event,
             'author' => $authorMetadata,
@@ -431,8 +400,6 @@ class EventController extends AbstractController
             'nostrLinks' => $nostrLinks,
             'followPackProfiles' => $followPackProfiles,
             'eventPresentation' => $presentation,
-            'highlightEventRef' => $highlightEventRef,
-            'highlightGuestSource' => $highlightGuestSource,
             'hasHighlightOp' => $hasHighlightOp,
         ]);
         // Keep nested metadata and body conversion local as well as the
@@ -446,7 +413,7 @@ class EventController extends AbstractController
 
         $responseContent = $response->getContent();
         $hasEmbeddedHighlight = is_string($responseContent) && str_contains($responseContent, 'data-highlight-embed');
-        if ($presentation !== null || $isHighlight || $hasHighlightOp || $hasEmbeddedHighlight) {
+        if ($presentation !== null || $hasHighlightOp || $hasEmbeddedHighlight) {
             // Mutes are viewer-specific; a shared cache must not bypass policy.
             $response->setPrivate();
             $response->headers->addCacheControlDirective('no-store');
@@ -459,6 +426,64 @@ class EventController extends AbstractController
         $response->setEtag(md5($nevent . ($event->created_at ?? '') . ($event->content ?? '')));
         $response->setLastModified(new \DateTime('@' . ($event->created_at ?? time())));
         $response->isNotModified($request);
+
+        return $response;
+    }
+
+    private function renderHighlight(
+        EventEntity $event,
+        HighlightPage $page,
+        HighlightSourceVisibility $sources,
+        RedisCacheService $metadata,
+        ?Converter $converter,
+        ?string $relayHint,
+    ): Response {
+        if (!$page->canRead($event)) {
+            throw $this->createNotFoundException();
+        }
+
+        $tags = $event->getTags();
+        $source = $sources->readableEventSource($tags);
+        if ($source === null && $sources->isAnonymous()) {
+            throw $this->createNotFoundException();
+        }
+
+        $context = $comment = $warning = $externalUrl = null;
+        $hasNostrSource = false;
+        foreach ($tags as $tag) {
+            if (!is_array($tag) || !is_string($tag[1] ?? null) || trim($tag[1]) === '') {
+                continue;
+            }
+            match ($tag[0] ?? null) {
+                'context' => $context ??= $tag[1],
+                'comment' => $comment ??= $tag[1],
+                'content-warning' => $warning ??= $tag[1],
+                'a', 'A', 'e' => $hasNostrSource = true,
+                'r' => ($tag[2] ?? null) !== 'mention' && filter_var($tag[1], FILTER_VALIDATE_URL) !== false
+                    && in_array(strtolower((string) parse_url($tag[1], PHP_URL_SCHEME)), ['http', 'https'], true)
+                    ? $externalUrl ??= $tag[1]
+                    : null,
+                default => null,
+            };
+        }
+
+        $sensitive = EventPresentation::hasSensitiveTagEvidence($tags);
+        $render = fn (): Response => $this->render('pages/highlight.html.twig', [
+            'event' => $this->entityToObject($event),
+            'author' => $metadata->getMetadata($event->getPubkey(), false),
+            'source' => $source,
+            'externalUrl' => $hasNostrSource ? null : $externalUrl,
+            'context' => $source !== null ? $context : null,
+            'comment' => $comment,
+            'warning' => $warning,
+            'sensitive' => $sensitive,
+            'interactive' => $source !== null && !$sensitive,
+            'relayHint' => $relayHint,
+        ]);
+        $response = $converter === null ? $render() : $metadata->withLocalMetadataOnly(
+            fn (): Response => $converter->withLocalRendering($render),
+        );
+        $response->headers->set('Cache-Control', 'private, no-store');
 
         return $response;
     }
@@ -477,7 +502,9 @@ class EventController extends AbstractController
                           ?EventPresentationFactory $presentations = null,
                           ?HighlightSourceVisibility $highlightSources = null,
                           ?Converter $converter = null,
-                          ?ArticleRepository $articleRepository = null): Response
+                          ?ArticleRepository $articleRepository = null,
+                          ?HighlightPage $highlightPage = null,
+                          ?RelayRegistry $relayRegistry = null): Response
     {
         $logger->info('Accessing event page', ['nevent' => $nevent]);
 
@@ -507,7 +534,7 @@ class EventController extends AbstractController
                     $eventId = strtolower($eventId);
                     $logger->info('Looking up exact event in database', ['eventId' => $eventId]);
 
-                    $dbEvent = $eventRepository->findById($eventId);
+                    $dbEvent = $eventRepository->findById($eventId) ?? $highlightPage?->findProjection($eventId);
                     if (!$dbEvent) {
                         $kindHint = $data->kind ?? null;
                         $canFetch = $kindHint !== KindsEnum::LONGFORM_DRAFT->value
@@ -515,6 +542,16 @@ class EventController extends AbstractController
                             && $articleRepository?->findOneBy(['eventId' => $eventId]) === null;
 
                         return $this->localUnavailable($canFetch ? $nevent : null);
+                    }
+                    if ($dbEvent->getKind() === KindsEnum::HIGHLIGHTS->value) {
+                        if ($highlightPage === null || $highlightSources === null) {
+                            throw new \LogicException('Highlight page services are unavailable.');
+                        }
+
+                        return $this->renderHighlight(
+                            $dbEvent, $highlightPage, $highlightSources, $redisCacheService, $converter,
+                            $relayRegistry?->getProjectRelay(),
+                        );
                     }
                     $logger->info('Event found in database', ['eventId' => $eventId]);
                     $event = $this->entityToObject($dbEvent);
@@ -578,6 +615,9 @@ class EventController extends AbstractController
 
                     $dbEvent = $eventRepository->findByNaddr($naddrKind, $naddrPubkey, $naddrIdentifier);
                     if ($dbEvent) {
+                        if ($dbEvent->getKind() === KindsEnum::HIGHLIGHTS->value) {
+                            throw $this->createNotFoundException();
+                        }
                         $logger->info('Event found in database', [
                             'eventId' => $dbEvent->getId(),
                             'kind' => $naddrKind,

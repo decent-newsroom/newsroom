@@ -19,6 +19,7 @@ final class PictureGallery
     public ?string $creditPubkey = null;
     public bool $sensitive = false;
     public ?string $warning = null;
+    public bool $hideWhenEmpty = false;
 
     /** @param array<array-key, mixed> $tags */
     public function mount(array $tags, string $content = '', ?string $eventUrl = null, ?string $creditPubkey = null): void

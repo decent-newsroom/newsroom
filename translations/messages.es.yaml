@@ -47,6 +47,8 @@ content_stream:
     context_title: 'Conserva el contexto'
     context_description: 'Artículos y publicaciones, de más recientes a más antiguos.'
     recent_activity: 'Actividad reciente'
+    view_highlight_source: 'Ver la fuente'
+    view_article_discussion: 'Leer la conversación'
     pagination: 'Páginas del feed'
     newer: 'Más recientes'
     older: 'Anteriores'
@@ -609,6 +611,12 @@ search:
 
 # ── Destacados ──────────────────────────────────────────────────────
 highlights:
+    open_highlight: 'Abrir resaltado'
+    read_context: 'Leer en contexto'
+    discussion: 'Conversación'
+    actions: 'Acciones del resaltado'
+    share_failed: 'No se pudo compartir este resaltado'
+    repost_failed: 'No se pudo republicar'
     heading: 'Destacados'
     tagline: 'Pasajes notables destacados por la comunidad'
     found: '%total% destacados encontrados'

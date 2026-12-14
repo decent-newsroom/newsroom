@@ -7,6 +7,7 @@ namespace App\Tests\Unit\Controller;
 use App\Controller\EventController;
 use App\Dto\EventWorkspace\EventPresentation;
 use App\Entity\Event;
+use App\Entity\Highlight;
 use App\Enum\KindsEnum;
 use App\Repository\DeletedEventRepository;
 use App\Repository\ArticleRepository;
@@ -27,6 +28,7 @@ use App\Service\Nostr\NostrNip19Service;
 use App\Service\Nostr\UserRelayListService;
 use App\Service\Reader\ArticleAccessService;
 use App\Service\Reader\ContentAuthorAccessPolicy;
+use App\Service\Reader\HighlightPage;
 use App\Service\Reader\HighlightSourceVisibility;
 use App\Service\UserMuteListService;
 use App\Tests\Unit\Support\HighlightSourceVisibilityFactory;
@@ -149,13 +151,20 @@ final class EventControllerWorkspacePageTest extends TestCase
     public function testHighlightPagePreservesOnlyValidLowercaseNip84EventSourcesAndDisablesSharedCache(): void
     {
         $exactId = str_repeat('d', 64);
+        $target = $this->event(KindsEnum::TEXT_NOTE->value, []);
+        $target->setId($exactId);
+        $sources = $this->createMock(EventRepository::class);
+        $sources->expects(self::once())->method('findHighlightSourceTargets')
+            ->with([], [$exactId])->willReturn(['eventIds' => [$exactId => $target], 'coordinates' => []]);
         [$controller, $response] = $this->request($this->event(KindsEnum::HIGHLIGHTS->value, [
             ['E', str_repeat('e', 64)],
             ['e', strtoupper($exactId), 'wss://relay.example', 'mention'],
             ['a', '30023:' . self::AUTHOR . ':article'],
-        ]), $this->policy('deleted'));
+        ]), $this->policy(), highlightSources: $this->highlightSources($sources, false));
 
-        self::assertSame(strtolower($exactId), $controller->parameters['highlightEventRef']);
+        self::assertSame('pages/highlight.html.twig', $controller->view);
+        self::assertSame($exactId, $controller->parameters['source']['event_ref']);
+        self::assertTrue($controller->parameters['interactive']);
         self::assertTrue($response->headers->hasCacheControlDirective('private'));
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
         self::assertFalse($response->headers->hasCacheControlDirective('public'));
@@ -165,9 +174,10 @@ final class EventControllerWorkspacePageTest extends TestCase
     {
         [$controller, $response] = $this->request($this->event(KindsEnum::HIGHLIGHTS->value, [
             ['E', str_repeat('e', 64)],
-        ]), $this->policy('deleted'));
+        ]), $this->policy());
 
-        self::assertNull($controller->parameters['highlightEventRef']);
+        self::assertNull($controller->parameters['source']);
+        self::assertFalse($controller->parameters['interactive']);
         self::assertTrue($response->headers->hasCacheControlDirective('private'));
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
     }
@@ -200,7 +210,7 @@ final class EventControllerWorkspacePageTest extends TestCase
             ['e', strtoupper($exactId)],
         ]), $this->policy(), highlightSources: $this->highlightSources($sources, true));
 
-        self::assertSame($exactId, $controller->parameters['highlightEventRef']);
+        self::assertSame($exactId, $controller->parameters['source']['event_ref']);
         self::assertTrue($response->headers->hasCacheControlDirective('private'));
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
     }
@@ -217,12 +227,44 @@ final class EventControllerWorkspacePageTest extends TestCase
             ['a', '30040:' . strtoupper(self::AUTHOR) . ':Chapter:One', 'wss://relay.example'],
         ]), $this->policy(), highlightSources: $this->highlightSources($sources, true));
 
-        $prepared = $controller->parameters['highlightGuestSource'];
+        $prepared = $controller->parameters['source'];
         self::assertSame($coordinate, $prepared['article_ref']);
         self::assertNull($prepared['event_ref']);
         $address = new Bech32($prepared['naddr']);
         self::assertSame('Chapter:One', $address->data->identifier);
         self::assertSame(['wss://relay.example'], $address->data->relays);
+    }
+
+    public function testHighlightPermalinkUsesVerifiedProjectionWhenTheGenericEventIsMissing(): void
+    {
+        $event = $this->event(KindsEnum::HIGHLIGHTS->value, [['context', 'Surrounding passage']]);
+        $id = hash('sha256', json_encode([0, self::AUTHOR, $event->getCreatedAt(), $event->getKind(),
+            $event->getTags(), $event->getContent()], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        $event->setId($id);
+        $highlights = $this->createMock(HighlightRepository::class);
+        $highlights->expects(self::once())->method('findOneBy')->with(['eventId' => $id])->willReturn(
+            (new Highlight())->setEventId($id)->setRawEvent([
+                'id' => $id, 'kind' => $event->getKind(), 'pubkey' => self::AUTHOR,
+                'content' => $event->getContent(), 'tags' => $event->getTags(),
+                'created_at' => $event->getCreatedAt(), 'sig' => $event->getSig(),
+            ]),
+        );
+        [$controller] = $this->request($event, $this->policy(), projection: $highlights);
+
+        self::assertSame('pages/highlight.html.twig', $controller->view);
+        self::assertSame($id, $controller->parameters['event']->id);
+    }
+
+    public function testDeletedHighlightIsDeniedBeforeReadingTheSourceOrMetadata(): void
+    {
+        $sources = $this->createMock(EventRepository::class);
+        $sources->expects(self::never())->method('findHighlightSourceTargets');
+        $metadata = $this->createMock(RedisCacheService::class);
+        $metadata->expects(self::never())->method('getMetadata');
+
+        $this->expectException(NotFoundHttpException::class);
+        $this->request($this->event(KindsEnum::HIGHLIGHTS->value, [['e', str_repeat('d', 64)]]),
+            $this->policy('deleted'), $metadata, highlightSources: $this->highlightSources($sources, true));
     }
 
     /** @dataProvider rootHighlightVisibility */
@@ -339,6 +381,7 @@ final class EventControllerWorkspacePageTest extends TestCase
         ?HighlightSourceVisibility $highlightSources = null,
         ?Event $rootEvent = null,
         string $renderedContent = 'rendered',
+        ?HighlightRepository $projection = null,
     ): array
     {
         $controller = new class($this->createMock(ArticleEventProjector::class), $this->createMock(ContentAuthorAccessPolicy::class)) extends EventController {
@@ -355,7 +398,7 @@ final class EventControllerWorkspacePageTest extends TestCase
         $controller->renderedContent = $renderedContent;
         $repository = $this->createMock(EventRepository::class);
         if ($rootEvent === null) {
-            $repository->expects(self::once())->method('findById')->with(self::ID)->willReturn($event);
+            $repository->expects(self::once())->method('findById')->with($event->getId())->willReturn($projection === null ? $event : null);
         } else {
             $repository->expects(self::exactly(2))->method('findById')
                 ->willReturnCallback(static fn (string $id): ?Event => match ($id) {
@@ -369,14 +412,17 @@ final class EventControllerWorkspacePageTest extends TestCase
         $bus = $this->createMock(MessageBusInterface::class);
         $bus->expects(self::never())->method('dispatch');
         $logger = new NullLogger();
+        $highlightSources ??= $this->highlightSources($this->createMock(EventRepository::class), false);
         $response = $controller->index(
-            $identifier ?? (new NostrNip19Service())->encodeNote(self::ID), new Request(),
+            $identifier ?? (new NostrNip19Service())->encodeNote($event->getId()), new Request(),
             $metadata ?? $this->createMock(RedisCacheService::class),
             new NostrLinkParser($logger), $logger, $repository, $bus, $client,
             $this->createMock(GenericEventProjector::class),
             $this->createMock(UserRelayListService::class), $policy,
             new EventPresentationFactory(new RecordIdentityService(), new NostrNip19Service()),
-            $highlightSources ?? $this->highlightSources($this->createMock(EventRepository::class), false),
+            $highlightSources,
+            highlightPage: new HighlightPage($repository, $projection ?? $this->createMock(HighlightRepository::class),
+                $this->makeHighlightVerifier(), $policy, $highlightSources),
         );
         return [$controller, $response];
     }
@@ -385,7 +431,9 @@ final class EventControllerWorkspacePageTest extends TestCase
     {
         $security = $this->createMock(Security::class);
         if (!$anonymous) {
-            $security->method('getUser')->willReturn($this->createMock(UserInterface::class));
+            $user = $this->createMock(UserInterface::class);
+            $user->method('getUserIdentifier')->willReturn((new NostrNip19Service())->encodeNpub(self::VIEWER));
+            $security->method('getUser')->willReturn($user);
         }
 
         return $this->makeHighlightVisibility($events, security: $security);

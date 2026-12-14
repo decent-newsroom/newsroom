@@ -25,6 +25,27 @@ Highlights are Nostr kind 9802 events (NIP-84) — user-selected excerpts from a
 - **Article page bottom**: Highlights shown after comments, styled similarly to the comment section
 - **Inline highlighting**: Existing highlights are marked inline in the article text (toggled via button)
 - **Highlights feed**: `/highlights` page shows latest highlights from Redis view store
+- **Standalone highlight**: Open a highlight from the feed, article, or home sidebar to see
+  the full quote, reader attribution, date, any accompanying note, and the
+  available surrounding passage. Its `/e/{note-or-nevent}` permalink resolves
+  the exact locally stored event, with a signed Highlight projection as a fallback.
+
+### Standalone interactions
+
+When the highlight and its source are locally readable and the highlight has no
+content warning, the page offers comments and replies, likes, reposts,
+bookmarks, sharing, and payment controls where the highlighter has configured
+them. Comments (NIP-22), likes (NIP-25), reposts (NIP-18), bookmarks (NIP-51),
+and Lightning zaps (NIP-57) reference the highlight's exact event ID. The
+separate source link retains the original event ID or address from the highlight.
+The like and repost counts use local events. Signed likes and reposts are
+persisted and queued for relay delivery through the existing interaction worker.
+Bookmarks preserve the existing public tags and encrypted list content.
+
+Signed-in readers can still open highlights with sources that are only
+available externally or have yet to resolve locally. The page shows their
+quote without the interaction toolbar. Highlight pages are private and exclude
+Turbo snapshots.
 
 ### Guest source availability
 

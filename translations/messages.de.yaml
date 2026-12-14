@@ -47,6 +47,8 @@ content_stream:
     context_title: 'Den Zusammenhang bewahren'
     context_description: 'Artikel und Publikationen, neueste zuerst.'
     recent_activity: 'Letzte Aktivitäten'
+    view_highlight_source: 'Quelle ansehen'
+    view_article_discussion: 'Diskussion lesen'
     pagination: 'Feed-Seiten'
     newer: 'Neuere'
     older: 'Ältere'
@@ -606,6 +608,12 @@ search:
 
 # ── Highlights ─────────────────────────────────────────────────────
 highlights:
+    open_highlight: 'Markierung öffnen'
+    read_context: 'Im Zusammenhang lesen'
+    discussion: 'Diskussion'
+    actions: 'Aktionen zur Markierung'
+    share_failed: 'Diese Markierung konnte nicht geteilt werden'
+    repost_failed: 'Der Repost konnte nicht veröffentlicht werden'
     heading: 'Highlights'
     tagline: 'Bemerkenswerte Passagen, von der Community hervorgehoben'
     found: '%total% Highlights gefunden'

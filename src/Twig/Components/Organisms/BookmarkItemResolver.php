@@ -4,6 +4,7 @@ namespace App\Twig\Components\Organisms;
 
 use App\Entity\Event;
 use App\Repository\EventRepository;
+use App\Service\Reader\HighlightPage;
 use Psr\Log\LoggerInterface;
 use Symfony\UX\TwigComponent\Attribute\AsTwigComponent;
 /**
@@ -23,6 +24,7 @@ final class BookmarkItemResolver
     public function __construct(
         private readonly EventRepository $eventRepository,
         private readonly LoggerInterface $logger,
+        private readonly ?HighlightPage $highlights = null,
     ) {}
     public function mount(?string $type = null, ?string $value = null, ?string $relay = null, ?Event $resolvedEvent = null): void
     {
@@ -42,6 +44,12 @@ final class BookmarkItemResolver
             }
             try {
                 $this->event = $this->eventRepository->findById($this->value);
+                if ($this->event === null && $this->highlights !== null) {
+                    $projection = $this->highlights->findProjection($this->value);
+                    if ($projection !== null && $this->highlights->isInteractive($projection)) {
+                        $this->event = $projection;
+                    }
+                }
             } catch (\Throwable $e) {
                 $this->logger->warning('BookmarkItemResolver: failed to load event from DB', [
                     'eventId' => $this->value,

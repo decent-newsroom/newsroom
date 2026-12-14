@@ -40,7 +40,7 @@ final class PublishReactionHandler
             $isSuccess ? $successCount++ : $failCount++;
         }
 
-        $this->logger->info('Broadcast article reaction to relays', [
+        $this->logger->info('Broadcast signed interaction to relays', [
             'event_id' => $signedEvent['id'] ?? null,
             'relay_count' => count($relays),
             'success' => $successCount,

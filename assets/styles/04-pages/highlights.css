@@ -1,4 +1,114 @@
 
+.highlight-page {
+    max-width: 46rem;
+    margin-inline: auto;
+    padding-block: clamp(1.5rem, 5vw, 4rem);
+}
+
+.highlight-page__entry,
+.highlight-page__discussion {
+    overflow-wrap: anywhere;
+}
+
+.highlight-page__header {
+    padding-bottom: var(--spacing-4);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.highlight-page__header h1 {
+    margin-block: var(--spacing-3) var(--spacing-1);
+}
+
+.highlight-page__back,
+.highlight-page__source {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-2);
+}
+
+.highlight-page__byline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-1) var(--spacing-3);
+    color: var(--color-text-muted);
+}
+
+.highlight-page__quote {
+    margin: var(--spacing-5) 0;
+    padding-inline-start: clamp(1rem, 3vw, 2rem);
+}
+
+.highlight-page__quote > p {
+    padding: 0;
+    margin: 0;
+    color: var(--color-text);
+    font: 400 clamp(1.5rem, 4vw, 2.4rem)/1.35 var(--main-body-font);
+    white-space: pre-wrap;
+}
+
+.highlight-page__comment,
+.highlight-page__context,
+.highlight-page__warning {
+    margin-block: var(--spacing-4);
+}
+
+.highlight-page__comment,
+.highlight-page__context p {
+    white-space: pre-wrap;
+}
+
+.highlight-page__context p {
+    margin-top: var(--spacing-2);
+}
+
+.highlight-page__context summary,
+.highlight-page__warning summary {
+    cursor: pointer;
+    color: var(--color-primary-link);
+}
+
+.highlight-page__actions {
+    gap: var(--spacing-1) var(--spacing-2);
+    margin-top: var(--spacing-5);
+}
+
+.highlight-page__actions .highlight-page__action {
+    display: inline-flex;
+    min-width: max-content;
+    width: auto;
+    min-height: 2.75rem;
+    height: auto;
+    align-items: center;
+    gap: var(--spacing-1);
+    padding: var(--spacing-1) var(--spacing-2);
+    border: 1px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--color-text);
+    font: inherit;
+    font-size: 0.875rem;
+    text-decoration: none;
+}
+
+.highlight-page__actions .highlight-page__action:hover,
+.highlight-page__actions .highlight-page__action:focus-visible {
+    border-color: var(--color-border-strong);
+}
+
+.highlight-page__actions .highlight-page__action.is-active {
+    color: var(--color-primary-link);
+}
+
+.highlight-page__discussion {
+    margin-top: var(--spacing-5);
+}
+
+.highlight-card-compact__permalink {
+    display: inline-block;
+    margin-top: var(--spacing-2);
+    font-size: 0.875rem;
+}
+
 .highlights-grid {
     column-count: 1;
     margin-top: 2rem;

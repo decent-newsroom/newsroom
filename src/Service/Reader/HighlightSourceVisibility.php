@@ -149,6 +149,15 @@ final readonly class HighlightSourceVisibility
             return [];
         }
 
+        return $this->readableEventSource($tags);
+    }
+
+    /**
+     * @param array<array-key, mixed> $tags
+     * @return array<string, mixed>|null
+     */
+    public function readableEventSource(array $tags): ?array
+    {
         $firstAddress = null;
         foreach ($tags as $tag) {
             if (is_array($tag) && in_array($tag[0] ?? null, ['a', 'A'], true) && isset($tag[1])) {
@@ -161,7 +170,7 @@ final readonly class HighlightSourceVisibility
             return null;
         }
 
-        if (!isset($this->availableReferences([$reference])[$reference['type'] . ':' . $reference['value']])) {
+        if (!isset($this->availableReferences([$reference], viewerAware: !$this->isAnonymous())[$reference['type'] . ':' . $reference['value']])) {
             return null;
         }
 
@@ -227,7 +236,7 @@ final readonly class HighlightSourceVisibility
      * @param list<array{type: 'event'|'coordinate', value: string, relays?: list<string>}> $references
      * @return array<string, true>
      */
-    private function availableReferences(array $references): array
+    private function availableReferences(array $references, bool $viewerAware = false): array
     {
         $unique = [];
         foreach ($references as $reference) {
@@ -277,7 +286,9 @@ final readonly class HighlightSourceVisibility
 
             $readable = [];
             foreach ($this->previewAccess->readableInventoryEvents(array_values($sourceEvents), []) as $event) {
-                $readable[strtolower($event->getId())] = true;
+                if (!$viewerAware || $this->previewAccess->isReadable($event)) {
+                    $readable[strtolower($event->getId())] = true;
+                }
             }
             $articleIds = [];
             foreach ($sourceEvents as $id => $event) {

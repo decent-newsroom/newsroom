@@ -2,8 +2,11 @@
 
 ## v0.1.2
 
+- [Feature] Give highlights standalone reading and discussion pages with source links, likes, reposts, bookmarks, sharing, and Lightning zaps.
+
 - [Fix] Offer browser relay fetching for missing public articles and standalone chapters, and restore recovery links for missing embedded and bookmarked events.
 - [Fix] Serve both signed-in and signed-out home streams from the shared recent-article cache with a local database fallback, skip per-user feed assembly, and load recent highlights and comments separately in the sidebar.
+- [Fix] Show author and source context in home activity previews, open highlights at their source and comments in the article discussion, and omit empty galleries from standalone comments.
 - [Improvement] Run the Books API as an independently deployable PHP service with Symfony rate limiting and route the existing `/books/api/*` URLs through Newsroom Caddy.
 
 

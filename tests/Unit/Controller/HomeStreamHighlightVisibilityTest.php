@@ -118,7 +118,8 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
 
         self::assertSame('home/_recent_activity.html.twig', $controller->view);
         self::assertSame(self::id(2), $controller->parameters['recentHighlight']['id']);
-        self::assertSame($comments[1], $controller->parameters['recentComment']);
+        self::assertSame(self::id(102), $controller->parameters['recentHighlight']['event_ref']);
+        self::assertSame(['event' => $comments[1], 'article' => $publicArticle], $controller->parameters['recentComment']);
         self::assertTrue($response->headers->hasCacheControlDirective('private'));
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
     }

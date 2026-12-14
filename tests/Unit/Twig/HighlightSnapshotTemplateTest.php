@@ -21,7 +21,7 @@ final class HighlightSnapshotTemplateTest extends KernelTestCase
             'magazine/read.html.twig' => [],
             'magazine/wiki.html.twig' => [],
             'magazine/magazine-front-article.html.twig' => [],
-            'event/index.html.twig' => ['event' => ['kind' => 9802]],
+            'pages/highlight.html.twig' => [],
             'event/index.html.twig#reply' => ['event' => ['kind' => 1], 'hasHighlightOp' => true],
         ] as $template => $context) {
             $head = $twig->load(explode('#', $template)[0])->renderBlock('stylesheets', $context);

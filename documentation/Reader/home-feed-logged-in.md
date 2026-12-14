@@ -25,8 +25,11 @@ My Interests, and Subscriptions links provide access to personal content.
 
 The sidebar requests `/home/recent-activity` as it comes into view. It checks up
 to 30 recent highlights against locally readable sources and up to 30 local
-kind-1111 comments against public long-form article roots. Each excerpt links to
-its event page. The activity response is private and marked `no-store`.
+kind-1111 comments against public long-form article roots. The cards show an
+excerpt, author, and date. The highlight links to its verified source, preserving
+an exact event reference when present. The comment shows the source article's
+title and opens its discussion. The activity response is private and marked
+`no-store`.
 
 Both streams also read up to 200 recent locally stored kind `30040` events
 (globally on home, per author on profiles), including books, magazines, and

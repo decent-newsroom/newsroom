@@ -47,6 +47,8 @@ content_stream:
     context_title: 'Keep the context close'
     context_description: 'Articles and publications, newest first.'
     recent_activity: 'Recent activity'
+    view_highlight_source: 'View source'
+    view_article_discussion: 'Read the discussion'
     pagination: 'Stream pages'
     newer: 'Newer'
     older: 'Older'
@@ -635,6 +637,12 @@ search:
 
 # ── Highlights ────────────────────────────────────────────────────
 highlights:
+    open_highlight: 'Open highlight'
+    read_context: 'Read in context'
+    discussion: 'Discussion'
+    actions: 'Highlight actions'
+    share_failed: 'Could not share this highlight'
+    repost_failed: 'Could not publish repost'
     heading: 'Highlights'
     tagline: 'Noteworthy passages highlighted by the community'
     found: '%total% highlights found'

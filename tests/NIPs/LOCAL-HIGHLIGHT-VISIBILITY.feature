@@ -41,3 +41,15 @@ Feature: Guest visibility of highlight sources
     And the highlight source is missing from the local database
     When an anonymous reader opens the reply
     Then the reply is displayed without the highlight card
+
+  Scenario: A standalone highlight can be read from its signed projection
+    Given the Highlight projection contains a valid signed event absent from the generic event store
+    And its source is readable locally
+    When a reader opens the highlight permalink
+    Then the page displays the quote and a separate link to its source
+
+  Scenario: Standalone interactions stay attached to the highlight
+    Given a highlight and its source are readable locally
+    When a reader comments on, likes, reposts, bookmarks, or zaps the highlight
+    Then the signed interaction references the exact highlight event ID
+    And the source receives no interaction

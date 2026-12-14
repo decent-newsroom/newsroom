@@ -3,4 +3,5 @@
     :content="event.kind == 20 ? event.content|default('') : ''"
     :eventUrl="isEmbed|default(false) ? path('nevent', {nevent: event.id|nEncode}) : null"
     :creditPubkey="isEmbed|default(false) and event.kind == 20 ? event.pubkey : null"
+    :hideWhenEmpty="hideWhenEmpty|default(false)"
 />

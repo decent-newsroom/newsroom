@@ -103,12 +103,14 @@ class BookmarksController extends AbstractController
         if (!$event) {
             return new JsonResponse([
                 'tags' => [],
+                'content' => '',
                 'eventExists' => false,
             ]);
         }
 
         return new JsonResponse([
             'tags' => $event->getTags(),
+            'content' => $event->getContent(),
             'eventExists' => true,
         ]);
     }

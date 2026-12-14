@@ -2,14 +2,47 @@
     {% if recentHighlight or recentComment %}
         <section class="context-panel">
             <h2>{{ 'content_stream.recent_activity'|trans }}</h2>
-            {% for type, item in {highlight: recentHighlight, comment: recentComment} %}
+            {% for type, item in {highlight: recentHighlight, comment: recentComment ? recentComment.event : null} %}
                 {% if item %}
                     {% set excerpt = item.content|trim %}
-                    <article>
-                        <p class="eyebrow">{{ ('content_stream.type.' ~ type)|trans }}</p>
-                        <p><a href="{{ path('nevent', {nevent: item.id|nEncode}) }}" data-turbo-frame="_top">
-                            {{ excerpt|length > 160 ? excerpt|slice(0, 160) ~ '…' : excerpt }}
-                        </a></p>
+                    {% set excerpt = excerpt|length > 240 ? excerpt|slice(0, 240)|trim ~ '…' : excerpt %}
+                    {% set createdAt = type == 'highlight' ? item.created_at : item.createdAt %}
+                    {% if type == 'highlight' %}
+                        {% set exactSource = item.event_ref|default(null) %}
+                        {% set sourceUrl = path('nevent', {nevent: exactSource ? exactSource|nEncode : item.naddr}) %}
+                        {% set sourceTitle = exactSource ? null : item.article_title|default(null) %}
+                        {% set sourceLabel = 'content_stream.view_highlight_source' %}
+                    {% else %}
+                        {% set article = recentComment.article %}
+                        {% set articleParams = {npub: article.pubkey|hex_to_npub, _fragment: 'article-comments'} %}
+                        {% set sourceUrl = article.slug == ''
+                            ? path('author-article-empty', articleParams)
+                            : path('author-article-slug', articleParams|merge({slug: article.slug})) %}
+                        {% set sourceTitle = article.title %}
+                        {% set sourceLabel = 'content_stream.view_article_discussion' %}
+                    {% endif %}
+                    <article class="recent-activity">
+                        <header>
+                            <p class="eyebrow">{{ ('content_stream.type.' ~ type)|trans }}</p>
+                            <div class="recent-activity__byline">
+                                <twig:Molecules:UserFromNpub :ident="item.pubkey|lower" :refreshOnMiss="false" />
+                                <time datetime="{{ createdAt|date('c') }}">{{ createdAt|format_date('medium') }}</time>
+                            </div>
+                        </header>
+                        {% if type == 'highlight' %}
+                            <blockquote class="recent-activity__excerpt">{{ excerpt }}</blockquote>
+                        {% else %}
+                            <p class="recent-activity__excerpt">{{ excerpt }}</p>
+                        {% endif %}
+                        <a class="recent-activity__source" href="{{ sourceUrl }}" data-turbo-frame="_top">
+                            {% if sourceTitle %}<strong>{{ sourceTitle }}</strong>{% endif %}
+                            <span>{{ sourceLabel|trans }}</span>
+                        </a>
+                        {% if type == 'highlight' %}
+                            <a class="recent-activity__permalink" href="{{ path('nevent', {nevent: item.id|nEncode}) }}" data-turbo-frame="_top">
+                                {{ 'highlights.open_highlight'|trans }}
+                            </a>
+                        {% endif %}
                     </article>
                 {% endif %}
             {% endfor %}

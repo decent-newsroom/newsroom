@@ -47,6 +47,8 @@ content_stream:
     context_title: 'Gardez le contexte à portée de main'
     context_description: 'Articles et publications, du plus récent au plus ancien.'
     recent_activity: 'Activité récente'
+    view_highlight_source: 'Voir la source'
+    view_article_discussion: 'Lire la discussion'
     pagination: 'Pages du fil'
     newer: 'Plus récents'
     older: 'Plus anciens'
@@ -609,6 +611,12 @@ search:
 
 # ── Points forts ───────────────────────────────────────────────────
 highlights:
+    open_highlight: 'Ouvrir le passage surligné'
+    read_context: 'Lire en contexte'
+    discussion: 'Discussion'
+    actions: 'Actions du passage surligné'
+    share_failed: 'Impossible de partager ce passage'
+    repost_failed: 'Impossible de republier ce passage'
     heading: 'Points forts'
     tagline: 'Passages remarquables mis en avant par la communauté'
     found: '%total% points forts trouvés'

@@ -47,6 +47,8 @@ content_stream:
     context_title: 'Ohranite kontekst pri roki'
     context_description: 'Članki in publikacije, od najnovejših naprej.'
     recent_activity: 'Nedavna dejavnost'
+    view_highlight_source: 'Poglej vir'
+    view_article_discussion: 'Preberi razpravo'
     pagination: 'Strani toka'
     newer: 'Novejše'
     older: 'Starejše'
@@ -609,6 +611,12 @@ search:
 
 # ── Poudarki ──────────────────────────────────────────────────────
 highlights:
+    open_highlight: 'Odpri poudarek'
+    read_context: 'Preberi v kontekstu'
+    discussion: 'Razprava'
+    actions: 'Dejanja za poudarek'
+    share_failed: 'Poudarka ni bilo mogoče deliti'
+    repost_failed: 'Ponovna objava ni uspela'
     heading: 'Poudarki'
     tagline: 'Izbranni omembe vredni odlomki'
     found: '%total% najdenih poudarkov'

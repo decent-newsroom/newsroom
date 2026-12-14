@@ -1,0 +1,98 @@
+{% extends 'layout.html.twig' %}
+
+{% block title %}{{ 'content_stream.type.highlight'|trans }} · Decent Newsroom{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    <meta name="turbo-cache-control" content="no-cache">
+{% endblock %}
+
+{% block ogtags %}
+    {{ parent() }}
+    {% if interactive %}
+        <meta property="og:type" content="article">
+        <meta property="og:title" content="{{ 'content_stream.type.highlight'|trans }} · Decent Newsroom">
+        <meta property="og:description" content="{{ event.content|trim|slice(0, 200) }}">
+        <meta property="og:url" content="{{ url('nevent', {nevent: event.id|nEncode}) }}">
+    {% endif %}
+{% endblock %}
+
+{% block body %}
+    {% set permalink = url('nevent', {nevent: event.id|nEncode}) %}
+    <div class="w-container highlight-page">
+        <article class="highlight-page__entry">
+            <header class="highlight-page__header">
+                <a class="highlight-page__back" href="{{ path('highlights') }}">
+                    {{ ux_icon('iconoir:arrow-left', {class: 'icon', 'aria-hidden': 'true'}) }}
+                    {{ 'highlights.heading'|trans }}
+                </a>
+                <h1>{{ 'content_stream.type.highlight'|trans }}</h1>
+                <div class="highlight-page__byline">
+                    <twig:Molecules:UserFromNpub :ident="event.pubkey" :user="author.toStdClass()" :refreshOnMiss="false" />
+                    <time datetime="{{ event.created_at|date('c') }}">{{ event.created_at|format_date('long') }}</time>
+                </div>
+            </header>
+
+            {% set passage %}
+                {% if comment %}
+                    <p class="highlight-page__comment">{{ comment }}</p>
+                {% endif %}
+                {% if event.content is not empty %}
+                    <blockquote class="highlight-page__quote"><p>{{ event.content }}</p></blockquote>
+                {% endif %}
+                {% if context and context != event.content %}
+                    <details class="highlight-page__context">
+                        <summary>{{ 'highlights.read_context'|trans }}</summary>
+                        {% if event.content is not empty and event.content in context %}
+                            {% set surrounding = context|split(event.content, 2) %}
+                            <p>{{ surrounding[0] }}<mark>{{ event.content }}</mark>{{ surrounding[1] }}</p>
+                        {% else %}
+                            <p>{{ context }}</p>
+                        {% endif %}
+                    </details>
+                {% endif %}
+            {% endset %}
+            {% if sensitive %}
+                <details class="highlight-page__warning">
+                    <summary>{{ 'event.contentWarning'|trans }}{% if warning %} · {{ warning }}{% endif %}</summary>
+                    {{ passage }}
+                </details>
+            {% else %}
+                {{ passage }}
+            {% endif %}
+
+            {% if source %}
+                {% set sourceRef = source.event_ref ? source.event_ref|nEncode : source.naddr %}
+                <a class="highlight-page__source" href="{{ path('nevent', {nevent: sourceRef}) }}">
+                    {{ 'content_stream.view_highlight_source'|trans }}
+                    {{ ux_icon('iconoir:open-new-window', {class: 'icon', 'aria-hidden': 'true'}) }}
+                </a>
+            {% elseif externalUrl %}
+                <a class="highlight-page__source" href="{{ externalUrl }}" rel="noreferrer noopener" data-turbo="false">
+                    {{ 'content_stream.view_highlight_source'|trans }}
+                    {{ ux_icon('iconoir:open-new-window', {class: 'icon', 'aria-hidden': 'true'}) }}
+                </a>
+            {% endif %}
+
+            {% if interactive %}
+                {% include 'pages/_highlight_actions.html.twig' with {event: event, author: author, permalink: permalink, relayHint: relayHint} only %}
+            {% endif %}
+        </article>
+
+        {% if interactive %}
+            {% set root = {tag: 'E', value: event.id, relay: relayHint, pubkey: event.pubkey, kind: event.kind} %}
+            {% set parent = root|merge({tag: 'e'}) %}
+            {% set publishUrl = path('comment_publish') %}
+            {% set token = csrf_token('comment_publish') %}
+            <section id="highlight-discussion" class="highlight-page__discussion" aria-labelledby="highlight-discussion-title">
+                <h2 id="highlight-discussion-title">{{ 'highlights.discussion'|trans }}</h2>
+                <details id="highlight-comment-form" class="comment-form-toggle">
+                    <summary class="btn btn-primary comment-form-toggle__cta">{{ 'comments.writeCta'|trans }}</summary>
+                    <twig:Organisms:CommentForm :publish_url="publishUrl" :csrf_token="token" :root_context="root" :parent_context="parent" />
+                </details>
+                <twig:Organisms:Comments :current="event.id" :authorPubkey="event.pubkey" :rootContext="root"
+                    :replyPublishUrl="publishUrl" :replyCsrfToken="token" />
+            </section>
+        {% endif %}
+    </div>
+{% endblock %}

@@ -49,6 +49,11 @@
     </div>
 
     <div class="highlight-footer">
+        {% if highlight.id|default('') matches '/^[0-9a-f]{64}$/iD' %}
+            <a class="article-reference" href="{{ path('nevent', {nevent: highlight.id|nEncode}) }}" data-turbo-frame="_top">
+                {{ 'highlights.open_highlight'|trans }}
+            </a>
+        {% endif %}
         {% set sourceParts = highlight.article_ref|default(null) ? highlight.article_ref|split(':', 3) : [] %}
         {% set sourceKind = sourceParts|length == 3 ? sourceParts[0] : null %}
 

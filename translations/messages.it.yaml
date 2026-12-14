@@ -47,6 +47,8 @@ content_stream:
     context_title: 'Tieni vicino il contesto'
     context_description: 'Articoli e pubblicazioni, dai più recenti.'
     recent_activity: 'Attività recente'
+    view_highlight_source: 'Vedi la fonte'
+    view_article_discussion: 'Leggi la discussione'
     pagination: 'Pagine del flusso'
     newer: 'Più recenti'
     older: 'Precedenti'
@@ -525,6 +527,12 @@ search:
 
 # ── Highlights ────────────────────────────────────────────────────
 highlights:
+    open_highlight: 'Apri evidenziazione'
+    read_context: 'Leggi nel contesto'
+    discussion: 'Discussione'
+    actions: 'Azioni per l’evidenziazione'
+    share_failed: 'Impossibile condividere questa evidenziazione'
+    repost_failed: 'Impossibile ripubblicare'
     heading: 'In evidenza'
     tagline: 'Passaggi degni di nota evidenziati dalla comunità'
     found: '%total% evidenziature trovate'

@@ -9,6 +9,7 @@ use App\Message\PublishReactionMessage;
 use App\Service\GenericEventProjector;
 use App\Service\Nostr\NostrEventVerifier;
 use App\Service\Nostr\UserRelayListService;
+use App\Service\Reader\HighlightPage;
 use Innis\Nostr\Core\Domain\Entity\Event;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 
@@ -30,8 +31,31 @@ final class ReactionController extends AbstractController
     }
 
     #[Route('/current', name: 'api_reactions_current', methods: ['GET'])]
-    public function current(Request $request, EntityManagerInterface $em): JsonResponse
+    public function current(Request $request, EntityManagerInterface $em, ?HighlightPage $highlights = null): JsonResponse
     {
+        $eventId = $request->query->get('eventId');
+        if ($eventId !== null) {
+            if (!is_string($eventId) || !preg_match('/^[0-9a-f]{64}$/D', $eventId) || $highlights?->findInteractive($eventId) === null) {
+                return new JsonResponse(['error' => 'Highlight not available'], 404);
+            }
+
+            $identifier = $this->getUser()?->getUserIdentifier();
+            $pubkey = is_string($identifier) && str_starts_with($identifier, 'npub1')
+                ? PublicKey::fromBech32($identifier)?->toHex()
+                : null;
+            $likes = $this->highlightState($eventId, KindsEnum::REACTION, $em, $pubkey);
+            $reposts = $this->highlightState($eventId, KindsEnum::GENERIC_REPOST, $em, $pubkey);
+            $response = new JsonResponse([
+                'count' => $likes['count'],
+                'liked' => $likes['active'],
+                'repostCount' => $reposts['count'],
+                'reposted' => $reposts['active'],
+            ]);
+            $response->headers->set('Cache-Control', 'private, no-store');
+
+            return $response;
+        }
+
         $coordinate = trim((string) $request->query->get('coordinate', ''));
         if (!$this->isValidCoordinate($coordinate)) {
             return new JsonResponse(['error' => 'Invalid coordinate'], 400);
@@ -84,6 +108,7 @@ final class ReactionController extends AbstractController
         GenericEventProjector $eventProjector,
         MessageBusInterface $messageBus,
         EntityManagerInterface $em,
+        ?HighlightPage $highlights = null,
     ): JsonResponse {
         try {
             $data = json_decode($request->getContent(), true);
@@ -101,17 +126,42 @@ final class ReactionController extends AbstractController
                 return new JsonResponse(['error' => 'Invalid reaction tags'], 400);
             }
 
-            if ((int) $signedEvent['kind'] !== KindsEnum::REACTION->value) {
+            $kind = KindsEnum::tryFrom((int) $signedEvent['kind']);
+            if (!in_array($kind, [KindsEnum::REACTION, KindsEnum::GENERIC_REPOST], true)) {
                 return new JsonResponse(['error' => 'Invalid reaction event kind'], 400);
             }
 
-            if ((string) $signedEvent['content'] !== '+') {
-                return new JsonResponse(['error' => 'Only positive article reactions are supported here'], 400);
+            if ($kind === KindsEnum::REACTION && $signedEvent['content'] !== '+') {
+                return new JsonResponse(['error' => 'Only positive reactions are supported here'], 400);
             }
 
             $coordinate = $this->extractCoordinate($signedEvent['tags']);
-            if ($coordinate === null || !$this->isValidCoordinate($coordinate)) {
-                return new JsonResponse(['error' => 'Reaction must reference an article coordinate'], 400);
+            $eventId = null;
+            if ($coordinate !== null) {
+                if ($kind !== KindsEnum::REACTION || !$this->isValidCoordinate($coordinate)) {
+                    return new JsonResponse(['error' => 'Invalid article reaction'], 400);
+                }
+                $targetAuthor = explode(':', $coordinate, 3)[1];
+            } else {
+                $refs = array_values(array_filter($signedEvent['tags'], static fn ($tag): bool =>
+                    is_array($tag) && in_array($tag[0] ?? null, ['e', 'p', 'k', 'a', 'A', 'E'], true)
+                ));
+                // Require a single target of each type. These are signed Nostr
+                // references, not author or target values from the page request.
+                $tags = array_column($refs, 1, 0);
+                $eventId = $tags['e'] ?? null;
+                if (count($refs) !== 3 || ($tags['k'] ?? null) !== (string) KindsEnum::HIGHLIGHTS->value
+                    || !is_string($eventId) || !preg_match('/^[0-9a-f]{64}$/D', $eventId)) {
+                    return new JsonResponse(['error' => 'Invalid highlight reference'], 400);
+                }
+                $highlight = $highlights?->findInteractive($eventId);
+                if ($highlight === null || ($tags['p'] ?? null) !== $highlight->getPubkey()) {
+                    return new JsonResponse(['error' => 'Highlight not available'], 404);
+                }
+                $targetAuthor = $highlight->getPubkey();
+                if ($kind === KindsEnum::GENERIC_REPOST && $signedEvent['content'] !== '') {
+                    return new JsonResponse(['error' => 'Highlight repost must use an exact event reference'], 400);
+                }
             }
 
             $eventObj = $this->eventVerifier->fromArray($signedEvent);
@@ -132,10 +182,9 @@ final class ReactionController extends AbstractController
             $rawEvent = (object) $rawEventArray;
             $eventProjector->projectEventFromNostrEvent($rawEvent, 'local');
 
-            $articleAuthorPubkey = explode(':', $coordinate, 3)[1];
             $relays = $this->collectRelaysForPublishing(
                 (string) $signedEvent['pubkey'],
-                $articleAuthorPubkey,
+                $targetAuthor,
                 $userRelayListService,
             );
 
@@ -146,23 +195,26 @@ final class ReactionController extends AbstractController
             // locally above, so hand the relay fan-out to an async worker.
             $messageBus->dispatch(new PublishReactionMessage($rawEventArray, $relays));
 
-            $this->logger->info('Queued article reaction for relay broadcast', [
+            $this->logger->info('Queued signed interaction for relay broadcast', [
                 'event_id' => $signedEvent['id'],
                 'coordinate' => $coordinate,
+                'target_event_id' => $eventId,
                 'relay_count' => count($relays),
             ]);
 
             return new JsonResponse([
                 'status' => 'ok',
                 'event_id' => $signedEvent['id'],
-                'count' => $this->countLikes($coordinate, $em),
+                'count' => $eventId === null
+                    ? $this->countLikes($coordinate, $em)
+                    : $this->highlightState($eventId, $kind, $em)['count'],
                 'relays' => [
                     'total' => count($relays),
                     'queued' => true,
                 ],
             ]);
         } catch (\Throwable $e) {
-            $this->logger->error('Error publishing article reaction', [
+            $this->logger->error('Error publishing signed interaction', [
                 'error' => $e->getMessage(),
             ]);
 
@@ -170,6 +222,26 @@ final class ReactionController extends AbstractController
                 'error' => 'Failed to publish reaction: ' . $e->getMessage(),
             ], 500);
         }
+    }
+
+    /** @return array{count: int, active: bool} */
+    private function highlightState(string $eventId, KindsEnum $kind, EntityManagerInterface $em, ?string $pubkey = null): array
+    {
+        $positive = $kind === KindsEnum::REACTION ? "AND content IN ('+', '')" : '';
+        $result = $em->getConnection()->executeQuery(
+            "SELECT COUNT(DISTINCT pubkey) AS total, MAX(CASE WHEN pubkey = :pubkey THEN 1 ELSE 0 END) AS active
+             FROM event WHERE kind = :kind AND tags @> CAST(:tag AS jsonb) {$positive}
+               AND (SELECT tag->>1 FROM jsonb_array_elements(tags) WITH ORDINALITY AS ref(tag, position)
+                    WHERE tag->>0 = 'e' ORDER BY position DESC LIMIT 1) = :eventId",
+            [
+                'pubkey' => $pubkey,
+                'kind' => $kind->value,
+                'tag' => json_encode([['e', $eventId]], JSON_THROW_ON_ERROR),
+                'eventId' => $eventId,
+            ],
+        )->fetchAssociative();
+
+        return ['count' => (int) $result['total'], 'active' => (bool) $result['active']];
     }
 
     /**
