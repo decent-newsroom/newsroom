@@ -10,7 +10,7 @@ interest shortcuts.
 
 | Tab | Data source |
 |---|---|
-| Recent | Lazy Turbo Frame from `/discover/tab/recent`; Redis latest-article view with `ContentSearchService` fallback |
+| Recent | Lazy Turbo Frame from `/discover/tab/recent`; Shared home article lookup with a Redis view and a bounded PostgreSQL fallback |
 | Highlights | `HighlightFeedService::loadLatestHighlights(200)`; the same Redis-first source as `/highlights` |
 | Featured writers | Shared `/featured-articles` feed for users with `ROLE_FEATURED_WRITER` |
 
@@ -20,8 +20,9 @@ authors. This eligibility check is local-only: Discover does not request or
 enqueue profile metadata for an author missing from the local database. Once
 normal event ingestion has stored that author's metadata event, their eligible
 articles can appear on a subsequent feed rebuild. `app:cache-latest-articles`
-rebuilds the Redis view every 15 minutes. A cache miss uses local search rather
-than waiting for relay fetches.
+rebuilds the Redis view every 15 minutes. The Recent frame uses the bylines
+in that view and falls back to up to 50 local candidates when the view has no
+usable articles. Its response is private and marked `no-store`.
 
 The home search form submits to `app_search_index` and uses
 `search--nostr-redirect` to recognize Nostr identifiers. Its topic links come

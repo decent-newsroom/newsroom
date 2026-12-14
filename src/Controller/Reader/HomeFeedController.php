@@ -13,10 +13,10 @@ use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
 use App\Repository\EventRepository;
 use App\Service\Cache\RedisCacheService;
-use App\Service\Cache\RedisViewStore;
 use App\Service\EventWorkspace\EventPreviewAccessPolicy;
 use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
 use App\Service\LatestArticles\LatestArticlesExclusionPolicy;
+use App\Service\LatestArticles\RecentArticlesFeed;
 use App\Service\Nostr\UserProfileService;
 use App\Service\MutedPubkeysService;
 use App\Service\Search\ContentSearchService;
@@ -51,9 +51,8 @@ class HomeFeedController extends AbstractController
     public function contentStream(
         Request $request,
         RedisCacheService $redisCacheService,
-        RedisViewStore $viewStore,
+        RecentArticlesFeed $recentArticles,
         LatestArticlesExclusionPolicy $exclusionPolicy,
-        ArticleRepository $articleRepository,
         EventRepository $eventRepository,
         UserProfileService $userProfileService,
         UserMuteListService $userMuteListService,
@@ -70,7 +69,7 @@ class HomeFeedController extends AbstractController
         $reader = $npub === null ? null : (new NostrKeyService())->convertToHex($npub);
         $muted = $reader === null ? [] : $userMuteListService->getMutedPubkeysStrict($reader);
         $excludedPubkeys = array_values(array_unique([...$exclusionPolicy->getAllExcludedPubkeys(), ...$muted]));
-        $latest = $this->latestArticlesData($viewStore, $exclusionPolicy, $articleRepository, $eventRepository, $excludedPubkeys);
+        $latest = $recentArticles->load($excludedPubkeys);
         $featured = $featuredWriters->articles($selection);
         $rows = $streamBuilder->build([
             ['type' => 'article', 'items' => $latest['articles']],
@@ -268,57 +267,6 @@ class HomeFeedController extends AbstractController
     public function tab(string $tab): Response
     {
         return $this->redirectToRoute('home');
-    }
-
-    private function latestArticlesData(
-        RedisViewStore $viewStore,
-        LatestArticlesExclusionPolicy $exclusionPolicy,
-        ArticleRepository $articleRepository,
-        EventRepository $eventRepository,
-        array $excludedPubkeys,
-    ): array {
-        $articles = [];
-        $authorsMetadata = [];
-        $excluded = array_fill_keys($excludedPubkeys, true);
-        foreach ($viewStore->fetchLatestArticles() ?? [] as $baseObject) {
-            $article = $baseObject['article'] ?? null;
-            $pubkey = $article['pubkey'] ?? null;
-            if (!is_string($pubkey) || $pubkey === '' || isset($excluded[$pubkey])
-                || empty($article['slug']) || empty($article['title'])) {
-                continue;
-            }
-
-            $author = $authorsMetadata[$pubkey] ?? UserMetadata::fromRedisBaseObject($baseObject, $pubkey)?->toStdClass();
-            if ($exclusionPolicy->shouldExcludeArticleData($article, $author)) {
-                continue;
-            }
-
-            $articles[] = (object) $article;
-            if ($author !== null) {
-                $authorsMetadata[$pubkey] = $author;
-            }
-        }
-
-        if ($articles !== []) {
-            return ['articles' => $articles, 'authorsMetadata' => $authorsMetadata];
-        }
-
-        $candidates = $articleRepository->findLatestForRecentFeed(50, $excludedPubkeys);
-        if ($candidates !== []) {
-            $pubkeys = array_map(static fn (Article $article): ?string => $article->getPubkey(), $candidates);
-            foreach ($eventRepository->findLatestMetadataByPubkeys(array_values(array_filter($pubkeys))) as $pubkey => $event) {
-                $authorsMetadata[$pubkey] = UserMetadata::fromMetadataEvent($event)->toStdClass();
-            }
-
-            foreach ($candidates as $article) {
-                $author = $authorsMetadata[$article->getPubkey()] ?? null;
-                if ($author !== null && !$exclusionPolicy->shouldExclude($article, $author)) {
-                    $articles[] = $article;
-                }
-            }
-        }
-
-        return ['articles' => $articles, 'authorsMetadata' => $authorsMetadata];
     }
 
     private function followsTab(

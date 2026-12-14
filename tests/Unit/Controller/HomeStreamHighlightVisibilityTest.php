@@ -13,6 +13,7 @@ use App\Repository\EventRepository;
 use App\Service\Cache\RedisViewStore;
 use App\Service\HighlightFeedService;
 use App\Service\LatestArticles\LatestArticlesExclusionPolicy;
+use App\Service\LatestArticles\RecentArticlesFeed;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\UserMuteListService;
 use App\Tests\Unit\Support\HighlightSourceVisibilityFactory;
@@ -144,16 +145,9 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
                 return $metadata->name === 'Cached writer' && $metadata->display_name === 'Cached writer';
             }))
             ->willReturn(false);
-        $latestArticlesData = new \ReflectionMethod(HomeFeedController::class, 'latestArticlesData');
+        $feed = new RecentArticlesFeed($views, $exclusionPolicy, $articles, $events);
 
-        $result = $latestArticlesData->invoke(
-            new HomeFeedController(),
-            $views,
-            $exclusionPolicy,
-            $articles,
-            $events,
-            [],
-        );
+        $result = $feed->load([]);
 
         self::assertCount(1, $result['articles']);
         self::assertEquals((object) $article, $result['articles'][0]);
@@ -177,16 +171,9 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
         $events = $this->createMock(EventRepository::class);
         $events->expects(self::once())->method('findLatestMetadataByPubkeys')
             ->with([self::AUTHOR, self::UNKNOWN_AUTHOR])->willReturn([self::AUTHOR => $metadata]);
-        $latestArticlesData = new \ReflectionMethod(HomeFeedController::class, 'latestArticlesData');
+        $feed = new RecentArticlesFeed($views, $this->createMock(LatestArticlesExclusionPolicy::class), $articles, $events);
 
-        $result = $latestArticlesData->invoke(
-            new HomeFeedController(),
-            $views,
-            $this->createMock(LatestArticlesExclusionPolicy::class),
-            $articles,
-            $events,
-            [self::MUTED_AUTHOR],
-        );
+        $result = $feed->load([self::MUTED_AUTHOR]);
 
         self::assertSame([$article], $result['articles']);
         self::assertSame('Local writer', $result['authorsMetadata'][self::AUTHOR]->name);

@@ -14,7 +14,6 @@ use App\Helper\NavigationBuilderTrait;
 use App\Repository\ArticleRepository;
 use App\Repository\EventRepository;
 use App\Repository\HiddenCoordinateRepository;
-use App\Repository\UserEntityRepository;
 use App\Service\Cache\RedisCacheService;
 use App\Service\Cache\RedisViewStore;
 use App\Service\BooksChapterLookup;
@@ -22,7 +21,6 @@ use App\Service\EventWorkspace\AuthoredArticlePreview;
 use App\Service\EventWorkspace\EventPresentationFactory;
 use App\Service\EventWorkspace\EventPreviewAccessPolicy;
 use App\Service\FollowPackService;
-use App\Service\Graph\GraphMagazineListService;
 use App\Service\Magazine\MagazineStructureService;
 use App\Service\Magazine\PublicationIndexClassifier;
 use App\Service\Nostr\NostrEventParser;
@@ -48,9 +46,8 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use App\Service\LatestArticles\LatestArticlesExclusionPolicy;
-use App\Service\Nostr\NostrClient;
+use App\Service\LatestArticles\RecentArticlesFeed;
 use App\Service\UserMuteListService;
-use App\Service\HighlightFeedService;
 use App\Service\NewsroomUnfoldNavigationService;
 use Pagerfanta\Adapter\ArrayAdapter;
 use Pagerfanta\Pagerfanta;
@@ -224,117 +221,36 @@ class DefaultController extends AbstractController
         return $this->redirectToRoute('home', [], 302);
     }
 
-    /**
-     * Turbo Frame tab endpoint for the discover page.
-     */
     #[Route('/discover/tab/{tab}', name: 'discover_tab', requirements: ['tab' => 'recent'])]
     public function discoverTab(
-        string $tab,
-        RedisViewStore $viewStore,
+        RecentArticlesFeed $recentArticles,
         LatestArticlesExclusionPolicy $exclusionPolicy,
-        EventRepository $eventRepository,
-        ContentSearchService $contentSearch,
         UserMuteListService $userMuteListService,
-    ): Response
-    {
-        return match ($tab) {
-            'recent' => $this->discoverRecentTab($viewStore, $exclusionPolicy, $eventRepository, $contentSearch, $userMuteListService),
-        };
-    }
-
-    /**
-     * Serves the "Recent" tab for /discover from the cached latest articles list.
-     * Redis fast path (view:articles:latest:v2) with database fallback.
-     */
-    private function discoverRecentTab(
-        RedisViewStore $viewStore,
-        LatestArticlesExclusionPolicy $exclusionPolicy,
-        EventRepository $eventRepository,
-        ContentSearchService $contentSearch,
-        UserMuteListService $userMuteListService,
-    ): Response
-    {
-        // ── Resolve user-level mute list (kind 10000, NIP-51) ──
-        $userMutedPubkeys = [];
+        ContentAuthorAccessPolicy $authorAccess,
+    ): Response {
         $user = $this->getUser();
-        if ($user) {
-            try {
-                $pubkeyHex = (static function (string $npub): string { $npub = strtolower(trim($npub)); if (str_starts_with($npub, 'nostr:')) { $npub = substr($npub, 6); } return PublicKey::fromBech32($npub)?->toHex() ?? throw new \InvalidArgumentException('Not a valid npub'); })((string) ($user->getUserIdentifier()));
-                $userMutedPubkeys = $userMuteListService->getMutedPubkeys($pubkeyHex);
-            } catch (\Throwable) {
-                // Non-critical — proceed without user mutes
-            }
-        }
+        $npub = $user instanceof User ? $user->getNpub() : null;
+        $reader = $npub === null ? null : (new NostrKeyService())->convertToHex($npub);
+        $muted = $reader === null ? [] : $userMuteListService->getMutedPubkeysStrict($reader);
+        $excluded = array_values(array_unique([...$exclusionPolicy->getAllExcludedPubkeys(), ...$muted]));
+        $feed = $recentArticles->load($excluded);
 
-        // Fast path: Try Redis cache first (view:articles:latest:v2)
-        $cachedView = $viewStore->fetchLatestArticles();
+        $pubkeys = array_map(
+            static fn (Article|\stdClass $article): string => (string) ($article instanceof Article ? $article->getPubkey() : $article->pubkey),
+            $feed['articles'],
+        );
+        $suppressed = array_fill_keys($authorAccess->suppressedPubkeys($pubkeys), true);
+        $feed['articles'] = array_values(array_filter(
+            $feed['articles'],
+            static fn (int $index): bool => !isset($suppressed[$pubkeys[$index]]),
+            ARRAY_FILTER_USE_KEY,
+        ));
 
-        if ($cachedView !== null) {
-            $articles = [];
-            $authorsMetadataStd = $this->findPersistedMetadata(
-                $eventRepository,
-                array_column(array_column($cachedView, 'article'), 'pubkey'),
-            );
+        $response = $this->render('discover/tabs/_recent.html.twig', $feed);
+        $response->headers->set('Cache-Control', 'private, no-store');
 
-            foreach ($cachedView as $baseObject) {
-                if (!isset($baseObject['article'])) {
-                    continue;
-                }
-
-                $articlePayload = $baseObject['article'];
-                $articlePubkey = $articlePayload['pubkey'] ?? null;
-
-                if (!is_string($articlePubkey) || $articlePubkey === '') {
-                    continue;
-                }
-
-                if ($articlePubkey && in_array($articlePubkey, $userMutedPubkeys, true)) {
-                    continue;
-                }
-
-                $authorMetadata = $authorsMetadataStd[$articlePubkey]
-                    ?? UserMetadata::fromRedisBaseObject($baseObject, $articlePubkey)?->toStdClass();
-                if ($authorMetadata !== null) {
-                    $authorsMetadataStd[$articlePubkey] = $authorMetadata;
-                }
-
-                if ($exclusionPolicy->shouldExcludeArticleData($articlePayload, $authorMetadata)) {
-                    continue;
-                }
-
-                if (empty($articlePayload['slug']) || empty($articlePayload['title'])) {
-                    continue;
-                }
-
-                $articles[] = (object) $articlePayload;
-            }
-        } else {
-            // Cache miss: fall back to database search (fast, non-blocking).
-            // The cron job (app:cache-latest-articles, every 15 min) will repopulate Redis.
-            $excludedPubkeys = array_values(array_unique(array_merge(
-                $exclusionPolicy->getAllExcludedPubkeys(),
-                $userMutedPubkeys,
-            )));
-
-            $articles = $contentSearch->getLatest(50, $excludedPubkeys);
-            $authorsMetadataStd = $this->findPersistedMetadata(
-                $eventRepository,
-                array_map(static fn (Article $article): ?string => $article->getPubkey(), $articles),
-            );
-
-            $articles = array_values(array_filter($articles, function (Article $article) use ($authorsMetadataStd, $exclusionPolicy): bool {
-                $authorMetadata = $authorsMetadataStd[$article->getPubkey()] ?? null;
-
-                return $authorMetadata !== null && !$exclusionPolicy->shouldExclude($article, $authorMetadata);
-            }));
-        }
-
-        return $this->render('discover/tabs/_recent.html.twig', [
-            'articles' => $articles,
-            'authorsMetadata' => $authorsMetadataStd,
-        ]);
+        return $response;
     }
-
 
     /**
      * @throws Exception|InvalidArgumentException

@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace App\Tests\Controller;
 
 use App\Dto\UserMetadata;
+use App\Repository\EventRepository;
+use App\Service\Cache\RedisViewStore;
 use App\Entity\Article;
 use App\Entity\Event;
 use App\Service\Cache\RedisCacheService;
 use App\Service\Nostr\NostrKeyService;
+use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\Nostr\NostrNip19Service;
 use App\Service\Reader\FeaturedWritersRecommendations;
 use App\Util\ForumTopics;
@@ -41,6 +44,42 @@ final class HomePageTest extends WebTestCase
         $client = static::createClient();
         $client->request('GET', '/discover');
         self::assertResponseRedirects('/');
+    }
+
+    public function testDiscoverRecentFrameUsesCachedArticleAndAuthor(): void
+    {
+        $client = static::createClient();
+        $pubkey = str_repeat('a', 64);
+        $views = $this->createMock(RedisViewStore::class);
+        $views->expects(self::once())->method('fetchLatestArticles')->willReturn([[
+            'article' => [
+                'id' => 1,
+                'pubkey' => $pubkey,
+                'kind' => 30023,
+                'slug' => 'cached-discover-article',
+                'title' => 'Cached Discover article',
+                'publishedAt' => '2026-01-01T00:00:00+00:00',
+                'createdAt' => '2026-01-01T00:00:00+00:00',
+                'summary' => null,
+                'image' => null,
+            ],
+            'author' => ['pubkey' => $pubkey, 'name' => 'Cached Discover writer'],
+        ]]);
+        $events = $this->createMock(EventRepository::class);
+        $events->expects(self::never())->method('findLatestMetadataByPubkeys');
+        $authorAccess = $this->createMock(ContentAuthorAccessPolicy::class);
+        $authorAccess->expects(self::once())->method('suppressedPubkeys')->with([$pubkey])->willReturn([]);
+        static::getContainer()->set(RedisViewStore::class, $views);
+        static::getContainer()->set(EventRepository::class, $events);
+        static::getContainer()->set(ContentAuthorAccessPolicy::class, $authorAccess);
+
+        $client->request('GET', '/discover/tab/recent', server: ['HTTP_TURBO_FRAME' => 'discover-tab-content']);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('turbo-frame#discover-tab-content .article-card__title-link', 'Cached Discover article');
+        self::assertSelectorTextContains('turbo-frame#discover-tab-content .article-card .metadata', 'Cached Discover writer');
+        self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('private'));
+        self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('no-store'));
     }
 
     public function testHomeProvidesCompactTopicLinksBelowSearch(): void

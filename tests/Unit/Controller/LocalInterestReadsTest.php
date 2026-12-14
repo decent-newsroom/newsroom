@@ -15,6 +15,7 @@ use App\Repository\UserEntityRepository;
 use App\Service\Cache\RedisCacheService;
 use App\Service\Cache\RedisViewStore;
 use App\Service\LatestArticles\LatestArticlesExclusionPolicy;
+use App\Service\LatestArticles\RecentArticlesFeed;
 use App\Service\Nostr\NostrRequestExecutor;
 use App\Service\Nostr\NostrKeyService;
 use App\Service\Nostr\RelaySetFactory;
@@ -183,9 +184,11 @@ final class LocalInterestReadsTest extends TestCase
         $request = Request::create('/home/stream');
         $request->attributes->set('_route', 'home_feed_stream');
 
+        $exclusionPolicy = $this->createMock(LatestArticlesExclusionPolicy::class);
+        $recent = new RecentArticlesFeed($views, $exclusionPolicy, $articles, $events);
         $response = $controller->contentStream(
-            $request, $cache, $views, $this->createMock(LatestArticlesExclusionPolicy::class),
-            $articles, $events, $profiles, new UserMuteListService($events, new NullLogger()),
+            $request, $cache, $recent, $exclusionPolicy,
+            $events, $profiles, new UserMuteListService($events, new NullLogger()),
             new NullLogger(), $featured,
             $this->createMock(FeaturedWritersRecommendations::class), new ContentStreamBuilder(),
             $this->createMock(ContentAuthorAccessPolicy::class), $index,
