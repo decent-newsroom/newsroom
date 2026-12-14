@@ -13,10 +13,7 @@
          failed: 'event_fetch.failed'|trans,
          auth: 'event_fetch.auth'|trans,
          invalid: 'event_fetch.invalid'|trans,
-         found: 'event_fetch.found'|trans,
-         author: 'event_fetch.author'|trans,
-         kind: 'event_fetch.kind'|trans,
-         tags: 'event_fetch.tags'|trans,
+         details: 'event.details'|trans,
          warning: 'event_fetch.warning'|trans
      }|json_encode|e('html_attr') }}">
     <div{% if prompt is defined %} data-content--browser-event-fetch-target="prompt"{% endif %}{% if promptClass|default(null) %} class="{{ promptClass }}"{% endif %}>

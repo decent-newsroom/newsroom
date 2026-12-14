@@ -1936,8 +1936,4 @@ event_fetch:
     failed: 'Povezava z releji ni uspela ali je potekla. Poskusi znova.'
     auth: 'Preverjanje pristnosti na releju ni uspelo ali podpisovalnik ni na voljo.'
     invalid: 'Sklica na dogodek ni bilo mogoče prebrati.'
-    found: 'Preverjen dogodek je bil pridobljen z releja.'
-    author: 'Avtor'
-    kind: 'Vrsta'
-    tags: 'Oznake dogodka'
     warning: 'Občutljiva vsebina. Razkrij dogodek'

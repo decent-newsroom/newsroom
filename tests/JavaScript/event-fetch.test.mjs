@@ -384,19 +384,25 @@ test('ordinary reads time out after fifteen seconds', async () => {
 
 async function controllerFixture(fetchEventImpl, upload) {
     const createElement = tag => ({
-        tag, children: [], textContent: '',
+        tag, children: [],
+        get textContent() { return this.children.map(node => typeof node === 'string' ? node : node.textContent).join(''); },
+        set textContent(value) { this.children = [value]; },
+        get childElementCount() { return this.children.filter(node => typeof node !== 'string').length; },
+        setAttribute(name, value) { this[name] = value; },
+        addEventListener(name, callback) { this['on' + name] = callback; },
         append(...nodes) { this.children.push(...nodes); },
         replaceChildren(...nodes) { this.children = nodes; },
     });
     const warnings = [];
     const context = createContext({
-        AbortController, document: { createElement }, fetch: upload,
+        AbortController, URL, document: { createElement }, fetch: upload,
         console: { warn: (...args) => warnings.push(args) },
     });
     const module = new SourceTextModule(controllerSource, { context });
     await module.link(specifier => {
-        const exports = specifier === '@hotwired/stimulus'
-            ? { Controller: class {} } : {
+        const exports = specifier === '@hotwired/stimulus' ? { Controller: class {} }
+            : specifier === 'nostr-tools' ? { nip19: { noteEncode: id => 'note1' + id, npubEncode: pubkey => 'npub1' + pubkey } }
+            : {
                 fetchEvent: fetchEventImpl,
                 decodeTarget: () => ({ kind: 30041, pubkey: author, identifier: 'chapter' }),
                 matchesTarget: (event, target) => event.kind === target.kind && event.pubkey === target.pubkey
@@ -410,7 +416,7 @@ async function controllerFixture(fetchEventImpl, upload) {
     const controller = new module.namespace.default();
     Object.assign(controller, {
         identifierValue: 'ref', tokenValue: 'token', kindsValue: [1],
-        labelsValue: { found: 'found', author: 'author', kind: 'kind', tags: 'tags', warning: 'reveal', loading: 'loading', failed: 'failed' },
+        labelsValue: { warning: 'reveal', loading: 'loading', failed: 'failed', details: 'Details' },
         buttonTarget: {}, statusTarget: createElement('status'), resultTarget: createElement('result'),
     });
     return { controller, warnings };
@@ -434,7 +440,7 @@ test('Reading Nook waits for a click, authorizes the occurrence locally, then fe
     assert.deepEqual(calls.map(call => call[0]), ['/nook?prepare=1', 'relay', '/api/events/enrich']);
     assert.equal(calls[0][1].cache, 'no-store');
     assert.equal(calls[1][1], 'pinned-note');
-    assert.equal(fixture.controller.statusTarget.textContent, 'found');
+    assert.equal(fixture.controller.statusTarget.textContent, '');
 });
 
 test('Reading Nook denied preparation never connects to relays or uploads', async () => {
@@ -484,15 +490,15 @@ test('safe preview appears before upload completes and survives upload failure',
     });
     await fixture.controller.fetch();
     const root = fixture.controller.resultTarget.children[0];
-    assert.equal(root.children[0].textContent, '<b>title</b>');
+    assert.equal(root.children[1].textContent, '<b>title</b>');
     assert.equal(root.children[2].textContent, event.content);
-    assert.equal(fixture.controller.statusTarget.textContent, 'found');
+    assert.equal(fixture.controller.statusTarget.textContent, '');
     assert.equal(request.url, '/api/events/enrich');
     assert.equal(request.options.headers['X-CSRF-TOKEN'], 'token');
     rejectUpload(new Error('offline'));
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(fixture.controller.resultTarget.children[0], root);
-    assert.equal(fixture.controller.statusTarget.textContent, 'found');
+    assert.equal(fixture.controller.statusTarget.textContent, '');
     assert.equal(fixture.warnings.length, 1);
 });
 
@@ -514,6 +520,30 @@ test('an embedded fetch prompt stays available after a miss and disappears when 
     assert.equal(controller.resultTarget.children[0].tag, 'article');
 });
 
+test('kind 1 renders each signed image inline once and appends tag-only images as images', async () => {
+    const inline = 'https://photos.example/file?size=large';
+    const attached = 'http://photos.example/extra.jpeg';
+    const event = makeEvent({
+        content: `Before ${inline}, after\n${inline} https://photos.example/elsewhere`,
+        tags: [
+            ['imeta', 'url ' + attached], ['imeta', 'm image/jpeg', 'alt Photo description', 'url ' + inline],
+            ['imeta', 'url ' + attached], ['imeta', 'url javascript:alert(1)', 'm image/png'],
+            ['imeta', 'url https://photos.example/not-an-image.jpg', 'm video/mp4'],
+        ],
+    });
+    const { controller } = await controllerFixture(async () => ({ status: 'found', event }), () => new Promise(() => {}));
+    await controller.fetch();
+    const card = controller.resultTarget.children[0];
+    const body = card.children.at(-1);
+    assert.equal(card.className, 'fetched-event');
+    assert.equal(body.textContent, 'Before , after\n https://photos.example/elsewhere');
+    const images = body.children.filter(node => node.tag === 'img');
+    assert.deepEqual(images.map(image => image.src), [inline, attached]);
+    assert.equal(body.children[1], images[0]);
+    assert.equal(images[0].alt, 'Photo description');
+    assert.ok(!card.textContent.includes(event.id));
+});
+
 test('duplicate cards recheck locally on click and only the eligible miss queries relays and enriches', async () => {
     const identifier = 'nevent1reference';
     const localHtml = '<article>Stored note</article>';
@@ -527,8 +557,11 @@ test('duplicate cards recheck locally on click and only the eligible miss querie
         }
         assert.equal(options.cache, 'no-store');
         assert.equal(options.credentials, 'same-origin');
+        const target = JSON.parse(options.body).identifier;
+        const type = target === identifier ? 'nevent' : 'note';
+        assert.ok(target === identifier || target === 'note1' + id);
         assert.deepEqual(JSON.parse(options.body), {
-            identifier, type: 'nevent', decoded: { bech: identifier, type: 'nevent' }, inlineFetch: true,
+            identifier: target, type, decoded: { bech: target, type }, inlineFetch: true,
         });
         return stored ? new Response(localHtml, { headers: { 'Content-Type': 'text/html; charset=UTF-8' } })
             : Response.json({ status: 'fetchable', identifier });
@@ -547,11 +580,13 @@ test('duplicate cards recheck locally on click and only the eligible miss querie
     assert.deepEqual(calls, []);
     await cards[0].fetch();
     assert.equal(cards[0].resultTarget.children[0].tag, 'article');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(cards[0].resultTarget.innerHTML, localHtml);
     await cards[1].fetch();
     assert.equal(cards[1].resultTarget.innerHTML, localHtml);
     assert.equal(cards[1].promptTarget.hidden, true);
     assert.equal(cards[1].statusTarget.textContent, '');
-    assert.deepEqual(calls, ['/api/preview/', 'relay', '/api/events/enrich', '/api/preview/']);
+    assert.deepEqual(calls, ['/api/preview/', 'relay', '/api/events/enrich', '/api/preview/', '/api/preview/']);
 });
 
 test('failed or mismatched local checks leave the prompt available without querying relays', async () => {
@@ -589,11 +624,13 @@ test('disconnect cancels a pending local check and discards its late preview', a
     assert.equal(controller.resultTarget.innerHTML, undefined);
 });
 
-test('sensitive evidence hides title, body and tags behind explicit reveal without changing upload', async () => {
+test('sensitive evidence defers title, text and image creation until reveal without changing upload', async () => {
     for (const tag of [['content-warning'], ['L', 'NSFW'], ['l', 'x', 'CONTENT-WARNING'], ['t', 'Adult']]) {
-        const event = makeEvent({ tags: [tag, ['title', '<unsafe>']], content: '<script>unsafe</script>' });
+        const url = 'https://photos.example/p.png';
+        const event = makeEvent({ tags: [tag, ['title', '<unsafe>'], ['imeta', 'url ' + url]], content: '<script>unsafe</script>' });
         let payload;
-        const fixture = await controllerFixture(async () => ({ status: 'found', event }), (_url, options) => {
+        const fixture = await controllerFixture(async () => ({ status: 'found', event }), (url, options) => {
+            if (url === '/api/preview/') return new Promise(() => {});
             payload = JSON.parse(options.body);
             return Promise.resolve({ ok: true, json: async () => ({ results: [{ status: 'saved' }] }) });
         });
@@ -601,8 +638,12 @@ test('sensitive evidence hides title, body and tags behind explicit reveal witho
         const disclosure = fixture.controller.resultTarget.children[0];
         assert.equal(disclosure.tag, 'details');
         assert.equal(disclosure.children[0].textContent, 'reveal');
-        assert.equal(disclosure.children[1].children[0].textContent, '<unsafe>');
+        assert.equal(disclosure.children.length, 1);
+        disclosure.open = true;
+        disclosure.ontoggle();
+        assert.equal(disclosure.children[1].children[1].textContent, '<unsafe>');
         assert.equal(disclosure.children[1].children[2].textContent, event.content);
+        assert.equal(disclosure.children[1].children[2].children.at(-1).src, url);
         assert.deepEqual(payload.events[0].tags, event.tags);
     }
 });
@@ -626,11 +667,14 @@ test('disconnect suppresses stale updates and aborts uploads', async () => {
 
 test('unsupported index kinds remain readable without an enrichment request', async () => {
     let uploads = 0;
-    const fixture = await controllerFixture(async () => ({ status: 'found', event: makeEvent({ kind: 22242 }) }),
+    const fixture = await controllerFixture(async () => ({ status: 'found', event: makeEvent({ kind: 22242, content: '' }) }),
         () => { uploads++; });
     await fixture.controller.fetch();
-    assert.equal(fixture.controller.statusTarget.textContent, 'found');
+    assert.equal(fixture.controller.statusTarget.textContent, '');
     assert.equal(uploads, 0);
+    const details = fixture.controller.resultTarget.children[0].children.at(-1).children.at(-1);
+    assert.equal(details.href, '/e/note1' + id);
+    assert.equal(details.textContent, 'Details');
 });
 
 test('protected articles are previewed without uploading them', async () => {
@@ -641,8 +685,62 @@ test('protected articles are previewed without uploading them', async () => {
 
     await fixture.controller.fetch();
 
-    assert.equal(fixture.controller.statusTarget.textContent, 'found');
+    assert.equal(fixture.controller.statusTarget.textContent, '');
     assert.equal(uploads, 0);
+});
+
+test('failed or still-missing local refresh preserves the immediate note and never fetches relays again', async () => {
+    for (const refresh of [
+        Response.json({ status: 'fetchable', identifier: 'note1' + id }), new Response(null, { status: 503 }),
+    ]) {
+        let relayCalls = 0, refreshCalls = 0;
+        const { controller } = await controllerFixture(async () => { relayCalls++; return { status: 'found', event: makeEvent() }; },
+            async url => {
+                if (url === '/api/events/enrich') return Response.json({ results: [{ status: 'duplicate' }] });
+                refreshCalls++;
+                return refresh;
+            });
+        await controller.fetch();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(relayCalls, 1);
+        assert.equal(refreshCalls, 1);
+        assert.equal(controller.resultTarget.innerHTML, undefined);
+        assert.equal(controller.resultTarget.children[0].children.at(-1).textContent, 'hello');
+    }
+});
+
+test('a late local refresh cannot replace a newer lookup in the same occurrence', async () => {
+    let resolveRefresh, lookups = 0;
+    const { controller } = await controllerFixture(async () => ({
+        status: 'found', event: ++lookups === 1 ? makeEvent() : makeEvent({ kind: 22242, content: 'newer' }),
+    }), async url => url === '/api/events/enrich' ? Response.json({ results: [{ status: 'saved' }] })
+        : new Promise(resolve => { resolveRefresh = resolve; }));
+    await controller.fetch();
+    await new Promise(resolve => setImmediate(resolve));
+    await controller.fetch();
+    resolveRefresh(new Response('<p>Old result</p>', { headers: { 'Content-Type': 'text/html' } }));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(controller.resultTarget.innerHTML, undefined);
+    assert.equal(controller.resultTarget.children[0].children.at(-1).textContent, 'newer');
+});
+
+test('an authorized warning keeps the signed disclosure available while a policy denial replaces it', async () => {
+    const event = makeEvent({ tags: [['content-warning']] });
+    for (const sensitive of [true, false]) {
+        const headers = { 'Content-Type': 'text/html' };
+        if (sensitive) headers['X-Preview-Status'] = 'sensitive';
+        const { controller } = await controllerFixture(async () => ({ status: 'found', event }),
+            async url => url === '/api/events/enrich' ? Response.json({ results: [{ status: 'saved' }] })
+                : new Response('<p>Warning or denial</p>', { headers }));
+        await controller.fetch();
+        await new Promise(resolve => setImmediate(resolve));
+        if (sensitive) {
+            assert.equal(controller.resultTarget.innerHTML, undefined);
+            assert.equal(controller.resultTarget.children[0].tag, 'details');
+        } else {
+            assert.equal(controller.resultTarget.innerHTML, '<p>Warning or denial</p>');
+        }
+    }
 });
 
 test('per-event indexing failures are warned without changing the displayed event', async () => {
@@ -655,12 +753,13 @@ test('per-event indexing failures are warned without changing the displayed even
         await fixture.controller.fetch();
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(fixture.warnings.length, 1, JSON.stringify(result));
-        assert.equal(fixture.controller.statusTarget.textContent, 'found');
+        assert.equal(fixture.controller.statusTarget.textContent, '');
         assert.equal(fixture.controller.resultTarget.children[0].children[1].textContent, 'hello');
     }
     for (const status of ['saved', 'duplicate', 'suppressed', 'unsupported']) {
         const fixture = await controllerFixture(async () => ({ status: 'found', event: makeEvent() }),
-            async () => ({ ok: true, json: async () => ({ results: [{ status }] }) }));
+            async url => url === '/api/events/enrich' ? Response.json({ results: [{ status }] })
+                : new Response('<article>Stored note</article>', { headers: { 'Content-Type': 'text/html' } }));
         await fixture.controller.fetch();
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(fixture.warnings.length, 0, status);

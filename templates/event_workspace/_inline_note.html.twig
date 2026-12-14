@@ -1,0 +1,16 @@
+<article class="fetched-event">
+    <header class="fetched-event__byline">{{ component('Molecules:UserFromNpub', {ident: pubkey}) }}</header>
+    {% if title is not null %}<h2>{{ title }}</h2>{% endif %}
+    <div class="fetched-event__body">
+        {% for block in blocks %}
+            {% if block.imageTags is defined %}
+                {{ component('Molecules:PictureGallery', {tags: block.imageTags}) }}
+            {% else %}
+                <p>{{ block.text|nl2br }}</p>
+            {% endif %}
+        {% endfor %}
+        {% if identifier %}
+            <a href="{{ path('nevent', {nevent: identifier}) }}" data-turbo-frame="_top">{{ 'event.details'|trans }}</a>
+        {% endif %}
+    </div>
+</article>

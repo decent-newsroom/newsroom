@@ -27,6 +27,7 @@ use App\Service\Nostr\NostrSigner;
 use App\Service\Reader\ArticleAccessService;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\UserMuteListService;
+use App\Twig\Components\Molecules\PictureGallery;
 use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19DecoderInterface;
 use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19EncoderInterface;
 use Doctrine\ORM\EntityManagerInterface;
@@ -39,8 +40,10 @@ use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Security\Core\User\UserInterface;
+use Symfony\UX\TwigComponent\ComponentAttributes;
 use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
+use Twig\Runtime\EscaperRuntime;
 use Twig\TwigFilter;
 use Twig\TwigFunction;
 use Innis\Nostr\Core\Domain\Service\SignatureServiceInterface;
@@ -181,6 +184,75 @@ final class DefaultControllerExactPreviewTest extends TestCase
         self::assertSame('application/json', $response->headers->get('Content-Type'));
         self::assertSame(['status' => 'fetchable', 'identifier' => $payload['identifier']], json_decode($response->getContent(), true));
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+    }
+
+    public function testInlineNoteRendersItsBodyAndTaggedImageOnceInReadingOrder(): void
+    {
+        $url = 'https://cdn.nostrcheck.me/photo.jpeg';
+        $image = ['imeta', 'url ' . $url, 'm image/jpeg', 'dim 1920x1440', 'fallback https://blocked@images.example/fallback'];
+        $event = $this->event();
+        $event->setContent("First <script>\n\nSecond line\n\n" . $url . "\n\nLast line");
+        $event->setTags([
+            $image, $image, ['alt', 'A tree'],
+            ['imeta', 'url data:text/plain,example', 'm image/jpeg'],
+            ['imeta', 'url https://blocked@images.example/photo.jpeg'],
+            ['imeta', 'url https://images.example/blocked\\photo.jpeg'],
+        ]);
+        $html = $this->preview(self::browserPayload() + ['inlineFetch' => true], $event)->getContent();
+
+        self::assertStringContainsString('class="fetched-event"', $html);
+        self::assertStringContainsString('Local author', $html);
+        self::assertStringContainsString('<p>First &lt;script&gt;</p>', $html);
+        self::assertStringContainsString('<p>Second line</p>', $html);
+        self::assertSame(1, substr_count($html, '<img '));
+        self::assertSame(1, substr_count($html, $url));
+        self::assertStringContainsString('alt="A tree"', $html);
+        self::assertLessThan(strpos($html, $url), strpos($html, 'Second line'));
+        self::assertLessThan(strpos($html, 'Last line'), strpos($html, $url));
+        self::assertStringNotContainsString('data:text', $html);
+        self::assertStringNotContainsString('blocked', $html);
+        self::assertStringNotContainsString(self::ID, $html);
+        self::assertStringNotContainsString(self::AUTHOR, $html);
+    }
+
+    /** @dataProvider restrictedInlineNotes */
+    public function testRestrictedInlineNotesDoNotExposeBodiesOrImages(array $tags, ?string $status): void
+    {
+        $event = $this->event();
+        $event->setTags([...$tags, ['imeta', 'url https://example.test/hidden.jpg', 'm image/jpeg']]);
+        $response = $this->preview(self::browserPayload() + ['inlineFetch' => true], $event);
+        $html = $response->getContent();
+        self::assertSame($status, $response->headers->get('X-Preview-Status'));
+        self::assertStringNotContainsString('fetched-event', $html);
+        self::assertStringNotContainsString('secret-body', $html);
+        self::assertStringNotContainsString('hidden.jpg', $html);
+    }
+
+    public static function restrictedInlineNotes(): iterable
+    {
+        yield 'scoped' => [[['h', 'private-group']], null];
+        yield 'sensitive' => [[['content-warning', 'private warning']], 'sensitive'];
+        yield 'scoped and sensitive' => [[['h', 'private-group'], ['content-warning', 'private warning']], null];
+    }
+
+    /** @dataProvider notesWithoutText */
+    public function testInlineNotesWithoutBodyTextRetainReadableFallbacks(array $tags, string $expected): void
+    {
+        $event = $this->event();
+        $event->setContent('');
+        $event->setTags($tags);
+        $html = $this->preview(self::browserPayload() + ['inlineFetch' => true], $event)->getContent();
+
+        self::assertStringContainsString($expected, $html);
+        self::assertSame($tags === [], str_contains($html, 'event.details'));
+    }
+
+    public static function notesWithoutText(): iterable
+    {
+        yield 'title' => [[['title', 'Note heading']], '<h2>Note heading</h2>'];
+        yield 'alt' => [[['alt', 'Alternative text']], '<p>Alternative text</p>'];
+        yield 'summary' => [[['summary', 'Note summary']], '<p>Note summary</p>'];
+        yield 'empty' => [[], 'href="/e/' . (string) Bech32::note(self::ID) . '"'];
     }
 
     public function testTransientLocalFailureKeepsTheInlineFetchRetryable(): void
@@ -437,6 +509,18 @@ final class DefaultControllerExactPreviewTest extends TestCase
                 $twig = new Environment(new FilesystemLoader(dirname(__DIR__, 3) . '/templates'), ['strict_variables' => true]);
                 $twig->addGlobal('app', ['user' => null]);
                 $twig->addFunction(new TwigFunction('csrf_token', static fn (string $id): string => 'token'));
+                $twig->addFunction(new TwigFunction('component', static function (string $name, array $props) use ($twig): string {
+                    if ($name === 'Molecules:UserFromNpub') {
+                        TestCase::assertMatchesRegularExpression('/^[0-9a-f]{64}$/D', $props['ident']);
+                        return 'Local author';
+                    }
+                    TestCase::assertSame('Molecules:PictureGallery', $name);
+                    $gallery = new PictureGallery();
+                    $gallery->mount($props['tags']);
+                    return $twig->render('components/Molecules/PictureGallery.html.twig', get_object_vars($gallery) + [
+                        'attributes' => new ComponentAttributes([], new EscaperRuntime()),
+                    ]);
+                }, ['is_safe' => ['html']]));
                 $twig->addFilter(new TwigFilter('trans', static fn (string $key, array $parameters = []): string => strtr($key, $parameters)));
                 $twig->addFunction(new TwigFunction('path', static fn (string $name, array $parameters): string => '/e/' . $parameters['nevent']));
                 return new Response($twig->render($view, $parameters));

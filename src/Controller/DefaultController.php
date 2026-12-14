@@ -21,6 +21,8 @@ use App\Service\BooksChapterLookup;
 use App\Service\EventWorkspace\AuthoredArticlePreview;
 use App\Service\EventWorkspace\EventPresentationFactory;
 use App\Service\EventWorkspace\EventPreviewAccessPolicy;
+use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
+use App\Service\EventWorkspace\NoteContent;
 use App\Service\FollowPackService;
 use App\Service\Magazine\MagazineStructureService;
 use App\Service\Magazine\PublicationIndexClassifier;
@@ -2147,9 +2149,22 @@ class DefaultController extends AbstractController
             return $this->missingNostrEventPreview();
         }
 
+        $inlineNote = $inlineFetch && $kind === KindsEnum::TEXT_NOTE->value;
+        if ($inlineNote && EventWorkspaceScopePolicy::isScoped($event->getTags())) {
+            return $this->missingNostrEventPreview();
+        }
+
         if (EventPresentation::hasSensitiveTagEvidence($event->getTags())
             || EventPresentation::hasSensitiveTagEvidence($articleTags)) {
-            return $this->render('event_workspace/_api_sensitive_preview.html.twig');
+            $response = $this->render('event_workspace/_api_sensitive_preview.html.twig');
+            if ($inlineNote) {
+                $response->headers->set('X-Preview-Status', 'sensitive');
+            }
+            return $response;
+        }
+
+        if ($inlineNote) {
+            return $this->render('event_workspace/_inline_note.html.twig', NoteContent::fromAuthorizedEvent($event));
         }
 
         return $this->render('event_workspace/_api_event_preview.html.twig', [

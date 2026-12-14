@@ -1947,8 +1947,4 @@ event_fetch:
     failed: 'Die Relay-Verbindung ist fehlgeschlagen oder abgelaufen. Bitte erneut versuchen.'
     auth: 'Relay-Authentifizierung fehlgeschlagen oder kein Signierer verfügbar.'
     invalid: 'Diese Ereignisreferenz konnte nicht gelesen werden.'
-    found: 'Verifiziertes Ereignis von einem Relay abgerufen.'
-    author: 'Autor'
-    kind: 'Art'
-    tags: 'Ereignis-Tags'
     warning: 'Sensibler Inhalt. Ereignis anzeigen'

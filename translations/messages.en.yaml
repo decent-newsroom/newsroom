@@ -2260,8 +2260,4 @@ event_fetch:
     failed: 'Relay connection failed or timed out. Try again.'
     auth: 'Relay authentication failed or no signer is available.'
     invalid: 'This event reference could not be read.'
-    found: 'Verified event fetched from a relay.'
-    author: 'Author'
-    kind: 'Kind'
-    tags: 'Event tags'
     warning: 'Sensitive content. Reveal event'

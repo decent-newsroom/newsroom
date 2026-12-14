@@ -1,4 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
+import { nip19 } from 'nostr-tools';
 import { decodeTarget, fetchEvent, matchesTarget } from './event_fetch.js';
 
 function hasSensitiveTags(tags) {
@@ -10,6 +11,54 @@ function hasSensitiveTags(tags) {
             || (tag[0] === 'l' && ['nsfw', 'content-warning'].includes(namespace))
             || (tag[0] === 't' && ['nsfw', 'adult', 'explicit', '18+', 'nsfl'].includes(value));
     });
+}
+
+function firstTagText(tags, ...names) {
+    return tags.find(tag => names.includes(tag[0]) && typeof tag[1] === 'string' && tag[1].trim())?.[1] || '';
+}
+
+function noteImages(tags) {
+    const images = new Map();
+    const alt = firstTagText(tags, 'alt');
+    for (const tag of tags) {
+        if (tag[0] !== 'imeta') continue;
+        const field = name => tag.find(value => typeof value === 'string' && value.startsWith(name + ' '))?.slice(name.length + 1);
+        const url = field('url');
+        if (!url || !/^https?:\/\//i.test(url) || /[\s\\]/.test(url) || images.has(url)) continue;
+        let parsed;
+        try { parsed = new URL(url); } catch { continue; }
+        if (parsed.username || parsed.password) continue;
+        const mime = field('m');
+        if (mime ? /^image\//i.test(mime) : /\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(parsed.pathname)) {
+            images.set(url, field('alt') || alt);
+        }
+    }
+    return images;
+}
+
+function renderNoteContent(body, content, tags) {
+    const images = noteImages(tags);
+    const rendered = new Set();
+    const appendImage = url => {
+        if (rendered.has(url)) return;
+        rendered.add(url);
+        const image = document.createElement('img');
+        image.alt = images.get(url);
+        image.loading = 'lazy';
+        image.referrerPolicy = 'no-referrer';
+        image.src = url;
+        body.append(image);
+    };
+    let start = 0;
+    for (const match of content.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
+        const url = images.has(match[0]) ? match[0] : match[0].replace(/[.,!?;:)\]}]+$/, '');
+        if (!images.has(url)) continue;
+        body.append(content.slice(start, match.index));
+        appendImage(url);
+        start = match.index + url.length;
+    }
+    body.append(content.slice(start));
+    for (const url of images.keys()) appendImage(url);
 }
 
 export default class extends Controller {
@@ -25,6 +74,7 @@ export default class extends Controller {
 
     async fetch() {
         if (this.operation) return;
+        this.upload?.abort();
         const operation = new AbortController();
         this.operation = operation;
         this.buttonTarget.disabled = true;
@@ -48,7 +98,7 @@ export default class extends Controller {
                 const preview = await this.readLocalPreview(identifier, operation.signal);
                 if (operation.signal.aborted) return;
                 if (preview) {
-                    this.resultTarget.innerHTML = preview;
+                    this.resultTarget.innerHTML = preview.html;
                     if (this.hasPromptTarget) this.promptTarget.hidden = true;
                     this.statusTarget.textContent = '';
                     return;
@@ -64,10 +114,9 @@ export default class extends Controller {
             if (coordinate && !matchesTarget(result.event, coordinate)) throw new Error('Pinned event does not match its coordinate');
             this.renderEvent(result.event);
             if (this.hasPromptTarget) this.promptTarget.hidden = true;
-            this.statusTarget.textContent = this.labelsValue.found;
+            this.statusTarget.textContent = '';
             const protectedArticle = result.event.kind === 30023 && result.event.tags.some(tag => tag[0] === '-');
             if (this.kindsValue.includes(result.event.kind) && !protectedArticle) {
-                this.upload?.abort();
                 const upload = new AbortController();
                 this.upload = upload;
                 this.enrich(result.event, upload);
@@ -102,39 +151,54 @@ export default class extends Controller {
         if (contentType !== 'text/html') throw new Error('Unexpected preview response');
         const html = await response.text();
         if (!html.trim()) throw new Error('Empty preview');
-        return html;
+        return { html, sensitive: response.headers.get('X-Preview-Status') === 'sensitive' };
     }
 
     renderEvent(event) {
-        const root = document.createElement('article');
-        const title = event.tags.find(tag => tag[0] === 'title' && tag[1])?.[1];
-        if (title) {
-            const heading = document.createElement('h2');
-            heading.textContent = title;
-            root.append(heading);
-        }
-        const meta = document.createElement('p');
-        meta.textContent = `${this.labelsValue.author}: ${event.pubkey} · ${this.labelsValue.kind}: ${event.kind} · ${event.id}`;
-        root.append(meta);
-        const body = document.createElement('pre');
-        body.textContent = event.content || event.tags.find(tag => tag[0] === 'alt')?.[1] || '';
-        root.append(body);
-        const tags = document.createElement('details');
-        const summary = document.createElement('summary');
-        summary.textContent = this.labelsValue.tags;
-        const values = document.createElement('pre');
-        values.textContent = JSON.stringify(event.tags, null, 2);
-        tags.append(summary, values);
-        root.append(tags);
         if (hasSensitiveTags(event.tags)) {
             const disclosure = document.createElement('details');
             const warning = document.createElement('summary');
             warning.textContent = this.labelsValue.warning;
-            disclosure.append(warning, root);
+            disclosure.append(warning);
+            disclosure.addEventListener('toggle', () => {
+                if (disclosure.open && disclosure.childElementCount === 1) disclosure.append(this.eventCard(event));
+            });
             this.resultTarget.replaceChildren(disclosure);
         } else {
-            this.resultTarget.replaceChildren(root);
+            this.resultTarget.replaceChildren(this.eventCard(event));
         }
+    }
+
+    eventCard(event) {
+        const card = document.createElement('article');
+        card.className = 'fetched-event';
+        const npub = nip19.npubEncode(event.pubkey);
+        const byline = document.createElement('a');
+        byline.className = 'fetched-event__byline';
+        byline.href = '/p/' + npub;
+        byline.setAttribute('data-turbo-frame', '_top');
+        byline.textContent = npub.slice(0, 12) + '…' + npub.slice(-5);
+        card.append(byline);
+        const title = firstTagText(event.tags, 'title');
+        if (title) {
+            const heading = document.createElement('h2');
+            heading.textContent = title;
+            card.append(heading);
+        }
+        const body = document.createElement('div');
+        body.className = 'fetched-event__body fetched-event__body--plain';
+        const content = event.content.trim() ? event.content : firstTagText(event.tags, 'alt', 'summary');
+        if (event.kind === 1) renderNoteContent(body, content, event.tags);
+        else body.textContent = content;
+        if (!title && !content.trim() && !body.childElementCount) {
+            const details = document.createElement('a');
+            details.href = '/e/' + nip19.noteEncode(event.id);
+            details.setAttribute('data-turbo-frame', '_top');
+            details.textContent = this.labelsValue.details;
+            body.append(details);
+        }
+        card.append(body);
+        return card;
     }
 
     async enrich(event, upload) {
@@ -153,6 +217,13 @@ export default class extends Controller {
                 !['saved', 'duplicate', 'suppressed', 'unsupported'].includes(result.status)
                 || result.article === 'failed' || result.graph === 'failed')) {
                 throw new Error('Event was not fully indexed');
+            }
+            if (!signal.aborted && event.kind === 1 && ['saved', 'duplicate'].includes(body.results[0].status)) {
+                const preview = await this.readLocalPreview(nip19.noteEncode(event.id), signal);
+                if (!preview || signal.aborted || this.upload !== upload) return;
+                // The authorized warning fragment has no reveal action. Keep the existing disclosure.
+                if (preview.sensitive && hasSensitiveTags(event.tags)) return;
+                this.resultTarget.innerHTML = preview.html;
             }
         } catch (error) {
             if (!signal.aborted) console.warn('[event-fetch] Index enrichment failed', error);

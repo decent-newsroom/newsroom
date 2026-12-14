@@ -297,3 +297,47 @@
 .nostr-placeholder-ref:hover {
     text-decoration: underline;
 }
+
+.fetched-event {
+    min-width: 0;
+    max-width: 68ch;
+    padding-inline-start: var(--spacing-3);
+    border-inline-start: 2px solid var(--color-border);
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+
+.fetched-event__byline {
+    display: block;
+    width: fit-content;
+    margin: 0 0 var(--spacing-2);
+    color: var(--color-text-mid);
+    font-size: var(--font-size-sm);
+}
+
+.fetched-event__body {
+    color: var(--color-text);
+    font-family: var(--main-body-font);
+    line-height: 1.6;
+}
+
+.fetched-event__body--plain {
+    white-space: pre-line;
+}
+
+.fetched-event__body figure.media {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.fetched-event__body img {
+    display: block;
+    max-width: 100%;
+    max-height: 65vh;
+    width: auto;
+    height: auto;
+    margin-block: var(--spacing-2);
+    object-fit: contain;
+}

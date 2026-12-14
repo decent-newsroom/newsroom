@@ -27,7 +27,7 @@ successful enrichment can be used by later local reads without an automatic relo
 ## Browser discovery and opportunistic enrichment
 
 The browser verifies the signed relay event and its requested identity before
-displaying a text-only preview. Exact `note` and `nevent` requests remain exact:
+displaying the preview. Exact `note` and `nevent` requests remain exact:
 a different revision is not a substitute. An `naddr` requests the matching
 kind, author and identifier, selecting the newest returned version within the
 bounded search, not claiming globally latest knowledge.
@@ -80,9 +80,12 @@ Repeated challenges do not extend that deadline. A successful AUTH acknowledgeme
 starts a fresh fifteen-second read timeout. Disconnect still cancels the lookup;
 late signer results cannot send AUTH on a completed connection.
 
-The immediate preview is deliberately generic and text-only; it does not
-duplicate the site's specialist article, chapter or media renderers, execute
-event HTML, or recursively fetch references.
+Short text notes show the note body and its NIP-92 images. A tagged image URL
+in the text becomes an image at that position. Image attachments that appear
+only in the tags follow the text. Once a note is stored, the browser requests
+the Twig card for that exact event, including its locally available author
+byline. The immediate preview stays readable if indexing or that request fails.
+
 Existing local policy denials do not become Fetch actions. A genuinely missing
 event's author and tags are not known to the server before browser discovery:
 the direct relay preview is therefore not a server-side suppression decision.

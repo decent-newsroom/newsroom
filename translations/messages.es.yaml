@@ -1937,8 +1937,4 @@ event_fetch:
     failed: 'La conexión con los relays falló o agotó el tiempo. Inténtalo de nuevo.'
     auth: 'Falló la autenticación del relay o no hay firmante disponible.'
     invalid: 'No se pudo leer esta referencia de evento.'
-    found: 'Evento verificado obtenido de un relay.'
-    author: 'Autor'
-    kind: 'Tipo'
-    tags: 'Etiquetas del evento'
     warning: 'Contenido sensible. Mostrar evento'

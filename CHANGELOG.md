@@ -2,6 +2,7 @@
 
 ## v0.1.2
 
+- [Improvement] Show fetched notes with a byline and inline images in place of raw event metadata.
 - [Fix] Fetch missing event embeds, bookmarks, and cards from browser relays in place, then submit verified public events for local indexing.
 - [Feature] Add the shared article interactions bar to standalone photo and video posts.
 - [Fix] Open published long-form note and nevent links in the canonical article reader.

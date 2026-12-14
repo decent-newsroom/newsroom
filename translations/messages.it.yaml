@@ -1647,8 +1647,4 @@ event_fetch:
     failed: 'Connessione ai relay non riuscita o scaduta. Riprova.'
     auth: 'Autenticazione relay fallita o firmatario non disponibile.'
     invalid: 'Impossibile leggere questo riferimento evento.'
-    found: 'Evento verificato recuperato da un relay.'
-    author: 'Autore'
-    kind: 'Tipo'
-    tags: 'Tag evento'
     warning: 'Contenuto sensibile. Mostra evento'

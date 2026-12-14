@@ -1934,8 +1934,4 @@ event_fetch:
     failed: 'La connexion aux relais a échoué ou expiré. Réessayez.'
     auth: 'Authentification du relais échouée ou aucun signataire disponible.'
     invalid: 'Cette référence d’événement est illisible.'
-    found: 'Événement vérifié récupéré depuis un relais.'
-    author: 'Auteur'
-    kind: 'Type'
-    tags: 'Étiquettes de l’événement'
     warning: 'Contenu sensible. Afficher l’événement'
