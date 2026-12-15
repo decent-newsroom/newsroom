@@ -35,19 +35,13 @@
         <p class="event-preview__byline">
             <span>{{ 'text.byline'|trans|e }}</span>
             <span class="event-preview__author-short">
-                {% if author|trim is same as('') %}
-                    {{ 'text.unknown'|trans|e }}
-                {% elseif author|length > 24 %}
-                    {{ author|slice(0, 12)|e }}…{{ author|slice(-6)|e }}
-                {% else %}
-                    {{ author|e }}
-                {% endif %}
+                <twig:Molecules:UserFromNpub :ident="author" />
             </span>
         </p>
     {% endif %}
 
     {% if not presentation.isSensitive and not presentation.hasContentWarning and presentation.description is not null %}
-        <p class="event-preview__description break-word">{{ presentation.description|e }}</p>
+        <p class="event-preview__description break-word">{{ presentation.description|e|linkify|mentionify }}</p>
     {% endif %}
 
     {% if app.user and not presentation.isSensitive and not presentation.hasContentWarning and presentation.kind in [30040, 39089] and presentation.coordinate %}
