@@ -24,13 +24,9 @@
     {% if showHeading is not defined or showHeading %}
         {% if presentation.isSensitive or presentation.hasContentWarning %}
             <p class="event-preview__sensitive">{{ 'event_workspace.preview.sensitive'|trans|e }}</p>
-        {% else %}
+        {% elseif presentation.title %}
             <p class="event-preview__title break-word">
-                {% if presentation.title is null %}
-                    {{ 'event_workspace.preview.untitled'|trans|e }}
-                {% else %}
-                    {{ presentation.title|e }}
-                {% endif %}
+                {{ presentation.title|e }}
             </p>
         {% endif %}
     {% endif %}
@@ -58,7 +54,8 @@
         <twig:Molecules:SubscribeButton :identifier="presentation.coordinate" />
     {% endif %}
 
-    <details class="event-preview__details">
+    {% if is_granted('ROLE_ADMIN') %}
+        <details class="event-preview__details">
         <summary>{{ 'event.details'|trans|e }}</summary>
         <p class="event-preview__kind">{{ 'event_workspace.preview.kind'|trans({'%kind%': presentation.kind})|e }}</p>
         <dl>
@@ -78,4 +75,5 @@
             {% endif %}
         </dl>
     </details>
+    {% endif %}
 </div>
