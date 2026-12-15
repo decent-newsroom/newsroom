@@ -2,6 +2,7 @@
 
 ## v0.1.2
 
+- [Improvement] Rate-limit ElevenlabsCrawler, AhrefsBot, bingbot, and Baiduspider in Caddy to six requests per minute per crawler per server.
 - [Improvement] Show fetched notes with a byline and inline images in place of raw event metadata.
 - [Fix] Fetch missing event embeds, bookmarks, and cards from browser relays in place, then submit verified public events for local indexing.
 - [Feature] Add the shared article interactions bar to standalone photo and video posts.

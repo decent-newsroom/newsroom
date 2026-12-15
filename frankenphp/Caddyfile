@@ -155,6 +155,42 @@
 				events 6
 				window 1m
 			}
+			zone elevenlabs {
+				match {
+					header_regexp elevenlabs User-Agent (?i)ElevenlabsCrawler
+					not path /robots.txt /llms.txt /assets/* /bundles/* /icons/*
+				}
+				key elevenlabs
+				events 6
+				window 1m
+			}
+			zone ahrefs {
+				match {
+					header_regexp ahrefs User-Agent (?i)AhrefsBot
+					not path /robots.txt /llms.txt /assets/* /bundles/* /icons/*
+				}
+				key ahrefs
+				events 6
+				window 1m
+			}
+			zone bing {
+				match {
+					header_regexp bing User-Agent (?i)bingbot
+					not path /robots.txt /llms.txt /assets/* /bundles/* /icons/*
+				}
+				key bing
+				events 6
+				window 1m
+			}
+			zone baidu {
+				match {
+					header_regexp baidu User-Agent (?i)Baiduspider
+					not path /robots.txt /llms.txt /assets/* /bundles/* /icons/*
+				}
+				key baidu
+				events 6
+				window 1m
+			}
 		}
 
 		# gzip only — zstd and brotli are CPU-heavy (brotli is 5-10× slower).
