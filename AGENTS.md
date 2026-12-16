@@ -209,7 +209,8 @@ docker compose exec php vendor/bin/phpstan analyse
 | `*/15 min` | Cache latest articles to Redis |
 | `*/5 min` | Prepare home publication cards in Redis |
 | `*/5 min` | Refresh the admin visitor analytics overview |
-| `*/15 min` | Fetch highlights from relays |
+| Every 15 min | Fetch recent home highlights and article comments from relays |
+| `*/30 min` | Fetch highlights for the archive |
 | `*/30 min` | Cache latest highlights |
 | `*/10 min` | Project magazine indices |
 | `*/30 min` | Warm Unfold site caches |

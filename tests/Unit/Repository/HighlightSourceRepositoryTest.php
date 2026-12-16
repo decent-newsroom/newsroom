@@ -6,9 +6,11 @@ namespace App\Tests\Unit\Repository;
 
 use App\Entity\Event;
 use App\Entity\Article;
+use App\Entity\Highlight;
 use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
 use App\Repository\EventRepository;
+use App\Repository\HighlightRepository;
 use App\Tests\Unit\Support\HighlightSourceVisibilityFactory;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
@@ -20,6 +22,34 @@ use PHPUnit\Framework\TestCase;
 final class HighlightSourceRepositoryTest extends TestCase
 {
     use HighlightSourceVisibilityFactory;
+
+    public function testActivityWindowAndArticleFilterApplyBeforeTheCandidateLimit(): void
+    {
+        $em = $this->entityManagerFor([Event::class, Highlight::class]);
+        $author = str_repeat('a', 64);
+        $root = [['A', '30023:' . $author . ':article']];
+        foreach ([1 => 99, 2 => 100, 4 => 200, 3 => 200, 5 => 201] as $id => $timestamp) {
+            $em->persist($this->event(self::id($id), $author, 1111, $root, $timestamp));
+            $em->persist((new Highlight())->setEventId(self::id($id))->setPubkey($author)
+                ->setContent('passage')->setCreatedAt($timestamp));
+        }
+        $em->persist($this->event(self::id(6), $author, 1111, [['a', $root[0][1]]], 180));
+        $em->persist($this->event(self::id(7), $author, 1111, [['A', '30040:' . $author . ':book']], 190));
+        $em->persist($this->event(self::id(8), $author, 1, $root, 195));
+        $em->flush();
+        $em->clear();
+
+        $registry = $this->createMock(ManagerRegistry::class);
+        $registry->method('getManagerForClass')->willReturn($em);
+        $events = new EventRepository($registry);
+        $highlights = new HighlightRepository($registry);
+        $expected = [self::id(3), self::id(4), self::id(2)];
+        self::assertSame($expected, array_map(static fn (Event $e) => $e->getId(), $events->findRecentArticleComments(100, 200, 3)));
+        self::assertSame($expected, array_map(static fn (Highlight $h) => $h->getEventId(), $highlights->findRecent(100, 200, 3)));
+        self::assertSame([], $events->findRecentArticleComments(101, 199, 3));
+        self::assertSame([], $highlights->findRecent(101, 199, 3));
+        $em->close();
+    }
 
     public function testDatabaseResolutionMatchesThePreviewLoaderAndRechecksOnEveryRequest(): void
     {

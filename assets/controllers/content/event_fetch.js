@@ -1,7 +1,8 @@
 import { getEventHash, nip19, verifyEvent } from 'nostr-tools';
 import { getSigner } from '../nostr/signer_manager.js';
 
-const FALLBACK_RELAYS = ['wss://relay.primal.net', 'wss://relay.decentnewsroom.com'];
+const FALLBACK_RELAYS = ['wss://relay.primal.net', 'wss://relay.decentnewsroom.com'].map(normalizeRelay).filter(Boolean);
+const RELAY_LIST_KIND = 10002;
 const MAX_RELAYS = 4;
 const MAX_EVENTS = 50;
 const TIMEOUT_MS = 15000;
@@ -44,8 +45,15 @@ export function decodeTarget(identifier) {
 
 export function matchesTarget(event, target) {
     if (target.id) return event.id === target.id;
+    if (target.relayList) return event.kind === RELAY_LIST_KIND && event.pubkey === target.pubkey;
     return event.kind === target.kind && event.pubkey === target.pubkey
         && event.tags.find(tag => tag[0] === 'd')?.[1] === target.identifier;
+}
+
+function requestFilter(target) {
+    if (target.id) return { ids: [target.id], limit: 1 };
+    if (target.relayList) return { kinds: [RELAY_LIST_KIND], authors: [target.pubkey], limit: 1 };
+    return { kinds: [target.kind], authors: [target.pubkey], '#d': [target.identifier], limit: MAX_EVENTS };
 }
 
 function isVerified(event) {
@@ -62,9 +70,7 @@ function relaySearch(relay, target, signal, budget) {
         let socket, timer, finished = false, authPending = false, waitingForAuth = false;
         let authId = null, challenge = null, seen = 0, events = [];
         const subscription = 'browser-event';
-        const filter = target.id
-            ? { ids: [target.id], limit: 1 }
-            : { kinds: [target.kind], authors: [target.pubkey], '#d': [target.identifier], limit: MAX_EVENTS };
+        const filter = requestFilter(target);
         const sendRequest = () => socket.send(JSON.stringify(['REQ', subscription, filter]));
         const finish = status => {
             if (finished) return;
@@ -169,11 +175,7 @@ function relaySearch(relay, target, signal, budget) {
     });
 }
 
-export async function fetchEvent(identifier, signal) {
-    const target = decodeTarget(identifier);
-    const relays = [...new Set([...(Array.isArray(target.relays) ? target.relays : []), ...FALLBACK_RELAYS]
-        .map(normalizeRelay).filter(Boolean))].slice(0, MAX_RELAYS);
-    const budget = { prompts: 0 };
+async function searchRelays(target, relays, signal, budget) {
     const relayAbort = new AbortController();
     const abortRelays = () => relayAbort.abort();
     if (signal.aborted) abortRelays();
@@ -192,7 +194,40 @@ export async function fetchEvent(identifier, signal) {
     const events = results.flatMap(result => result.events);
     events.sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     if (events.length) return { status: 'found', event: events[0] };
+    return missResult(results);
+}
+
+function missResult(results) {
+    if (results.some(result => result.status === 'aborted')) return { status: 'aborted' };
     if (results.some(result => result.status === 'auth')) return { status: 'auth' };
     if (results.some(result => result.status === 'failed')) return { status: 'failed' };
     return { status: 'empty' };
+}
+
+function writeRelays(tags, tried) {
+    const relays = new Set();
+    for (const [name, url, marker] of tags) {
+        if (name !== 'r' || (marker !== undefined && marker !== 'write')) continue;
+        const relay = normalizeRelay(url);
+        if (relay && !tried.includes(relay)) relays.add(relay);
+        if (relays.size === MAX_RELAYS) break;
+    }
+    return [...relays];
+}
+
+export async function fetchEvent(identifier, signal) {
+    const target = decodeTarget(identifier);
+    const hints = Array.isArray(target.relays) ? target.relays.map(normalizeRelay).filter(Boolean) : [];
+    const relays = [...new Set([...hints, ...FALLBACK_RELAYS])].slice(0, MAX_RELAYS);
+    const budget = { prompts: 0 };
+    const first = await searchRelays(target, relays, signal, budget);
+    if (target.kind !== 30023 || first.status === 'found' || first.status === 'aborted') return first;
+
+    // NIP-65 is replaceable by author alone. Only retry the original coordinate on new write relays.
+    const list = await searchRelays({ relayList: true, pubkey: target.pubkey }, FALLBACK_RELAYS, signal, budget);
+    if (list.status !== 'found') return missResult([first, list]);
+    const additional = writeRelays(list.event.tags, relays);
+    if (!additional.length) return first;
+    const retry = await searchRelays(target, additional, signal, budget);
+    return retry.status === 'found' ? retry : missResult([first, retry]);
 }

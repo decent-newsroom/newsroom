@@ -12,6 +12,7 @@ use App\Entity\User;
 use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
 use App\Repository\EventRepository;
+use App\Repository\HighlightRepository;
 use App\Service\Cache\RedisCacheService;
 use App\Service\EventWorkspace\EventPreviewAccessPolicy;
 use App\Service\EventWorkspace\EventWorkspaceScopePolicy;
@@ -21,7 +22,6 @@ use App\Service\Nostr\UserProfileService;
 use App\Service\MutedPubkeysService;
 use App\Service\Search\ContentSearchService;
 use App\Service\UserMuteListService;
-use App\Service\HighlightFeedService;
 use App\Service\Nostr\NostrKeyService;
 use App\Service\Reader\ContentStreamBuilder;
 use App\Service\Reader\PublicationIndexStream;
@@ -29,6 +29,7 @@ use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\Reader\FeaturedWritersFeed;
 use App\Service\Reader\FeaturedWritersRecommendations;
 use App\Service\Reader\HighlightSourceVisibility;
+use App\Service\Reader\HomeActivity;
 use App\Service\Reader\PublicArticleSelection;
 use App\Util\ForumTopics;
 use Pagerfanta\Adapter\ArrayAdapter;
@@ -165,7 +166,7 @@ class HomeFeedController extends AbstractController
 
     #[Route('/home/recent-activity', name: 'home_recent_activity', methods: ['GET'], priority: 20)]
     public function recentActivity(
-        HighlightFeedService $highlightFeed,
+        HighlightRepository $highlightRepository,
         HighlightSourceVisibility $highlightSources,
         EventRepository $eventRepository,
         ArticleRepository $articleRepository,
@@ -180,28 +181,48 @@ class HomeFeedController extends AbstractController
         $reader = $npub === null ? null : (new NostrKeyService())->convertToHex($npub);
         $muted = $reader === null ? [] : $userMuteListService->getMutedPubkeysStrict($reader);
         $excluded = array_fill_keys([...$exclusionPolicy->getAllExcludedPubkeys(), ...$muted], true);
+        $now = time();
 
         $recentHighlight = null;
         try {
-            $highlights = $highlightFeed->loadLatestHighlights(self::ACTIVITY_CANDIDATES, refreshOnMiss: false)['highlights'];
-            $highlights = array_slice($highlights, 0, self::ACTIVITY_CANDIDATES);
-            $pubkeys = array_filter(array_column($highlights, 'pubkey'), 'is_string');
-            $excluded += array_fill_keys($authorAccess->suppressedPubkeys(array_values($pubkeys)), true);
-            $highlights = array_values(array_filter($highlights, static function (array $highlight) use ($excluded): bool {
-                $pubkey = $highlight['pubkey'] ?? null;
-
-                return is_string($pubkey) && preg_match('/^[0-9a-f]{64}$/iD', $pubkey) === 1
-                    && !isset($excluded[strtolower($pubkey)])
-                    && trim((string) ($highlight['content'] ?? '')) !== '';
-            }));
-            $recentHighlight = $highlightSources->filterAvailableSources($highlights)[0] ?? null;
+            // Read the latest projections directly. The archive cache can lag a refresh
+            // and omits highlights that identify their source only by exact event ID.
+            $highlights = [];
+            foreach ($highlightRepository->findRecent($now - HomeActivity::MAX_AGE, $now, self::ACTIVITY_CANDIDATES) as $item) {
+                $pubkey = strtolower((string) $item->getPubkey());
+                $tags = $item->getRawEvent()['tags'] ?? null;
+                if (!HomeActivity::isRecent($item->getCreatedAt(), $now)
+                    || preg_match('/^[0-9a-f]{64}$/D', $pubkey) !== 1 || isset($excluded[$pubkey])
+                    || !is_array($tags) || !HomeActivity::isPublicExcerpt((string) $item->getContent(), $tags)) {
+                    continue;
+                }
+                $highlights[] = [
+                    'id' => $item->getEventId(),
+                    'pubkey' => $pubkey,
+                    'content' => $item->getContent(),
+                    'created_at' => $item->getCreatedAt(),
+                    'article_ref' => $item->getArticleCoordinate(),
+                ];
+            }
+            $excluded += array_fill_keys($authorAccess->suppressedPubkeys(array_column($highlights, 'pubkey')), true);
+            $visible = array_filter($highlights, static fn (array $item): bool => !isset($excluded[$item['pubkey']]));
+            $recentHighlight = $highlightSources->filterAvailableSources($visible)[0] ?? null;
+            $coordinate = $recentHighlight['article_ref'] ?? '';
+            if (empty($recentHighlight['event_ref']) && str_starts_with($coordinate, '30023:')) {
+                [, $pubkey, $slug] = explode(':', $coordinate, 3);
+                $articles = $articleRepository->findByCoordinates([['kind' => KindsEnum::LONGFORM->value, 'pubkey' => $pubkey, 'slug' => $slug]]);
+                $article = $articles[$coordinate] ?? null;
+                if ($article && $this->isPublicSource($article, $previewAccess, $pubkey, $slug)) {
+                    $recentHighlight['article_title'] = $article->getTitle();
+                }
+            }
         } catch (\Throwable $exception) {
             $logger->warning('Home sidebar: failed to load a recent highlight', ['exception' => $exception]);
         }
 
         $recentComment = null;
         try {
-            $recentComment = $this->recentArticleComment($eventRepository, $articleRepository, $previewAccess, $excluded);
+            $recentComment = $this->recentArticleComment($eventRepository, $articleRepository, $previewAccess, $excluded, $now);
         } catch (\Throwable $exception) {
             $logger->warning('Home sidebar: failed to load a recent comment', ['exception' => $exception]);
         }
@@ -224,34 +245,27 @@ class HomeFeedController extends AbstractController
         ArticleRepository $articles,
         EventPreviewAccessPolicy $previewAccess,
         array $excluded,
+        int $now,
     ): ?array {
-        $candidates = $events->findBy(
-            ['kind' => KindsEnum::COMMENTS->value],
-            ['created_at' => 'DESC', 'id' => 'ASC'],
-            self::ACTIVITY_CANDIDATES,
-        );
+        $candidates = $events->findRecentArticleComments($now - HomeActivity::MAX_AGE, $now, self::ACTIVITY_CANDIDATES);
         $comments = [];
         $coordinates = [];
         foreach ($candidates as $comment) {
             $tags = $comment->getTags();
-            if (preg_match('/^[0-9a-f]{64}$/D', $comment->getId()) !== 1 || trim($comment->getContent()) === ''
-                || in_array('h', array_column($tags, 0), true) || EventPresentation::hasSensitiveTagEvidence($tags)) {
+            if (!HomeActivity::isRecent($comment->getCreatedAt(), $now)
+                || preg_match('/^[0-9a-f]{64}$/D', $comment->getId()) !== 1
+                || !HomeActivity::isPublicExcerpt($comment->getContent(), $tags)) {
                 continue;
             }
 
-            // Match the comment viewer’s first uppercase root reference.
-            foreach ($tags as $tag) {
-                if (!is_array($tag) || !in_array($tag[0] ?? null, ['A', 'E', 'I'], true)) {
-                    continue;
-                }
-
-                if ($tag[0] === 'A' && is_string($tag[1] ?? null)
-                    && preg_match('/^30023:([0-9a-f]{64}):(.*)$/sD', $tag[1], $root) === 1
-                    && !isset($excluded[$root[1]])) {
-                    $coordinates[$tag[1]] = ['kind' => KindsEnum::LONGFORM->value, 'pubkey' => $root[1], 'slug' => $root[2]];
-                    $comments[$comment->getId()] = $tag[1];
-                }
-                break;
+            $root = HomeActivity::articleRoot($tags);
+            if ($root === null) {
+                continue;
+            }
+            [, $pubkey, $slug] = explode(':', $root, 3);
+            if (!isset($excluded[$pubkey])) {
+                $coordinates[$root] = ['kind' => KindsEnum::LONGFORM->value, 'pubkey' => $pubkey, 'slug' => $slug];
+                $comments[$comment->getId()] = $root;
             }
         }
         if ($comments === []) {
@@ -270,15 +284,21 @@ class HomeFeedController extends AbstractController
         foreach ($readable as $comment) {
             $coordinate = $comments[$comment->getId()];
             $article = $roots[$coordinate] ?? null;
-            $tags = $article?->getRaw()['tags'] ?? null;
-            if ($article !== null && !$article->isEssayistExclusive() && is_array($tags)
-                && !EventWorkspaceScopePolicy::isScoped($tags) && !EventPresentation::hasSensitiveTagEvidence($tags)
-                && $previewAccess->isArticleReadable($article, $coordinates[$coordinate]['pubkey'], $coordinates[$coordinate]['slug'])) {
+            if ($article && $this->isPublicSource($article, $previewAccess, $coordinates[$coordinate]['pubkey'], $coordinates[$coordinate]['slug'])) {
                 return ['event' => $comment, 'article' => $article];
             }
         }
 
         return null;
+    }
+
+    private function isPublicSource(Article $article, EventPreviewAccessPolicy $access, string $pubkey, string $slug): bool
+    {
+        $tags = $article->getRaw()['tags'] ?? null;
+
+        return !$article->isEssayistExclusive() && is_array($tags)
+            && !EventWorkspaceScopePolicy::isScoped($tags) && !EventPresentation::hasSensitiveTagEvidence($tags)
+            && $access->isArticleReadable($article, $pubkey, $slug);
     }
 
     #[Route('/home/tab/{tab}', name: 'home_feed_tab', requirements: ['tab' => 'latest|follows|interests|discussed|foryou|articles|media|featuredpack|activityfeed|updatesfeed'])]

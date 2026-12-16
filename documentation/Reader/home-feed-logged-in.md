@@ -23,9 +23,23 @@ metadata in the view. If the view has no usable articles, home queries up to
 batch. Signed-in readers’ stored mute lists apply to both paths. Reading Nook,
 My Interests, and Subscriptions links provide access to personal content.
 
-The sidebar requests `/home/recent-activity` as it comes into view. It checks up
-to 30 recent highlights against locally readable sources and up to 30 local
-kind-1111 comments against public long-form article roots. The cards show an
+The sidebar requests `/home/recent-activity` as it comes into view. Refreshing
+the stream also refreshes an already loaded sidebar. Each card is limited to
+the preceding 24 hours by the event's creation time. Future timestamps are
+excluded. If only one card qualifies, it appears alone. If neither qualifies,
+the whole section disappears. The highlights archive and article discussions
+retain their history.
+
+Every 15 minutes, `app:fetch-recent-activity` requests up to 50 highlights
+and 50 [article comments](../NIP/22.md) per configured local or content relay
+in the same window. It skips known event IDs and passes new candidates through
+the shared signature, author and deletion checks. The sidebar reads local
+projections directly so new highlights, including exact event references,
+can appear before the next archive cache refresh. No relay requests run on
+the page load.
+
+The sidebar checks up to 30 highlights against locally readable sources and
+up to 30 kind-1111 comments against public long-form article roots. The cards show an
 excerpt, author, and date. The highlight links to its verified source, preserving
 an exact event reference when present. The comment shows the source article's
 title and opens its discussion. The activity response is private and marked

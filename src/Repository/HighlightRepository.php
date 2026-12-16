@@ -230,6 +230,19 @@ class HighlightRepository extends ServiceEntityRepository
         return $qb->getQuery()->execute();
     }
 
+    /** @return list<Highlight> */
+    public function findRecent(int $since, int $until, int $limit): array
+    {
+        return $this->createQueryBuilder('h')
+            ->where('h.createdAt BETWEEN :since AND :until')
+            ->setParameter('since', $since)
+            ->setParameter('until', $until)
+            ->orderBy('h.createdAt', 'DESC')
+            ->addOrderBy('h.eventId', 'ASC')
+            ->setMaxResults($limit)
+            ->getQuery()->getResult();
+    }
+
     /**
      * Get latest highlights across all articles
      * @param int $limit Maximum number of highlights to return

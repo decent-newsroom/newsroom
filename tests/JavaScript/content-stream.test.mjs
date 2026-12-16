@@ -5,7 +5,7 @@ import { SourceTextModule, createContext } from 'node:vm';
 
 const source = await readFile(new URL('../../assets/controllers/content/stream_controller.js', import.meta.url), 'utf8');
 
-async function fixture({ profile = true, owner = false } = {}) {
+async function fixture({ profile = true, owner = false, activity = null } = {}) {
     const connections = [];
     class Events {
         constructor(url) {
@@ -16,6 +16,7 @@ async function fixture({ profile = true, owner = false } = {}) {
     }
     const context = createContext({
         URL, EventSource: Events, window: { location: { origin: 'https://newsroom.test' } },
+        document: { getElementById: id => id === 'home-recent-activity' ? activity : null },
     });
     const module = new SourceTextModule(source, { context });
     await module.link(async () => {
@@ -28,6 +29,7 @@ async function fixture({ profile = true, owner = false } = {}) {
     Object.assign(controller, {
         hasPubkeyValue: profile, pubkeyValue: 'author', hubUrlValue: '/.well-known/mercure',
         ownerValue: owner, urlValue: '/p/author/stream',
+        hasActivityFrameValue: !profile, activityFrameValue: 'home-recent-activity',
         frameTarget: { src: '', reload() { this.reloads = (this.reloads || 0) + 1; } },
         hasNoticeTarget: true, noticeTarget: { hidden: true }, errorTarget: { hidden: true },
     });
@@ -68,6 +70,20 @@ test('explicit refresh resets the page and supports retrying the same URL', asyn
     assert.equal(controller.errorTarget.hidden, true);
     controller.refresh();
     assert.equal(controller.frameTarget.reloads, 1);
+});
+
+test('home refresh reloads recent activity only after its lazy frame has loaded', async () => {
+    let loaded = false, reloads = 0;
+    const activity = {
+        hasAttribute: key => key === 'complete' && loaded,
+        reload() { reloads++; },
+    };
+    const { controller } = await fixture({ profile: false, activity });
+    controller.refresh();
+    assert.equal(reloads, 0);
+    loaded = true;
+    controller.refresh();
+    assert.equal(reloads, 1);
 });
 
 test('only the stream frame failure displays its retry message', async () => {

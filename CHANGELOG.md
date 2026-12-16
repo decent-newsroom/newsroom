@@ -2,6 +2,8 @@
 
 ## v0.1.2
 
+- [Fix] Retry missing public articles on the author's advertised write relays when the initial browser lookup finds no match.
+- [Fix] Refresh home activity from relays every 15 minutes and hide highlights and comments older than 24 hours.
 - [Improvement] Rate-limit ElevenlabsCrawler, AhrefsBot, bingbot, and Baiduspider in Caddy to six requests per minute per crawler per server.
 - [Improvement] Show fetched notes with a byline and inline images in place of raw event metadata.
 - [Fix] Fetch missing event embeds, bookmarks, and cards from browser relays in place, then submit verified public events for local indexing.

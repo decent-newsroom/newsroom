@@ -17,6 +17,18 @@ Public article URLs with a known author and identifier show the action on the
 links can reach the same page when their category identifies the public article.
 An article slug by itself cannot identify a Nostr event.
 
+The browser first tries up to four distinct public `wss://` relays, taking
+address hints first and filling open slots with `relay.primal.net` and
+`relay.decentnewsroom.com`. If a public article coordinate (kind `30023`)
+returns no verified match, it asks those two default relays for the author's
+[NIP-65 relay list](../NIP/65.md). It selects the newest verified kind `10002`
+event by that author and retries the same kind, author and exact identifier on
+up to four untried write or unmarked relays. Read-only entries are skipped.
+This extra lookup is limited to article coordinates. Exact event IDs and drafts
+keep their original lookup. All rounds share a two-prompt authentication limit
+and stop when the reader leaves the page. A missing relay list or an author
+whose relays no longer hold the article can still leave the search empty.
+
 Reading Nook missing article, index, and chapter TOC occurrences reuse this
 browser fetcher through an explicit Fetch button. A local-only preparation GET
 rechecks the owned source, signed nested path, and target policies before

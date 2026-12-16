@@ -52,19 +52,9 @@ final readonly class HighlightPage
 
     public function canRead(Event $event): bool
     {
-        // Highlights historically accepted uppercase address references as
-        // sources. They carry the same scope as a lowercase NIP-84 address.
-        $scopeTags = $event->getTags();
-        foreach ($scopeTags as &$tag) {
-            if (is_array($tag) && ($tag[0] ?? null) === 'A') {
-                $tag[0] = 'a';
-            }
-        }
-        unset($tag);
-
         return $event->getKind() === KindsEnum::HIGHLIGHTS->value
             && preg_match('/^[0-9a-f]{64}$/D', $event->getPubkey()) === 1
-            && !EventWorkspaceScopePolicy::isScoped($scopeTags)
+            && !EventWorkspaceScopePolicy::isScopedInteraction($event->getTags())
             && $this->access->isReadable($event);
     }
 

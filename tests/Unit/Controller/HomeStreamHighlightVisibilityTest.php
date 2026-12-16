@@ -7,11 +7,12 @@ namespace App\Tests\Unit\Controller;
 use App\Controller\Reader\HomeFeedController;
 use App\Entity\Article;
 use App\Entity\Event;
+use App\Entity\Highlight;
 use App\Enum\KindsEnum;
 use App\Repository\ArticleRepository;
 use App\Repository\EventRepository;
+use App\Repository\HighlightRepository;
 use App\Service\Cache\RedisViewStore;
-use App\Service\HighlightFeedService;
 use App\Service\LatestArticles\LatestArticlesExclusionPolicy;
 use App\Service\LatestArticles\RecentArticlesFeed;
 use App\Service\Reader\ContentAuthorAccessPolicy;
@@ -31,21 +32,31 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
     private const MUTED_AUTHOR = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     private const UNKNOWN_AUTHOR = 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
 
-    public function testRecentActivitySelectsOneHighlightAndCommentWithVisibleSources(): void
+    public static function activityAges(): iterable
     {
+        yield 'both fresh' => [60, 120, true, true];
+        yield 'only a fresh highlight' => [60, 172800, true, false];
+        yield 'only a fresh comment' => [172800, 120, false, true];
+        yield 'both stale' => [172800, 172800, false, false];
+        yield 'future events' => [-3600, -3600, false, false];
+    }
+
+    /** @dataProvider activityAges */
+    public function testRecentActivitySelectsOneHighlightAndCommentWithVisibleSources(
+        int $highlightAge, int $commentAge, bool $showHighlight, bool $showComment,
+    ): void
+    {
+        $now = time();
         $items = $highlights = $sources = [];
         for ($number = 1; $number <= 3; ++$number) {
             $id = self::id($number);
             $sourceId = self::id(100 + $number);
-            $items[] = [
-                'id' => $id,
-                'pubkey' => self::AUTHOR,
-                'content' => 'passage ' . $number,
-                'created_at' => 1000 - $number,
-            ];
             $highlight = $this->event($id, 9802, [['e', $sourceId]]);
             $highlight->setContent('passage ' . $number);
-            $highlight->setCreatedAt(1000 - $number);
+            $highlight->setCreatedAt($now - $highlightAge - $number);
+            $items[] = (new Highlight())->setEventId($id)->setPubkey(self::AUTHOR)
+                ->setContent($highlight->getContent())->setCreatedAt($highlight->getCreatedAt())
+                ->setRawEvent(['tags' => $highlight->getTags()]);
             $highlights[$id] = $highlight;
             if ($number > 1) {
                 $sources[$sourceId] = $this->event($sourceId, 1, []);
@@ -61,7 +72,7 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
             ->setSlug('exclusive')->setEventId(self::id(202))->setCreatedAt(802)->setEssayistExclusive(true);
         $exclusiveArticle->setRaw(['tags' => [['d', 'exclusive']]]);
         $articles = $this->createMock(ArticleRepository::class);
-        $articles->expects(self::once())->method('findByCoordinates')->willReturn([
+        $articles->expects(self::exactly((int) $showComment))->method('findByCoordinates')->willReturn([
             $publicCoordinate => $publicArticle,
             $exclusiveCoordinate => $exclusiveArticle,
         ]);
@@ -72,20 +83,21 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
                 ['A', $coordinate], ['K', '30023'], ['a', $coordinate], ['k', '30023'],
             ]);
             $comment->setContent('comment ' . $index);
-            $comment->setCreatedAt(950 - $index);
+            $comment->setCreatedAt($now - $commentAge - $index);
             $comments[] = $comment;
         }
 
         $events = $this->createMock(EventRepository::class);
         $events->method('findByIds')->willReturn($highlights);
-        $events->expects(self::once())->method('findBy')
-            ->with(['kind' => KindsEnum::COMMENTS->value], ['created_at' => 'DESC', 'id' => 'ASC'], 30)
+        $events->expects(self::once())->method('findRecentArticleComments')
+            ->with(self::greaterThanOrEqual($now - 86400), self::greaterThanOrEqual($now), 30)
             ->willReturn($comments);
-        $events->expects(self::once())->method('findHighlightSourceTargets')
+        $events->expects(self::exactly((int) $showHighlight))->method('findHighlightSourceTargets')
             ->willReturn(['eventIds' => $sources, 'coordinates' => []]);
-        $feed = $this->createMock(HighlightFeedService::class);
-        $feed->expects(self::once())->method('loadLatestHighlights')->with(30, false)
-            ->willReturn(['highlights' => $items, 'from_redis_view' => true]);
+        $feed = $this->createMock(HighlightRepository::class);
+        $feed->expects(self::once())->method('findRecent')
+            ->with(self::greaterThanOrEqual($now - 86400), self::greaterThanOrEqual($now), 30)
+            ->willReturn($items);
         $security = $this->createMock(Security::class);
         $access = $this->makeHighlightPreviewAccess($security);
         $controller = new class extends HomeFeedController {
@@ -118,9 +130,13 @@ final class HomeStreamHighlightVisibilityTest extends TestCase
         );
 
         self::assertSame('home/_recent_activity.html.twig', $controller->view);
-        self::assertSame(self::id(2), $controller->parameters['recentHighlight']['id']);
-        self::assertSame(self::id(102), $controller->parameters['recentHighlight']['event_ref']);
-        self::assertSame(['event' => $comments[1], 'article' => $publicArticle], $controller->parameters['recentComment']);
+        if ($showHighlight) {
+            self::assertSame(self::id(2), $controller->parameters['recentHighlight']['id']);
+            self::assertSame(self::id(102), $controller->parameters['recentHighlight']['event_ref']);
+        } else {
+            self::assertNull($controller->parameters['recentHighlight']);
+        }
+        self::assertSame($showComment ? ['event' => $comments[1], 'article' => $publicArticle] : null, $controller->parameters['recentComment']);
         self::assertTrue($response->headers->hasCacheControlDirective('private'));
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
     }

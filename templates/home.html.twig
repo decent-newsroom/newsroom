@@ -51,6 +51,7 @@
 
         <div data-controller="content--stream"
              data-content--stream-url-value="{{ path('home_feed_stream') }}"
+             data-content--stream-activity-frame-value="home-recent-activity"
              data-action="turbo:frame-missing->content--stream#failed turbo:fetch-request-error->content--stream#failed">
             <div class="stream-heading">
                 <h2>{{ 'content_stream.latest'|trans }}</h2>

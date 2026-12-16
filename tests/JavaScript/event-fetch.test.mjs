@@ -162,7 +162,122 @@ test('raw article coordinates preserve empty and long literal identifiers', asyn
         const result = await fixture.api.fetchEvent(`30023:${author}:${identifier}`, new AbortController().signal);
         assert.equal(result.status, 'found');
         assert.equal(result.event.tags[0][1], identifier);
+        assert.equal(fixture.sockets.length, 2);
     }
+});
+
+test('a hintless article miss retries the exact address on the newest verified NIP-65 write relays', async () => {
+    const identifier = ' Article:with spaces ';
+    const fixture = await utilityFixture({
+        decoded: { type: 'naddr', data: { kind: 30023, pubkey: author, identifier, relays: [] } },
+        onSend: (socket, [, sub, filter]) => queueMicrotask(() => {
+            if (filter.kinds[0] === 10002) {
+                assert.deepEqual(filter, { kinds: [10002], authors: [author], limit: 1 });
+                const list = makeEvent({ kind: 10002, tags: [['r', 'wss://stale.example.org']] });
+                for (const bad of [{ valid: false }, { hash: '0'.repeat(64) }, { pubkey: id }, { kind: 1 }]) {
+                    socket.receive(['EVENT', sub, { ...list, created_at: 20, ...bad }]);
+                }
+                socket.receive(['EVENT', sub, list]);
+                if (socket.url.includes('primal')) {
+                    socket.receive(['EVENT', sub, { ...list, created_at: 11, tags: [
+                        ['r', 'wss://author.example.org', 'write'], ['r', 'wss://both.example.org'],
+                    ] }]);
+                }
+            } else {
+                assert.deepEqual(filter, { kinds: [30023], authors: [author], '#d': [identifier], limit: 50 });
+                const article = makeEvent({ kind: 30023, tags: [['d', identifier]] });
+                socket.receive(['EVENT', sub, { ...article, created_at: 21, tags: [['d', identifier.trim()]] }]);
+                if (socket.url.includes('author.example')) socket.receive(['EVENT', sub, article]);
+            }
+            socket.receive(['EOSE', sub]);
+        }),
+    });
+    const result = await fixture.api.fetchEvent('ref', new AbortController().signal);
+    assert.equal(result.status, 'found');
+    assert.equal(result.event.kind, 30023);
+    assert.equal(result.event.tags[0][1], identifier);
+    const defaults = ['wss://relay.primal.net/', 'wss://relay.decentnewsroom.com/'];
+    assert.deepEqual(fixture.sockets.map(s => s.url), [
+        ...defaults, ...defaults, 'wss://author.example.org/', 'wss://both.example.org/',
+    ]);
+    assert.ok(fixture.sockets.every(s => s.closed));
+});
+
+test('article fallback skips read-only, unsafe, duplicate and visited relays before applying the cap', async () => {
+    const fixture = await utilityFixture({
+        decoded: { type: 'naddr', data: { kind: 30023, pubkey: author, identifier: 'abc', relays: ['wss://hint.example.org'] } },
+        onSend: (socket, [, sub, filter]) => queueMicrotask(() => {
+            if (filter.kinds[0] === 10002) {
+                socket.receive(['EVENT', sub, makeEvent({ kind: 10002, tags: [
+                    ['r', 'wss://hint.example.org/'], ['r', 'wss://relay.primal.net'], ['r', 'wss://127.0.0.1'],
+                    ['r', 'ws://insecure.example.org'], ['r', 'wss://read.example.org', 'read'],
+                    ['r', 'wss://unknown.example.org', 'other'], ['p', 'wss://other.example.org'],
+                    ['r', 'wss://one.example.org'], ['r', 'wss://ONE.example.org/', 'write'],
+                    ['r', 'wss://two.example.org'], ['r', 'wss://three.example.org'],
+                    ['r', 'wss://four.example.org'], ['r', 'wss://five.example.org'],
+                ] })]);
+            }
+            socket.receive(['EOSE', sub]);
+        }),
+    });
+    const result = await fixture.api.fetchEvent('ref', new AbortController().signal);
+    assert.equal(result.status, 'empty');
+    const defaults = ['wss://relay.primal.net/', 'wss://relay.decentnewsroom.com/'];
+    assert.deepEqual(fixture.sockets.map(s => s.url), [
+        'wss://hint.example.org/', ...defaults, ...defaults,
+        'wss://one.example.org/', 'wss://two.example.org/', 'wss://three.example.org/', 'wss://four.example.org/',
+    ]);
+});
+
+test('discovery only runs for public article misses and never returns relay metadata as content', async () => {
+    for (const [ref, count] of [['ref', 2], [`30024:${author}:draft`, 2], [`30023:${author}:article`, 4]]) {
+        const fixture = await utilityFixture({ onSend: (socket, [, sub, filter]) => queueMicrotask(() => {
+            if (filter.kinds?.[0] === 10002) {
+                socket.receive(['EVENT', sub, makeEvent({ kind: 10002, tags: [['r', 'wss://reader.example.org', 'read']] })]);
+            }
+            socket.receive(['EOSE', sub]);
+        }) });
+        const result = await fixture.api.fetchEvent(ref, new AbortController().signal);
+        assert.equal(result.status, 'empty');
+        assert.equal(result.event, undefined);
+        assert.equal(fixture.sockets.length, count);
+    }
+});
+
+test('cancellation and timeouts during NIP-65 discovery close sockets and preserve the result status', async () => {
+    for (const status of ['aborted', 'failed']) {
+        const abort = new AbortController();
+        const timers = fakeTimers();
+        const fixture = await utilityFixture({ timers, onSend: (socket, [, sub, filter]) => {
+            if (filter.kinds[0] === 30023) queueMicrotask(() => socket.receive(['EOSE', sub]));
+        } });
+        const pending = fixture.api.fetchEvent(`30023:${author}:article`, abort.signal);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(fixture.sockets.length, 4);
+        if (status === 'aborted') abort.abort();
+        else timers.advance(15000);
+        assert.equal((await pending).status, status);
+        assert.ok(fixture.sockets.every(s => s.closed));
+    }
+});
+
+test('article fallback shares the two-prompt AUTH budget with the initial lookup', async () => {
+    let prompts = 0;
+    const fixture = await utilityFixture({
+        signer: { getPublicKey: async () => { prompts++; throw new Error('Declined'); } },
+        onSend: (socket, [, sub, filter]) => queueMicrotask(() => {
+            if (filter.kinds[0] === 10002) {
+                socket.receive(['EVENT', sub, makeEvent({ kind: 10002, tags: [['r', 'wss://author.example.org']] })]);
+                socket.receive(['EOSE', sub]);
+            } else {
+                socket.receive(['AUTH', 'challenge']);
+                socket.receive(['CLOSED', sub, 'auth-required: sign in']);
+            }
+        }),
+    });
+    assert.equal((await fixture.api.fetchEvent(`30023:${author}:article`, new AbortController().signal)).status, 'auth');
+    assert.equal(fixture.sockets.length, 5);
+    assert.equal(prompts, 2);
 });
 
 test('AUTH is relay-bound and validates signer identity, and no signer is visible', async () => {

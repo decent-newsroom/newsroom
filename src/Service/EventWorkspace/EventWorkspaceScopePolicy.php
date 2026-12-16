@@ -112,6 +112,18 @@ final class EventWorkspaceScopePolicy
         return false;
     }
 
+    /** A NIP-22 root or legacy highlight source uses A as an address, not a scope marker. */
+    public static function isScopedInteraction(array $tags): bool
+    {
+        foreach ($tags as $index => $tag) {
+            if (is_array($tag) && ($tag[0] ?? null) === 'A') {
+                $tags[$index][0] = 'a';
+            }
+        }
+
+        return self::isScoped($tags);
+    }
+
     /**
      * Directory and drive relationship tags may point at scoped content
      * without making the containing filesystem node itself scoped.

@@ -24,6 +24,9 @@ PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
 # Refresh the admin visitor analytics overview without blocking web requests.
 */5 * * * * . /etc/environment && /usr/local/bin/php /app/bin/console admin:analytics:refresh >> /var/log/cron-visit-analytics.log 2>&1
 
+# Refresh the home sidebar independently of the highlights archive.
+3,18,33,48 * * * * . /etc/environment && /usr/local/bin/php /app/bin/console app:fetch-recent-activity >> /var/log/cron-recent-activity.log 2>&1
+
 # Fetch highlights from Nostr relays to database
 # Runs every 30 minutes (reduced from 15 — network-intensive external relay calls)
 */30 * * * * . /etc/environment && /usr/local/bin/php /app/bin/console app:fetch-highlights --limit=200 >> /var/log/cron-fetch-highlights.log 2>&1

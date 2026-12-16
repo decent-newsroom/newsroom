@@ -22,6 +22,29 @@ class EventRepository extends ServiceEntityRepository
         return $this->getEntityManager()->getConnection();
     }
 
+    /** @return list<Event> Limit article candidates before checking the exact NIP-22 root in PHP. */
+    public function findRecentArticleComments(int $since, int $until, int $limit): array
+    {
+        $connection = $this->getConnection();
+        $articleTag = $connection->getDatabasePlatform() instanceof SQLitePlatform
+            ? "SELECT 1 FROM json_each(e.tags) AS tag
+               WHERE tag.type = 'array' AND json_extract(tag.value, '$[0]') = 'A'
+                 AND json_extract(tag.value, '$[1]') LIKE '30023:%'"
+            : "SELECT 1 FROM jsonb_array_elements(
+                   CASE WHEN jsonb_typeof(e.tags) = 'array' THEN e.tags ELSE '[]'::jsonb END
+               ) AS tag
+               WHERE tag->>0 = 'A' AND tag->>1 LIKE '30023:%'";
+        $rows = $connection->fetchAllAssociative(
+            "SELECT e.* FROM event e
+             WHERE e.kind = 1111 AND e.created_at BETWEEN :since AND :until
+               AND EXISTS ({$articleTag})
+             ORDER BY e.created_at DESC, e.id ASC LIMIT :limit",
+            ['since' => $since, 'until' => $until, 'limit' => $limit],
+        );
+
+        return array_map($this->mapRowToEvent(...), $rows);
+    }
+
     /** @return list<string> Exact revisions, in the same order as the home feed source. */
     public function findRecentPublicationIndexIds(int $limit): array
     {
