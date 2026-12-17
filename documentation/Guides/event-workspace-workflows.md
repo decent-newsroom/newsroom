@@ -1,96 +1,67 @@
 # Event workspace agent workflows
 
-The optional Copilot CLI extension coordinates one bounded event-workspace
-change at a time. It uses the project skills and custom agent profiles; it does
-not implement the [workspace foundation](../Reader/event-workspace-iteration-plan.md)
-or start the next migration automatically.
+The optional Copilot CLI extension coordinates a change to one event preview or one place where previews appear. For an example involving repeated references in a reading list, see [Reviewing a change to an event preview](../Magazine/Foundations/event-workspace-workflows.md).
 
 ## Workflows
 
-| Name | One target per run | Procedure |
+| Registered name | Choose it when | Procedure |
 |---|---|---|
-| `event-workspace-migrate-surface` | An existing page, embed, or inventory, such as Reading Nook | [Migrate an event surface](../../.agents/skills/migrate-event-surface/SKILL.md) |
-| `event-workspace-add-viewer` | One viewer or child/member display mode, such as follow-list profile cards | [Add an event viewer](../../.agents/skills/add-event-viewer/SKILL.md) |
+| `event-workspace-migrate-surface` | An existing page, embed or inventory should use shared previews | [Migrate an event surface](../../.agents/skills/migrate-event-surface/SKILL.md) |
+| `event-workspace-add-viewer` | One event type or group of children needs a display mode | [Add an event viewer](../../.agents/skills/add-event-viewer/SKILL.md) |
 
-Each takes an object with a required `target` string and optional `notes`
-string. For example, ask Copilot to run `event-workspace-migrate-surface` with
-`{"target":"Reading Nook"}`. Review the previous result before starting a
-separate run for the next target. Do not run overlapping changes concurrently
-in the same worktree.
+Supply a single non-empty line in `target` (maximum 200 characters) and optional `notes` (maximum 4,000 characters). The [workflow implementation](../../.github/extensions/event-workspace/workflows.mjs) rejects other fields. For example, a request for one hypothetical viewer could use this input.
+
+```json
+{
+  "target": "Compact title view for the children of a reading list",
+  "notes": "Retain the original sequence, duplicate occurrences and missing entries."
+}
+```
+
+Check whether the requested display already exists before starting. Avoid overlapping changes in the same worktree. Review each result before selecting another target.
 
 ## Activation
 
-The entrypoint is
-`.github/extensions/event-workspace/extension.mjs`; the CLI discovers
-repository extensions in `.github/extensions/` when extension support is
-enabled and the repository is trusted. This JavaScript is agent tooling, not a
-browser asset; its location is required by extension discovery. The CLI
-provides `@github/copilot-sdk/extension`, so the project does not need an npm
-dependency for it.
+The [repository extension](../../.github/extensions/event-workspace/extension.mjs) registers both workflows through the Copilot SDK. It runs in the agent host with local permissions. Review the extension and trust the checkout before enabling it.
 
-Dynamic Workflows are an experimental Copilot feature. In Copilot CLI, start
-`copilot --experimental` or use `/experimental on`, trust the repository, then
-start a new session or use `/clear` to reload extensions and clear the current
-conversation. Use `/extensions manage` to inspect the extension's status, and
-ask Copilot to list registered workflows to confirm both names appear.
-Extensions execute with your local privileges; load only extension code you
-trust. An SDK host must request extensions and repository configuration
-discovery when creating the session
-(`requestExtensions: true` and `enableConfigDiscovery: true` in the Node SDK).
-A session that reports "extensions are not configured" cannot register the
-extension by changing repository files alone. Availability, trust, and
-execution eligibility depend on the host; see
-[Using dynamic workflows](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-dynamic-workflows),
-the [Copilot SDK extension guide](https://github.com/github/copilot-sdk/blob/main/nodejs/docs/extensions.md),
-and [workflow guide](https://github.com/github/copilot-sdk/blob/main/nodejs/docs/workflows.md).
+In Copilot CLI, enable experimental features with `copilot --experimental` or `/experimental on`. Start a fresh session with repository extensions enabled and ask which dynamic workflows are available. Confirm that both names above appear before requesting a run. If they are absent, check the host's extension and repository configuration discovery settings. A session with extensions disabled cannot register these workflows from the checkout alone.
+
+See GitHub's [dynamic workflow instructions](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-dynamic-workflows) and the [SDK extension guide](https://github.com/github/copilot-sdk/blob/main/nodejs/docs/extensions.md) for host setup.
 
 ## Gates and results
 
-1. A read-only preflight verifies a single target, the shared event contract,
-   generic preview, reference handling, source-adapter interface, access rules,
-   and safe handling of existing worktree changes. Missing foundation or
-   ambiguous scope blocks the run before implementation.
-2. The implementer follows the appropriate skill, preserves existing behavior,
-   adds focused coverage, and reports the changed files and Docker checks.
-3. The reviewer independently checks the changes and runs relevant Docker
-   validation. Actionable findings trigger at most one fix and one re-review
-   for that same target; the workflow never advances to another target.
+The [reviewer](../../.github/agents/event-workspace-reviewer.agent.md) starts with a read-only preflight. It must supply evidence for seven checks. Read the [contract](../../.agents/skills/event-workspace-contract/SKILL.md) and [design proposal](../Reader/event-workspace-iteration-plan.md) alongside the implementation.
 
-The result's `status` is `verified`, `blocked`, or `changes_requested`.
-`verified` requires a completed implementation, a finding-free review, and
-reported passing Docker tests from both agents. When reported files include
-application JavaScript, TypeScript, or CSS, both agents must also report a
-passing `asset-map:compile`. Failed, missing, or unrun checks, an absent agent
-report, and unresolved review findings are not passes.
-Review the evidence and diff before approving the next target. A workflow run
-can itself finish successfully while its result is `blocked` or
-`changes_requested`; check the result, not just the run status or CLI exit code.
+| Check | Evidence to collect |
+|---|---|
+| `one_target` | A single named surface or viewer with a clear boundary |
+| `shared_contract` | The [identity and source records](../../src/Dto/EventWorkspace/) can represent the requested input |
+| `generic_preview` | [EventPreview](../../src/Twig/Components/Molecules/EventPreview.php) can present readable event data without generated article HTML |
+| `references` | Ordered, repeated and missing references retain their positions. An exact revision stays distinct from a request for the latest version. |
+| `source_adapter` | The [source adapter](../../src/Service/EventWorkspace/EventWorkspaceSourceAdapter.php) provides the required shared operations. Check the actual source type and call site. |
+| `access_policy` | The caller authorises the source and the [target resolver](../../src/Service/EventWorkspace/TargetPreviewResolver.php) or applicable specialist checks each target before exposing metadata. |
+| `worktree` | Existing staged, unstaged and untracked changes can be distinguished and preserved. |
 
-The workflow has no guessed credit, time, or subagent ceilings. A
-model-initiated run follows the session's approval settings and can use limits
-explicitly chosen for that run; direct CLI or SDK invocation may not prompt for
-approval. The agents' judgments and reported evidence are not a substitute for
-human review. The reviewer has command-execution access to run checks; its
-read-only role is an instruction, not a filesystem sandbox. An interrupted
-workflow may replay completed agent reports on resume: do not modify relevant
-files while a run is active or paused; if they change, cancel it and start a
-fresh run instead of relying on stale reports.
+The adapter is a concrete read-only class. It assumes the caller has already checked source access. The resolver handles a bounded set of kinds and returns [typed results](../../src/Dto/EventWorkspace/EventWorkspaceResolutionResult.php). Its public kind list excludes long-form articles. Inspect the target's own authorisation path. If a prerequisite cannot be demonstrated, preflight blocks the run before implementation.
 
-The raw-event presentation, ordered references, and a standalone preview are a
-partial foundation. They do not yet provide the shared source-adapter interface
-or an authorized target resolver and result contract. Until the missing
-prerequisites exist, preflight should block migrations and viewers. Run the
-Symfony application checks in the PHP container as documented in
-[AGENTS.md](../../AGENTS.md).
+The [implementer](../../.github/agents/event-workspace-implementer.agent.md) reports changed paths and runs relevant Docker checks. The reviewer independently inspects the change and repeats validation. Actionable findings allow one fix and one fresh review of the same target. Neither agent should commit the change or start another target.
+
+| Result | Interpretation |
+|---|---|
+| `verified` | Implementation and final review reports satisfy the checks, with no outstanding findings. Inspect the diff and evidence before accepting the change. |
+| `blocked` | A prerequisite or required report could not be established. Check the phase and working tree, since a later block can leave edits in place. |
+| `changes_requested` | Findings remain after the allowed correction and re-review. Address them before expanding the scope. |
+
+Each successful validation report needs a relevant passing test and evidence for every command, all run through Docker. Reported application asset changes also require a passing `asset-map:compile` in the implementation and review checks. Missing, failed or skipped checks cannot establish a pass.
+
+The reviewer has execution tools. Its read-only role depends on following the instructions. A resumed run can reuse earlier reports. If the files change while a run is paused, cancel it and begin again with current evidence.
 
 ## Extension checks
 
-The orchestration tests use Node's built-in test runner and a stub workflow
-context; they do not start agents or require the Copilot SDK:
+With the Node image available, run the [orchestration tests](../../.github/extensions/event-workspace/workflows.test.mjs) from the repository root in PowerShell.
 
 ```powershell
 docker run --rm --network none --mount "type=bind,source=${PWD},target=/workspace,readonly" --workdir /workspace node:22-alpine node --test .github/extensions/event-workspace/workflows.test.mjs
 ```
 
-These tests verify the control flow, not live registration. Confirm extension
-discovery and a real run in an extension-enabled session separately.
+These tests simulate agent reports and registration. Check live discovery separately. For target behaviour, start with the [resolver tests](../../tests/Unit/Service/EventWorkspace/TargetPreviewResolverTest.php) and run the relevant application tests in the PHP container as described in the [development guide](development.md#validation).

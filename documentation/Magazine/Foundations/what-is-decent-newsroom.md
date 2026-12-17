@@ -20,4 +20,4 @@ The signed message is called an *event*. A server that receives events and suppl
 
 The magazine editor creates a section called *Field methods*. She places the essay between a guide to choosing a thermometer and a report on how shade affects a garden bed. In the magazine wizard she can review the sequence before signing the publication index, an ordered list of references.
 
-The distinction between the index and the article matters when the editor wants to make a change. She can move the essay to the beginning of the section by revising the index. Correcting a measurement in the essay requires a new revision signed under the author's original key. A reader can check the signature on the essay and the signature on the editor's selection independently.
+She can move the essay to the beginning of the section by revising the index. Correcting a measurement in the essay requires a new revision signed under the author's original key.

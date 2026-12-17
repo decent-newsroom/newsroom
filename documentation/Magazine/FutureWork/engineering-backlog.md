@@ -1,6 +1,6 @@
 # Decent Newsroom engineering backlog
 
-These proposals came from a review of the application and its documentation. The headings suggest an order of work. Each open task describes a result that a contributor can demonstrate. The list carries no release dates or commitments.
+These proposals came from a review of the application and its documentation. The headings suggest an order of work. 
 
 ## Prevent lost work and misleading results
 
