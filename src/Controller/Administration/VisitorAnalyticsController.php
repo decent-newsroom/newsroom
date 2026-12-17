@@ -31,22 +31,11 @@ class VisitorAnalyticsController extends AbstractController
         return $this->render('admin/analytics_mcp.html.twig', ['snapshot' => $analytics->snapshot()]);
     }
 
-    #[Route('/admin/analytics/detail', name: 'admin_analytics_detail')]
-    public function detailAnalytics(): Response
+    #[Route('/admin/analytics/sessions', name: 'admin_analytics_sessions', methods: ['GET'])]
+    public function recentSessions(VisitRepository $visits, AdminDashboardService $analytics): Response
     {
-        return $this->render('admin/analytics_detail.html.twig');
-    }
-
-    #[Route('/admin/analytics/detail/{metric}', name: 'admin_analytics_detail_metric', requirements: ['metric' => 'visits|visitors|average|bounce|sessions'])]
-    public function detailMetric(string $metric, VisitRepository $visits, AdminDashboardService $analytics): Response
-    {
-        $value = $analytics->getVisitReport('detail.' . $metric, fn () => $metric === 'sessions'
-            ? $visits->getRecentSessionsFromSample(new \DateTimeImmutable('-7 days'))
-            : $visits->getAdminDetailSampleMetric($metric, new \DateTimeImmutable('-30 days')));
-
-        return $this->render('admin/analytics/_detail_metric.html.twig', [
-            'metric' => $metric,
-            'value' => $value,
+        return $this->render('admin/analytics_frames/sessions.html.twig', [
+            'sessions' => $analytics->getVisitReport('sessions', fn () => $visits->getRecentSessionsFromSample(new \DateTimeImmutable('-7 days'))),
         ]);
     }
 

@@ -1,5 +1,10 @@
 # ── Splošno ────────────────────────────────────────────────────────
 admin_mcp:
+    books_title: "API za knjige · Vse zahteve"
+    books_note: "Zahteve MCP so vključene tudi v zgornje seštevke. Druge zahteve vključujejo javne klice in klice brez preverjenih poverilnic MCP."
+    books_empty: "Ni zabeleženih zahtev API za knjige. Preverite, ali storitev za knjige zapisuje v isti Redis kot nadzorna plošča."
+    books_mcp: "Iz MCP"
+    books_other: "Druge"
     description: "Zahteve, napake in odzivni časi po dnevu in operaciji"
     daily: "Dnevna dejavnost"
     date: "Datum (UTC)"
@@ -12,6 +17,10 @@ admin_mcp:
     latency: 'Povprečni odziv strežnika (ms)'
     operations: 'Priljubljene operacije'
     operation: 'Operacija'
+admin_reports:
+    load_bot_summary: "Naloži število zahtev botov in ljudi"
+    load_subdomain_7d: "Naloži zadnjih 7 dni"
+    trend: "Promet v zadnjih 7 zaključenih dneh (UTC)"
 admin_traffic:
     title: "Statistika obiska"
     description: "Edinstveni obiskovalci, promet botov in priljubljene strani"
@@ -22,7 +31,6 @@ admin_traffic:
     pending: "Pripravljamo statistiko obiska. Če čakanje traja, preverite opravilo za osveževanje."
     updated: "Posodobljeno %time%"
     stale: "Podatki so zastareli."
-    partial: "Delni rezultati iz zadnjih %count% zabeleženih zahtev v tem obdobju."
     visitors: "Edinstveni obiskovalci"
     page_views: "Ogledi strani"
     bot_requests: "Zahteve botov"
@@ -1842,7 +1850,6 @@ admin_snapshot:
     no_routes: 'V tem vzorcu ni zabeleženih poti.'
     unavailable: 'Analitika trenutno ni na voljo.'
     more_analytics: 'Več analitike'
-    detail: 'Podrobna analitika'
     bots: 'Analitika botov'
     subdomains: 'Analitika poddomen'
     dashboard: 'Skrbniška nadzorna plošča'
@@ -1864,19 +1871,7 @@ admin_analytics:
         includes_note: 'Counts include bots, API requests, and visits on all subdomains.' # TODO: translate
         back: 'Back to analytics' # TODO: translate
 admin_visit_detail:
-    sample_note: 'Thirty-day figures are calculated from the latest 100,000 recorded requests, so busy periods may show a partial window.' # TODO: translate
-    title: 'Analytics Detail' # TODO: translate
     back: '← Back to main analytics' # TODO: translate
-    intro: 'Each report loads independently. Open the more expensive reports when you need them.' # TODO: translate
-    visits_title: 'Page views (Last 30 Days)' # TODO: translate
-    loading_visits: 'Loading page views…' # TODO: translate
-    visitors_title: 'Unique visitors (Last 30 Days)' # TODO: translate
-    loading_visitors: 'Loading unique visitors…' # TODO: translate
-    average_title: 'Average visits per session (Last 30 Days)' # TODO: translate
-    load_average: 'Load average visits' # TODO: translate
-    bounce_title: 'Bounce rate (Last 30 Days)' # TODO: translate
-    load_bounce: 'Load bounce rate' # TODO: translate
-    bounce_note: 'Bounce rate = sessions with only one page view.' # TODO: translate
     sessions_title: 'Recent sessions (Last 7 Days)' # TODO: translate
     sessions_note: 'Shows the busiest sessions among the latest 5,000 recorded visits.' # TODO: translate
     load_sessions: 'Load recent sessions' # TODO: translate

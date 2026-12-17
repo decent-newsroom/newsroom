@@ -10,6 +10,25 @@ use Psr\Log\LoggerInterface;
 
 class McpAnalyticsTest extends TestCase
 {
+    public function testBooksBreakdownCombinesSourcesWithoutInflatingMcpTotals(): void
+    {
+        $redis = $this->createMock(\Redis::class);
+        $redis->expects(self::exactly(7))->method('hGetAll')->willReturnOnConsecutiveCalls(
+            ['search_books:requests' => '1', 'search_books:duration_us' => '30000', 'get_article:requests' => '2'],
+            ['books_api:search_books:requests' => '2', 'books_api:search_books:errors' => '1',
+                'books_api:search_books:duration_us' => '90000', 'books_api:query_events:requests' => '4'],
+            [], [], [], [], [],
+        );
+        $result = (new McpAnalytics($redis, $this->createMock(LoggerInterface::class)))->snapshot();
+        self::assertSame(3, $result['requests']);
+        self::assertSame(0, $result['errors']);
+        self::assertSame(0, $result['daily'][5]['requests']);
+        self::assertSame([
+            ['operation' => 'search_books', 'requests' => 3, 'mcp' => 1, 'other' => 2, 'errors' => 1, 'average_ms' => 40.0],
+            ['operation' => 'query_events', 'requests' => 4, 'mcp' => 0, 'other' => 4, 'errors' => 0, 'average_ms' => 0.0],
+        ], $result['books']);
+    }
+
     public function testSnapshotSumsSevenUtcDaysAndWeightsLatencyByRequests(): void
     {
         $redis = $this->createMock(\Redis::class);

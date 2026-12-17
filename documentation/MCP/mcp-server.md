@@ -135,18 +135,31 @@ times are shown by day and by operation. The dashboard landing page links to
 the report without reading these counters.
 
 Both MCP clients attach `X-Newsroom-Client: mcp` and `X-Internal-Token`.
-`McpAnalyticsSubscriber` verifies the token and records only the nine supported
-article/book operations. Public Books API requests without the matching token
-and marker, ordinary web visits, and subrequests are not counted. Operation names
+`McpAnalyticsSubscriber` verifies the token for the nine supported
+article/book operations. Only requests with the matching token and marker
+contribute to the MCP totals. Operation names
 match tool names for readability, but resource reads share `get_article` and
 `get_book`; these are **upstream API requests, not protocol tool-call counts**.
 
 `McpAnalytics` stores atomic daily aggregates in Redis hashes
 `mcp_analytics:v1:YYYY-MM-DD`, with an eight-day expiry. No request bodies,
 queries, article IDs, IPs, tokens, or client identities are stored. For the
-standalone Books API, configure `BOOKS_API_MCP_ANALYTICS_*` with the MCP token
-and the dashboard Redis connection to include Books counts. Redis failures are
-logged, and the Books service writes its analytics after sending the response.
+standalone Books API, set `BOOKS_API_MCP_ANALYTICS_REDIS_HOST` to the dashboard
+Redis host to enable the **Books API** table. Set the port and password for
+that same Redis instance. Leaving the host blank disables collection.
+
+The table covers all six Books API operations. **From MCP** includes authenticated
+book lookups, publication searches and section searches already counted above.
+**Other** includes public traffic, calls with missing or mismatched credentials
+and operations outside MCP. To attribute MCP traffic, set
+`BOOKS_API_MCP_ANALYTICS_TOKEN` to the MCP service's `INTERNAL_API_TOKEN`.
+With a blank token every call falls under **Other**. A request increments one
+counter group only. Other traffic uses the `books_api:` field prefix in the
+same daily hashes. Existing MCP history remains visible. Public traffic before
+deployment cannot be reconstructed from these counters.
+
+Health checks, preflights, subrequests and direct Bookshelf queries are excluded.
+Redis failures are logged, and Books writes its analytics after sending the response.
 See the [Books API deployment instructions](../API/books-api.md#deploy-and-route-traffic).
 
 Collection starts after deploying **both the newsroom app and the rebuilt MCP

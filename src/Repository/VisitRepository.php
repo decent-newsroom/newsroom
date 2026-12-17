@@ -3,6 +3,7 @@
 namespace App\Repository;
 
 use App\Entity\Visit;
+use App\Service\Analytics\VisitRoutePolicy;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
@@ -15,29 +16,6 @@ use Doctrine\Persistence\ManagerRegistry;
  */
 class VisitRepository extends ServiceEntityRepository
 {
-    public const ADMIN_SNAPSHOT_LIMIT = 200000;
-
-    private const TRACKED_VISIT_API_ROOT = '/api';
-    private const TRACKED_VISIT_API_PREFIX = '/api/%';
-
-    /** Asset route prefixes excluded from generic visitor analytics. */
-    private const ASSET_ROUTE_PREFIXES = [
-        '/assets/%',
-        '/icons/%',
-        '/fonts/%',
-        '/themes/%',
-        '/unfold-themes/%',
-    ];
-
-    /** Partial, preview, and editor recovery route patterns excluded from page-view analytics. */
-    private const PARTIAL_ROUTE_PREFIXES = [
-        '/editor/markdown/preview%',
-        '/article-editor/preview/%',
-        '/article-editor/recovery',
-        '/article-editor/recovery/%',
-        '/preview/%', // deprecated, but want to exclude old items
-    ];
-
     private ManagerRegistry $registry;
 
     public function __construct(ManagerRegistry $registry)
@@ -74,85 +52,25 @@ class VisitRepository extends ServiceEntityRepository
         });
     }
 
-    /** Build both overview windows from the same bounded, timestamp-indexed sample. */
-    public function getAdminSnapshot(\DateTimeImmutable $now): array
+    /**
+     * Read one indexed, half-open time slice. Never load a full week's raw visits.
+     * Bot requests include utility endpoints. Omit their paths and identifiers.
+     */
+    public function getVisitSlice(\DateTimeImmutable $from, \DateTimeImmutable $before): iterable
     {
-        $params = [
-            'sampleLimit' => self::ADMIN_SNAPSHOT_LIMIT,
-            'scanLimit' => self::ADMIN_SNAPSHOT_LIMIT + 1,
-            'since24h' => $now->modify('-24 hours')->format('Y-m-d H:i:s'),
-            'since7d' => $now->modify('-7 days')->format('Y-m-d H:i:s'),
-            'until' => $now->format('Y-m-d H:i:s'),
-        ];
-        $exclusions = '';
-        foreach ([self::TRACKED_VISIT_API_PREFIX, '/admin/%', '/internal/api/%', '/books/api/%', ...self::ASSET_ROUTE_PREFIXES, ...self::PARTIAL_ROUTE_PREFIXES] as $i => $prefix) {
-            $exclusions .= " AND route NOT LIKE :excluded{$i}";
-            $params['excluded' . $i] = $prefix;
-        }
+        $params = ['since' => $from->format('Y-m-d H:i:s'), 'before' => $before->format('Y-m-d H:i:s')];
+        $exclusions = $this->pageExclusionsSql($params);
 
-        // The extra row is used only to detect truncation in each window.
-        $sql = "WITH sample AS MATERIALIZED (
-                    SELECT visited_at, route, subdomain, session_id, is_bot,
-                           (referer IS NOT NULL AND referer <> '') AS referred,
-                           ROW_NUMBER() OVER (ORDER BY visited_at DESC, id DESC) AS sample_rank
-                    FROM visit
-                    WHERE visited_at >= :since7d AND visited_at <= :until
-                    ORDER BY visited_at DESC, id DESC
-                    LIMIT :scanLimit
-                ), windows AS (
-                    SELECT '24h' AS period, CAST(:since24h AS timestamp) AS since
-                    UNION ALL SELECT '7d', CAST(:since7d AS timestamp)
-                ), recent AS MATERIALIZED (
-                    SELECT windows.period, sample.*,
-                           (NOT is_bot AND route NOT IN ('/api', '/internal/api', '/books/api', '/admin') {$exclusions}) AS is_page
-                    FROM windows JOIN sample ON sample.visited_at >= windows.since
-                ), metrics AS (
-                    SELECT period,
-                           COUNT(*) FILTER (WHERE is_page AND sample_rank <= :sampleLimit) AS visits,
-                           COUNT(DISTINCT NULLIF(session_id, '')) FILTER (WHERE is_page AND sample_rank <= :sampleLimit) AS unique_sessions,
-                           COUNT(*) FILTER (WHERE is_page AND referred AND sample_rank <= :sampleLimit) AS referred_visits,
-                           COUNT(*) FILTER (WHERE is_bot AND sample_rank <= :sampleLimit) AS bot_requests,
-                           COUNT(*) FILTER (WHERE sample_rank <= :sampleLimit) AS sampled_records,
-                           COUNT(*) FILTER (WHERE sample_rank > :sampleLimit) AS omitted
-                    FROM recent
-                    GROUP BY period
-                ), page_totals AS (
-                    SELECT period, subdomain, route, COUNT(*) AS views,
-                           COUNT(DISTINCT NULLIF(session_id, '')) AS visitors
-                    FROM recent WHERE is_page AND sample_rank <= :sampleLimit
-                    GROUP BY period, subdomain, route
-                ), ranked_pages AS (
-                    SELECT *, ROW_NUMBER() OVER (PARTITION BY period ORDER BY views DESC, subdomain NULLS FIRST, route) AS position
-                    FROM page_totals
-                ), top_pages AS (
-                    SELECT period, json_agg(json_build_object('route', route, 'subdomain', subdomain,
-                                                             'count', views, 'visitors', visitors) ORDER BY position) AS pages
-                    FROM ranked_pages WHERE position <= 10
-                    GROUP BY period
-                )
-                SELECT windows.period, metrics.visits, metrics.unique_sessions, metrics.referred_visits,
-                       metrics.bot_requests, metrics.sampled_records, metrics.omitted, top_pages.pages
-                FROM windows LEFT JOIN metrics USING (period) LEFT JOIN top_pages USING (period)";
-
-        $rows = $this->getEntityManager()->getConnection()->executeQuery($sql, $params, [
-            'sampleLimit' => ParameterType::INTEGER,
-            'scanLimit' => ParameterType::INTEGER,
-        ])->fetchAllAssociative();
-
-        $periods = [];
-        foreach ($rows as $row) {
-            $periods[$row['period']] = [
-                'visits' => (int) ($row['visits'] ?? 0),
-                'unique_sessions' => (int) ($row['unique_sessions'] ?? 0),
-                'referred_visits' => (int) ($row['referred_visits'] ?? 0),
-                'bot_requests' => (int) ($row['bot_requests'] ?? 0),
-                'sampled_records' => (int) ($row['sampled_records'] ?? 0),
-                'top_routes' => json_decode($row['pages'] ?? '[]', true, flags: JSON_THROW_ON_ERROR),
-                'capped' => (int) ($row['omitted'] ?? 0) > 0,
-            ];
-        }
-
-        return $periods;
+        return $this->getEntityManager()->getConnection()->iterateAssociative(
+            "SELECT CASE WHEN NOT is_bot THEN route END AS page,
+                    CASE WHEN NOT is_bot THEN subdomain END AS domain,
+                    CASE WHEN NOT is_bot THEN NULLIF(session_id, '') END AS visitor,
+                    (referer IS NOT NULL AND referer <> '') AS referred
+             FROM visit
+             WHERE visited_at >= :since AND visited_at < :before
+               AND (is_bot OR (NOT is_bot {$exclusions}))",
+            $params,
+        );
     }
 
     /**
@@ -249,61 +167,6 @@ class VisitRepository extends ServiceEntityRepository
     }
 
     /**
-     * Calculate one detail metric from the newest 100,000 visit rows.
-     * Sampling by primary key happens before the date and tracking filters.
-     */
-    public function getAdminDetailSampleMetric(string $metric, \DateTimeImmutable $since): int|float
-    {
-        $aggregate = match ($metric) {
-            'visits' => 'SELECT COUNT(*) FROM tracked',
-            'visitors' => 'SELECT COUNT(DISTINCT session_id) FROM tracked',
-            'average' => 'SELECT COALESCE(ROUND(COUNT(*)::numeric / NULLIF(COUNT(DISTINCT session_id), 0), 2), 0) FROM tracked',
-            'bounce' => 'SELECT COALESCE(ROUND(100.0 * COUNT(*) FILTER (WHERE visit_count = 1) / NULLIF(COUNT(*), 0), 2), 0) FROM (SELECT COUNT(*) AS visit_count FROM tracked WHERE session_id IS NOT NULL GROUP BY session_id) sessions',
-            default => throw new \InvalidArgumentException('Unknown analytics metric'),
-        };
-
-        $params = [
-            'sampleLimit' => 100000,
-            'since' => $since->format('Y-m-d H:i:s'),
-            'apiRoot' => self::TRACKED_VISIT_API_ROOT,
-            'apiPrefix' => self::TRACKED_VISIT_API_PREFIX,
-        ];
-        $exclusions = '';
-        foreach (self::ASSET_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'detail_asset' . $i;
-            $exclusions .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
-        foreach (self::PARTIAL_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'detail_partial' . $i;
-            $exclusions .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
-
-        $sql = "WITH sample AS MATERIALIZED (
-                    SELECT visited_at, route, session_id, is_bot
-                    FROM visit
-                    ORDER BY id DESC
-                    LIMIT :sampleLimit
-                ), tracked AS MATERIALIZED (
-                    SELECT *
-                    FROM sample
-                    WHERE visited_at >= :since
-                      AND is_bot = false
-                      AND route <> :apiRoot
-                      AND route NOT LIKE :apiPrefix
-                      {$exclusions}
-                )
-                {$aggregate}";
-
-        $value = $this->getEntityManager()->getConnection()
-            ->executeQuery($sql, $params, ['sampleLimit' => ParameterType::INTEGER])
-            ->fetchOne();
-
-        return in_array($metric, ['average', 'bounce'], true) ? (float) $value : (int) $value;
-    }
-
-    /**
      * Show repeat sessions in a fixed sample of the newest visits.
      *
      * LIMIT is applied before grouping, so this report cannot scan every
@@ -316,21 +179,9 @@ class VisitRepository extends ServiceEntityRepository
         $params = [
             'sampleLimit' => 5000,
             'since' => $since->format('Y-m-d H:i:s'),
-            'apiRoot' => self::TRACKED_VISIT_API_ROOT,
-            'apiPrefix' => self::TRACKED_VISIT_API_PREFIX,
         ];
         $types = ['sampleLimit' => ParameterType::INTEGER];
-        $exclusions = '';
-        foreach (self::ASSET_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'session_asset' . $i;
-            $exclusions .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
-        foreach (self::PARTIAL_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'session_partial' . $i;
-            $exclusions .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
+        $exclusions = $this->pageExclusionsSql($params);
 
         $sql = "SELECT session_id AS \"sessionId\", COUNT(id) AS \"visitCount\",
                        MIN(visited_at) AS \"firstVisit\", MAX(visited_at) AS \"lastVisit\"
@@ -341,10 +192,8 @@ class VisitRepository extends ServiceEntityRepository
                     LIMIT :sampleLimit
                 ) recent
                 WHERE visited_at >= :since
-                  AND session_id IS NOT NULL
+                  AND NULLIF(session_id, '') IS NOT NULL
                   AND is_bot = false
-                  AND route <> :apiRoot
-                  AND route NOT LIKE :apiPrefix
                   {$exclusions}
                 GROUP BY session_id
                 HAVING COUNT(id) > 1
@@ -403,33 +252,16 @@ class VisitRepository extends ServiceEntityRepository
         $from = (new \DateTimeImmutable())->modify("-{$days} days");
         $conn = $this->getEntityManager()->getConnection();
 
-        $assetClauses = '';
         $params = [
             'from' => $from->format('Y-m-d H:i:s'),
-            'apiRoot' => self::TRACKED_VISIT_API_ROOT,
-            'apiPrefix' => self::TRACKED_VISIT_API_PREFIX,
         ];
-        foreach (self::ASSET_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'asset' . $i;
-            $assetClauses .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
-
-        $partialClauses = '';
-        foreach (self::PARTIAL_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'partial' . $i;
-            $partialClauses .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
+        $exclusions = $this->pageExclusionsSql($params);
 
         $sql = "SELECT DATE(visited_at) as day, COUNT(id) as count
                 FROM visit
                 WHERE visited_at >= :from
                 AND is_bot = false
-                AND route <> :apiRoot
-                AND route NOT LIKE :apiPrefix
-                {$assetClauses}
-                {$partialClauses}
+                {$exclusions}
                 GROUP BY day
                 ORDER BY day ASC";
         $result = $conn->executeQuery($sql, $params);
@@ -559,33 +391,17 @@ class VisitRepository extends ServiceEntityRepository
         $from = (new \DateTimeImmutable('today'))->modify("-{$days} days");
         $conn = $this->getEntityManager()->getConnection();
 
-        $assetClauses = '';
         $params = [
             'from' => $from->format('Y-m-d H:i:s'),
-            'apiRoot' => self::TRACKED_VISIT_API_ROOT,
-            'apiPrefix' => self::TRACKED_VISIT_API_PREFIX,
         ];
-        foreach (self::ASSET_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'asset' . $i;
-            $assetClauses .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
-        $partialClauses = '';
-        foreach (self::PARTIAL_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'partial' . $i;
-            $partialClauses .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
+        $exclusions = $this->pageExclusionsSql($params);
 
         $sql = "SELECT DATE(visited_at) as day, COUNT(DISTINCT session_id) as count
                 FROM visit
                 WHERE visited_at >= :from
                 AND session_id IS NOT NULL
                 AND is_bot = false
-                AND route <> :apiRoot
-                AND route NOT LIKE :apiPrefix
-                {$assetClauses}
-                {$partialClauses}
+                {$exclusions}
                 GROUP BY day
                 ORDER BY day ASC";
 
@@ -612,32 +428,16 @@ class VisitRepository extends ServiceEntityRepository
     {
         $conn = $this->getEntityManager()->getConnection();
 
-        $assetClauses = '';
         $params = [
             'from' => $since->format('Y-m-d H:i:s'),
-            'apiRoot' => self::TRACKED_VISIT_API_ROOT,
-            'apiPrefix' => self::TRACKED_VISIT_API_PREFIX,
         ];
-        foreach (self::ASSET_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'avg_asset' . $i;
-            $assetClauses .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
-        $partialClauses = '';
-        foreach (self::PARTIAL_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'avg_partial' . $i;
-            $partialClauses .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
+        $exclusions = $this->pageExclusionsSql($params);
 
         $sql = "SELECT COUNT(id) AS total_visits, COUNT(DISTINCT session_id) AS unique_sessions
                 FROM visit
                 WHERE visited_at >= :from
                 AND is_bot = false
-                AND route <> :apiRoot
-                AND route NOT LIKE :apiPrefix
-                {$assetClauses}
-                {$partialClauses}";
+                {$exclusions}";
 
         $row = $conn->executeQuery($sql, $params)->fetchAssociative();
         $uniqueSessions = (int) ($row['unique_sessions'] ?? 0);
@@ -664,22 +464,8 @@ class VisitRepository extends ServiceEntityRepository
     {
         $conn = $this->getEntityManager()->getConnection();
 
-        $assetClauses = '';
-        $params = [
-            'apiRoot' => self::TRACKED_VISIT_API_ROOT,
-            'apiPrefix' => self::TRACKED_VISIT_API_PREFIX,
-        ];
-        foreach (self::ASSET_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'br_asset' . $i;
-            $assetClauses .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
-        $partialClauses = '';
-        foreach (self::PARTIAL_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'br_partial' . $i;
-            $partialClauses .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
+        $params = [];
+        $exclusions = $this->pageExclusionsSql($params);
 
         $sinceSql = '';
         if ($since !== null) {
@@ -695,10 +481,7 @@ class VisitRepository extends ServiceEntityRepository
                     FROM visit
                     WHERE session_id IS NOT NULL
                     AND is_bot = false
-                    AND route <> :apiRoot
-                    AND route NOT LIKE :apiPrefix
-                    {$assetClauses}
-                    {$partialClauses}
+                    {$exclusions}
                     {$sinceSql}
                     GROUP BY session_id
                 ) sub";
@@ -1134,34 +917,17 @@ class VisitRepository extends ServiceEntityRepository
         $from = (new \DateTimeImmutable())->modify("-{$days} days");
         $conn = $this->getEntityManager()->getConnection();
 
-        $assetClauses = '';
         $params = [
             'from' => $from->format('Y-m-d H:i:s'),
-            'apiRoot' => self::TRACKED_VISIT_API_ROOT,
-            'apiPrefix' => self::TRACKED_VISIT_API_PREFIX,
         ];
-        foreach (self::ASSET_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'asset' . $i;
-            $assetClauses .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
-
-        $partialClauses = '';
-        foreach (self::PARTIAL_ROUTE_PREFIXES as $i => $prefix) {
-            $key = 'partial' . $i;
-            $partialClauses .= " AND route NOT LIKE :{$key}";
-            $params[$key] = $prefix;
-        }
+        $exclusions = $this->pageExclusionsSql($params);
 
         $sql = "SELECT DATE(visited_at) as day, COUNT(id) as count
                 FROM visit
                 WHERE visited_at >= :from
                 AND subdomain IS NOT NULL
                 AND is_bot = false
-                AND route <> :apiRoot
-                AND route NOT LIKE :apiPrefix
-                {$assetClauses}
-                {$partialClauses}
+                {$exclusions}
                 GROUP BY day
                 ORDER BY day ASC";
         $result = $conn->executeQuery($sql, $params);
@@ -1190,29 +956,26 @@ class VisitRepository extends ServiceEntityRepository
         return $qb->getQuery()->getResult();
     }
 
-    private function applyTrackedVisitFilters(QueryBuilder $qb, string $alias = 'v'): void
+    private function pageExclusionsSql(array &$params): string
     {
-        $this->addCondition($qb, sprintf('%s.route <> :trackedVisitApiRoot', $alias));
-        $this->addCondition($qb, sprintf('%s.route NOT LIKE :trackedVisitApiPrefix', $alias));
-        // Exclude bot traffic from all analytics by default
-        $this->addCondition($qb, sprintf('%s.isBot = :notBot', $alias));
-
-        $qb->setParameter('trackedVisitApiRoot', self::TRACKED_VISIT_API_ROOT);
-        $qb->setParameter('trackedVisitApiPrefix', self::TRACKED_VISIT_API_PREFIX);
-        $qb->setParameter('notBot', false);
-
-        // Exclude asset routes
-        foreach (self::ASSET_ROUTE_PREFIXES as $i => $prefix) {
-            $param = 'trackedVisitAssetPrefix' . $i;
-            $this->addCondition($qb, sprintf('%s.route NOT LIKE :%s', $alias, $param));
-            $qb->setParameter($param, $prefix);
+        $keys = [];
+        foreach (VisitRoutePolicy::pageExclusions() as $i => $pattern) {
+            $params['excluded' . $i] = $pattern;
+            $keys[] = ':excluded' . $i;
         }
 
-        // Exclude partial/preview routes
-        foreach (self::PARTIAL_ROUTE_PREFIXES as $i => $prefix) {
-            $param = 'trackedVisitPartialPrefix' . $i;
-            $this->addCondition($qb, sprintf('%s.route NOT LIKE :%s', $alias, $param));
-            $qb->setParameter($param, $prefix);
+        return ' AND route NOT LIKE ALL(ARRAY[' . implode(', ', $keys) . '])';
+    }
+
+    private function applyTrackedVisitFilters(QueryBuilder $qb, string $alias = 'v'): void
+    {
+        $this->addCondition($qb, "{$alias}.isBot = :notBot");
+        $qb->setParameter('notBot', false);
+
+        foreach (VisitRoutePolicy::pageExclusions() as $i => $pattern) {
+            $param = 'excluded' . $i;
+            $this->addCondition($qb, "{$alias}.route NOT LIKE :{$param}");
+            $qb->setParameter($param, $pattern);
         }
     }
 

@@ -22,6 +22,16 @@ class VisitTrackingListenerTest extends TestCase
         $listener = new VisitTrackingListener($repository, new BotDetector());
         foreach ([
             ['/admin', 'GET'],
+            ['/robots.txt', 'GET'],
+            ['/home/recent-activity', 'GET'],
+            ['/home/stream', 'GET'],
+            ['/discover/tab/recent', 'GET'],
+            ['/mag/science/categories-frame', 'GET'],
+            ['/p/npub1abc/d/my/story/comments', 'GET'],
+            ['/p/npub1abc/d-empty/aside', 'GET'],
+            ['/chapter/naddr1abc/parent', 'GET'],
+            ['/topics', 'HEAD'],
+            ['/topics', 'POST'],
             ['/admin/analytics/mcp', 'GET'],
             ['/admin/analytics/bot/frame/summary', 'GET'],
             ['/unfold/api/interactions', 'GET'],
@@ -37,6 +47,37 @@ class VisitTrackingListenerTest extends TestCase
                 HttpKernelInterface::MAIN_REQUEST,
             ));
         }
+    }
+
+    public function testBackgroundTrafficIsSkippedButRawApiWritesAndRealPagesAreKept(): void
+    {
+        $paths = [];
+        $repository = $this->createMock(VisitRepository::class);
+        $repository->method('save')->willReturnCallback(static function (Visit $visit) use (&$paths): void {
+            $paths[] = $visit->getRoute();
+        });
+        $listener = new VisitTrackingListener($repository, new BotDetector());
+        foreach ([
+            ['/', 'GET', ['Turbo-Frame' => 'home-stream-content']],
+            ['/topics', 'GET', ['X-Sec-Purpose' => 'prefetch']],
+            ['/search', 'GET', ['Sec-Purpose' => 'prefetch;prerender']],
+            ['/search', 'GET', ['Purpose' => 'prefetch']],
+            ['/search', 'GET', ['X-Requested-With' => 'XMLHttpRequest']],
+            ['/api/article/publish', 'POST', ['X-Requested-With' => 'XMLHttpRequest']],
+            ['/books/api/example', 'POST', []],
+            ['/internal/api/metrics', 'GET', []],
+            ['/administer', 'GET', []],
+            ['/p/npub1abc/d/comments', 'GET', []],
+            ['/', 'GET', []],
+        ] as [$path, $method, $headers]) {
+            $request = Request::create($path, $method);
+            $request->headers->add($headers);
+            $listener->onKernelRequest(new RequestEvent(
+                $this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST,
+            ));
+        }
+
+        self::assertSame(['/api/article/publish', '/books/api/example', '/internal/api/metrics', '/administer', '/p/npub1abc/d/comments', '/'], $paths);
     }
 
     public function testTracksApiRoutes(): void

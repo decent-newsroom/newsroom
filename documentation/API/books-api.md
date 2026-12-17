@@ -18,7 +18,7 @@ Each Elasticsearch request has a 15-second deadline and a two-second connection 
 
 2. Set `BOOKS_API_TRUSTED_PROXIES` in `.env.books.local` to the Caddy IP or a trusted Docker network CIDR, plus any trusted edge proxy addresses in the forwarded chain. If a separate edge proxy sits in front of Caddy, have it discard client-supplied forwarding headers and set `X-Forwarded-For` from verified addresses. Set `BOOKS_API_CADDY_TRUSTED_PROXIES` in `.env.prod.local` to a space-separated list of those edge proxy IPs or CIDRs as seen by Caddy. Caddy will forward the caller address to Symfony, where the per-client limits are applied. [Caddy proxy headers](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers) · [Symfony trusted proxies](https://symfony.com/doc/7.4/deployment/proxies.html)
 
-3. If you use MCP analytics, set the optional `BOOKS_API_MCP_ANALYTICS_*` variables to the existing MCP token and dashboard Redis. With `.env`, `.env.prod.local`, and `.env.books.local` configured, deploy both projects from the production checkout.
+3. For the [Books API breakdown on the MCP dashboard](../MCP/mcp-server.md#admin-dashboard-analytics), set `BOOKS_API_MCP_ANALYTICS_REDIS_HOST`, port and password in `.env.books.local` to the Redis instance used by Newsroom. A blank host disables collection. Set `BOOKS_API_MCP_ANALYTICS_TOKEN` to the MCP service's `INTERNAL_API_TOKEN` to distinguish authenticated MCP calls from other requests. With `.env`, `.env.prod.local`, and `.env.books.local` configured, deploy both projects from the production checkout.
 
    ```sh
    sh scripts/deploy-prod.sh

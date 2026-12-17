@@ -30,6 +30,8 @@ class McpAnalyticsSubscriber implements EventSubscriberInterface
         private readonly McpAnalytics $analytics,
         #[Autowire('%internal_api.token%')]
         private readonly string $internalApiToken,
+        // Only the standalone Books kernel provides this setting.
+        private readonly ?string $booksRedisHost = null,
     ) {}
 
     public static function getSubscribedEvents(): array
@@ -46,9 +48,24 @@ class McpAnalyticsSubscriber implements EventSubscriberInterface
             return;
         }
         $request = $event->getRequest();
-        if ($request->headers->get('X-Newsroom-Client') !== 'mcp'
-            || $this->internalApiToken === ''
-            || !hash_equals($this->internalApiToken, (string) $request->headers->get('X-Internal-Token', ''))) {
+        $isMcp = $request->headers->get('X-Newsroom-Client') === 'mcp'
+            && $this->internalApiToken !== ''
+            && hash_equals($this->internalApiToken, (string) $request->headers->get('X-Internal-Token', ''));
+
+        if ($this->booksRedisHost !== null) {
+            if ($this->booksRedisHost === '' || !in_array($request->getMethod(), ['GET', 'POST'], true)) {
+                return;
+            }
+            $operation = McpAnalytics::BOOK_ROUTES[$request->attributes->get('_route')] ?? null;
+            if ($operation !== null) {
+                $attributed = $isMcp && in_array($operation, McpAnalytics::OPERATIONS, true);
+                $request->attributes->set('_mcp_analytics', [$operation, hrtime(true), $attributed]);
+            }
+
+            return;
+        }
+
+        if (!$isMcp) {
             return;
         }
 
@@ -58,7 +75,7 @@ class McpAnalyticsSubscriber implements EventSubscriberInterface
             $operation = 'get_book';
         }
         if ($operation !== null) {
-            $request->attributes->set('_mcp_analytics', [$operation, hrtime(true)]);
+            $request->attributes->set('_mcp_analytics', [$operation, hrtime(true), true]);
         }
     }
 
@@ -83,11 +100,12 @@ class McpAnalyticsSubscriber implements EventSubscriberInterface
             return;
         }
         $request->attributes->remove('_mcp_analytics');
-        [$operation, $startedAt] = $sample;
-        $this->analytics->record(
-            $operation,
-            $status,
-            (int) ((hrtime(true) - $startedAt) / 1000),
-        );
+        [$operation, $startedAt, $attributed] = $sample;
+        $durationUs = (int) ((hrtime(true) - $startedAt) / 1000);
+        if ($attributed) {
+            $this->analytics->record($operation, $status, $durationUs);
+        } else {
+            $this->analytics->recordOtherBookRequest($operation, $status, $durationUs);
+        }
     }
 }

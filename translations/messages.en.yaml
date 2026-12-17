@@ -1,5 +1,10 @@
 # ── General / shared ─────────────────────────────────────────────
 admin_mcp:
+    books_title: "Books API · All requests"
+    books_note: "MCP requests are also included in the totals above. Other requests include public calls and calls without verified MCP credentials."
+    books_empty: "No Books API requests recorded. Check that the Books service writes to the dashboard Redis instance."
+    books_mcp: "From MCP"
+    books_other: "Other"
     description: "Requests, errors, and response times by day and operation"
     daily: "Daily activity"
     date: "Date (UTC)"
@@ -12,6 +17,10 @@ admin_mcp:
     latency: 'Average server response (ms)'
     operations: 'Popular operations'
     operation: 'Operation'
+admin_reports:
+    load_bot_summary: "Load bot and human request totals"
+    load_subdomain_7d: "Load the last 7 days"
+    trend: "Traffic over the last 7 complete days (UTC)"
 admin_traffic:
     title: "Visitor analytics"
     description: "Unique visitors, bot traffic, and popular pages"
@@ -22,7 +31,6 @@ admin_traffic:
     pending: "Waiting for the visitor analytics snapshot. If this persists, check the analytics refresh job."
     updated: "Updated %time%"
     stale: "The snapshot is out of date."
-    partial: "Partial results from the newest %count% recorded requests in this period."
     visitors: "Unique visitors"
     page_views: "Page views"
     bot_requests: "Bot requests"
@@ -2186,7 +2194,6 @@ admin_snapshot:
     no_routes: 'No routes recorded in this sample.'
     unavailable: 'Analytics are temporarily unavailable.'
     more_analytics: 'More analytics'
-    detail: 'Detail analytics'
     bots: 'Bot analytics'
     subdomains: 'Subdomain analytics'
     dashboard: 'Administration dashboard'
@@ -2208,19 +2215,7 @@ admin_analytics:
         includes_note: 'Counts include bots, API requests, and visits on all subdomains.'
         back: 'Back to analytics'
 admin_visit_detail:
-    sample_note: 'Thirty-day figures are calculated from the latest 100,000 recorded requests, so busy periods may show a partial window.'
-    title: 'Analytics Detail'
     back: '← Back to main analytics'
-    intro: 'Each report loads independently. Open the more expensive reports when you need them.'
-    visits_title: 'Page views (Last 30 Days)'
-    loading_visits: 'Loading page views…'
-    visitors_title: 'Unique visitors (Last 30 Days)'
-    loading_visitors: 'Loading unique visitors…'
-    average_title: 'Average visits per session (Last 30 Days)'
-    load_average: 'Load average visits'
-    bounce_title: 'Bounce rate (Last 30 Days)'
-    load_bounce: 'Load bounce rate'
-    bounce_note: 'Bounce rate = sessions with only one page view.'
     sessions_title: 'Recent sessions (Last 7 Days)'
     sessions_note: 'Shows the busiest sessions among the latest 5,000 recorded visits.'
     load_sessions: 'Load recent sessions'

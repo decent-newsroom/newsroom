@@ -7,6 +7,7 @@ namespace App\EventListener;
 use App\Entity\Visit;
 use App\Repository\VisitRepository;
 use App\Service\Analytics\BotDetector;
+use App\Service\Analytics\VisitRoutePolicy;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
@@ -18,32 +19,6 @@ use Symfony\Component\HttpFoundation\Cookie;
 #[AsEventListener(event: KernelEvents::RESPONSE, method: 'onKernelResponse', priority: 0)]
 class VisitTrackingListener
 {
-    private const EXCLUDED_ROUTES = [
-        '/_profiler',
-        '/_wdt',
-        '/_components/',
-        '/service-worker.js',
-        '/chat-sw.js',
-        '/manifest.webmanifest',
-        '/robots.txt',
-        '/admin/',
-        // Main-domain asset paths
-        '/assets/',
-        '/icons/',
-        '/fonts/',
-        '/themes/',
-        '/favicon.ico',
-        // Unfold bundle asset paths
-        '/unfold-themes/',
-        '/unfold/api/interactions',
-        // Partial/preview routes (not full page views)
-        '/editor/markdown/preview',
-        '/article-editor/preview/',
-        '/article-editor/recovery/',
-        // Essayist keepalive pings
-        '/essayist/home/keepalive',
-    ];
-
     /** Static file extensions that should never be tracked */
     private const STATIC_FILE_EXTENSIONS = [
         '.ico', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.avif',
@@ -82,7 +57,16 @@ class VisitTrackingListener
         $request = $event->getRequest();
         $route = $request->getPathInfo();
 
-        if ($route === '/admin' || $route === '/article-editor/recovery' || $this->isExcludedRoute($route)) {
+        if ($this->isStaticFile($route) || VisitRoutePolicy::isExcluded($route)
+            || str_contains(strtolower((string) $request->headers->get('Purpose')), 'prefetch')
+            || str_contains(strtolower((string) $request->headers->get('Sec-Purpose')), 'prefetch')
+            || str_contains(strtolower((string) $request->headers->get('X-Sec-Purpose')), 'prefetch')) {
+            return;
+        }
+
+        // Keep raw API calls (including publishes) available to endpoint-specific reports.
+        if (!VisitRoutePolicy::matchesPath($route, VisitRoutePolicy::API_PATHS)
+            && (!$request->isMethod('GET') || $request->isXmlHttpRequest() || $request->headers->has('Turbo-Frame'))) {
             return;
         }
 
@@ -160,14 +144,8 @@ class VisitTrackingListener
         }
     }
 
-    private function isExcludedRoute(string $route): bool
+    private function isStaticFile(string $route): bool
     {
-        foreach (self::EXCLUDED_ROUTES as $excludedRoute) {
-            if (str_starts_with($route, $excludedRoute)) {
-                return true;
-            }
-        }
-
         // Reject requests for static file extensions (e.g. .css, .js, .png)
         $dotPos = strrpos($route, '.');
         if ($dotPos !== false) {

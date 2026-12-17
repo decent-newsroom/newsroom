@@ -66,4 +66,47 @@
             </table>
         </div>
     {% endif %}
+    {% if not snapshot.error|default(false) %}
+        <div class="analytics-card">
+            <h2>{{ 'admin_mcp.books_title'|trans }}</h2>
+            <p class="analytics-note">{{ 'admin_mcp.books_note'|trans }}</p>
+            {% if snapshot.books is empty %}
+                <p>{{ 'admin_mcp.books_empty'|trans }}</p>
+            {% else %}
+                <table class="analytics-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">{{ 'admin_mcp.operation'|trans }}</th>
+                            <th scope="col">{{ 'admin_mcp.requests'|trans }}</th>
+                            <th scope="col">{{ 'admin_mcp.books_mcp'|trans }}</th>
+                            <th scope="col">{{ 'admin_mcp.books_other'|trans }}</th>
+                            <th scope="col">{{ 'admin_mcp.errors'|trans }}</th>
+                            <th scope="col">{{ 'admin_mcp.latency'|trans }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in snapshot.books %}
+                            <tr>
+                                <th scope="row"><code>{{ row.operation }}</code></th>
+                                <td>{{ row.requests|number_format }}</td>
+                                <td>{{ row.mcp|number_format }}</td>
+                                <td>{{ row.other|number_format }}</td>
+                                <td>{{ row.errors|number_format }}</td>
+                                <td>{{ row.average_ms|number_format(1) }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <th scope="row">{{ 'admin_snapshot.total'|trans }}</th>
+                            {% for field in ['requests', 'mcp', 'other', 'errors'] %}
+                                <td>{{ snapshot.books|reduce((sum, row) => sum + row[field], 0)|number_format }}</td>
+                            {% endfor %}
+                            <td>—</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            {% endif %}
+        </div>
+    {% endif %}
 </section>

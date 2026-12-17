@@ -1,5 +1,6 @@
 <turbo-frame id="analytics-visits-graph">
     <div class="analytics-card">
+        {% if snapshot.stale|default(false) %}<p role="status">{{ 'admin_traffic.stale'|trans }}</p>{% endif %}
         {% if dailyVisits is null %}
             <p role="alert">{{ 'admin_traffic.report_unavailable'|trans }}</p>
         {% elseif dailyVisits|length > 0 %}

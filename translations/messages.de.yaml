@@ -1,5 +1,10 @@
 # ── Allgemein ──────────────────────────────────────────────────────
 admin_mcp:
+    books_title: "Bücher-API · Alle Anfragen"
+    books_note: "MCP-Anfragen sind auch in den obigen Summen enthalten. Sonstige Anfragen umfassen öffentliche Aufrufe und Aufrufe ohne bestätigte MCP-Zugangsdaten."
+    books_empty: "Keine Anfragen an die Bücher-API erfasst. Prüfen Sie, ob der Bücherdienst in die Redis-Instanz des Dashboards schreibt."
+    books_mcp: "Von MCP"
+    books_other: "Sonstige"
     description: "Anfragen, Fehler und Antwortzeiten nach Tag und Vorgang"
     daily: "Tägliche Aktivität"
     date: "Datum (UTC)"
@@ -12,6 +17,10 @@ admin_mcp:
     latency: 'Mittlere Serverantwortzeit (ms)'
     operations: 'Beliebte Operationen'
     operation: 'Operation'
+admin_reports:
+    load_bot_summary: "Anfragen von Bots und Menschen laden"
+    load_subdomain_7d: "Letzte 7 Tage laden"
+    trend: "Zugriffe der letzten 7 vollständigen Tage (UTC)"
 admin_traffic:
     title: "Besucherstatistiken"
     description: "Eindeutige Besucher, Bot-Verkehr und beliebte Seiten"
@@ -22,7 +31,6 @@ admin_traffic:
     pending: "Die Besucherstatistik wird vorbereitet. Prüfe bei anhaltender Wartezeit den Aktualisierungsjob."
     updated: "Aktualisiert %time%"
     stale: "Die Statistik ist veraltet."
-    partial: "Teilergebnisse aus den neuesten %count% aufgezeichneten Anfragen in diesem Zeitraum."
     visitors: "Eindeutige Besucher"
     page_views: "Seitenaufrufe"
     bot_requests: "Bot-Anfragen"
@@ -1853,7 +1861,6 @@ admin_snapshot:
     no_routes: 'In dieser Stichprobe wurden keine Routen aufgezeichnet.'
     unavailable: 'Analysen sind vorübergehend nicht verfügbar.'
     more_analytics: 'Weitere Analysen'
-    detail: 'Detailanalysen'
     bots: 'Bot-Analysen'
     subdomains: 'Subdomain-Analysen'
     dashboard: 'Administrations-Dashboard'
@@ -1875,19 +1882,7 @@ admin_analytics:
         includes_note: 'Counts include bots, API requests, and visits on all subdomains.' # TODO: translate
         back: 'Back to analytics' # TODO: translate
 admin_visit_detail:
-    sample_note: 'Thirty-day figures are calculated from the latest 100,000 recorded requests, so busy periods may show a partial window.' # TODO: translate
-    title: 'Analytics Detail' # TODO: translate
     back: '← Back to main analytics' # TODO: translate
-    intro: 'Each report loads independently. Open the more expensive reports when you need them.' # TODO: translate
-    visits_title: 'Page views (Last 30 Days)' # TODO: translate
-    loading_visits: 'Loading page views…' # TODO: translate
-    visitors_title: 'Unique visitors (Last 30 Days)' # TODO: translate
-    loading_visitors: 'Loading unique visitors…' # TODO: translate
-    average_title: 'Average visits per session (Last 30 Days)' # TODO: translate
-    load_average: 'Load average visits' # TODO: translate
-    bounce_title: 'Bounce rate (Last 30 Days)' # TODO: translate
-    load_bounce: 'Load bounce rate' # TODO: translate
-    bounce_note: 'Bounce rate = sessions with only one page view.' # TODO: translate
     sessions_title: 'Recent sessions (Last 7 Days)' # TODO: translate
     sessions_note: 'Shows the busiest sessions among the latest 5,000 recorded visits.' # TODO: translate
     load_sessions: 'Load recent sessions' # TODO: translate

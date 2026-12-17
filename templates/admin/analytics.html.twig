@@ -24,13 +24,15 @@
             <div class="analytics-card">
                 <h2>{{ 'admin_snapshot.more_analytics'|trans }}</h2>
                 <ul class="analytics-stats">
-                    <li><a href="{{ path('admin_analytics_detail') }}">{{ 'admin_snapshot.detail'|trans }}</a></li>
                     <li><a href="{{ path('admin_analytics_visits_graph') }}">{{ 'admin_snapshot.visits_graph'|trans }}</a></li>
                     <li><a href="{{ path('admin_analytics_route_lookup') }}">{{ 'admin_snapshot.route_lookup'|trans }}</a></li>
                     <li><a href="{{ path('admin_analytics_bot') }}">{{ 'admin_snapshot.bots'|trans }}</a></li>
                     <li><a href="{{ path('admin_analytics_subdomains') }}">{{ 'admin_snapshot.subdomains'|trans }}</a></li>
                     <li><a href="{{ path('admin_analytics_mcp') }}">{{ 'admin_mcp.title'|trans }}</a></li>
                 </ul>
+                <turbo-frame id="analytics-sessions">
+                    <a data-turbo-prefetch="false" href="{{ path('admin_analytics_sessions') }}">{{ 'admin_visit_detail.load_sessions'|trans }}</a>
+                </turbo-frame>
             </div>
         </div>
     </div>

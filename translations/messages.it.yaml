@@ -1,5 +1,10 @@
 # ── General / shared ───────────────────────────────────────────────
 admin_mcp:
+    books_title: "API Libri · Tutte le richieste"
+    books_note: "Le richieste MCP sono incluse anche nei totali sopra. Le altre richieste comprendono le chiamate pubbliche e quelle senza credenziali MCP verificate."
+    books_empty: "Nessuna richiesta registrata per l’API Libri. Verifica che il servizio scriva nell’istanza Redis del pannello."
+    books_mcp: "Da MCP"
+    books_other: "Altre"
     description: "Richieste, errori e tempi di risposta per giorno e operazione"
     daily: "Attività giornaliera"
     date: "Data (UTC)"
@@ -12,6 +17,10 @@ admin_mcp:
     latency: 'Risposta media del server (ms)'
     operations: 'Operazioni popolari'
     operation: 'Operazione'
+admin_reports:
+    load_bot_summary: "Carica le richieste di bot e persone"
+    load_subdomain_7d: "Carica gli ultimi 7 giorni"
+    trend: "Traffico degli ultimi 7 giorni completi (UTC)"
 admin_traffic:
     title: "Statistiche delle visite"
     description: "Visitatori unici, traffico dei bot e pagine popolari"
@@ -22,7 +31,6 @@ admin_traffic:
     pending: "Le statistiche delle visite sono in preparazione. Se l’attesa continua, controlla il processo di aggiornamento."
     updated: "Aggiornato il %time%"
     stale: "Le statistiche non sono aggiornate."
-    partial: "Risultati parziali relativi alle %count% richieste più recenti del periodo."
     visitors: "Visitatori unici"
     page_views: "Pagine viste"
     bot_requests: "Richieste dei bot"

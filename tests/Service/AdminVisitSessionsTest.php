@@ -8,7 +8,7 @@ use App\Repository\VisitRepository;
 use Doctrine\DBAL\Connection;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
-final class AdminVisitDetailSampleTest extends KernelTestCase
+final class AdminVisitSessionsTest extends KernelTestCase
 {
     private Connection $connection;
 
@@ -34,7 +34,7 @@ final class AdminVisitDetailSampleTest extends KernelTestCase
         parent::tearDown();
     }
 
-    public function testEachDetailMetricUsesTrackedRecentVisits(): void
+    public function testRecentSessionsAndPageCountsExcludeUtilityTraffic(): void
     {
         $this->connection->executeStatement(<<<'SQL'
             INSERT INTO visit (route, visited_at, session_id, is_bot) VALUES
@@ -42,20 +42,24 @@ final class AdminVisitDetailSampleTest extends KernelTestCase
                 ('/search', CURRENT_DATE, 'one', FALSE),
                 ('/search', CURRENT_DATE, 'two', FALSE),
                 ('/api/search', CURRENT_DATE, 'three', FALSE),
+                ('/internal/api', CURRENT_DATE, 'three', FALSE),
+                ('/books/api/test', CURRENT_DATE, 'three', FALSE),
+                ('/admin', CURRENT_DATE, 'three', FALSE),
+                ('/zap/invoice-generated', CURRENT_DATE, NULL, FALSE),
+                ('/p/npub/d/story/comments', CURRENT_DATE, 'three', FALSE),
+                ('/home/stream', CURRENT_DATE, 'three', FALSE),
+                ('/mag/science/chapters-frame', CURRENT_DATE, 'three', FALSE),
                 ('/topics', CURRENT_DATE, 'four', TRUE),
-                ('/topics', CURRENT_DATE - INTERVAL '31 days', 'five', FALSE)
+                ('/topics', CURRENT_DATE - INTERVAL '8 days', 'five', FALSE)
             SQL);
 
         /** @var VisitRepository $repository */
         $repository = self::getContainer()->get(VisitRepository::class);
-        $since = new \DateTimeImmutable('-30 days');
+        $since = new \DateTimeImmutable('-7 days');
+        self::assertSame(3, $repository->countVisitsSince($since));
+        self::assertSame(3, (int) $repository->getVisitsPerDay(7)[0]['count']);
 
-        self::assertSame(3, $repository->getAdminDetailSampleMetric('visits', $since));
-        self::assertSame(2, $repository->getAdminDetailSampleMetric('visitors', $since));
-        self::assertSame(1.5, $repository->getAdminDetailSampleMetric('average', $since));
-        self::assertSame(50.0, $repository->getAdminDetailSampleMetric('bounce', $since));
-
-        $sessions = $repository->getRecentSessionsFromSample(new \DateTimeImmutable('-7 days'));
+        $sessions = $repository->getRecentSessionsFromSample($since);
         self::assertCount(1, $sessions);
         self::assertSame('one', $sessions[0]['sessionId']);
         self::assertSame(2, (int) $sessions[0]['visitCount']);

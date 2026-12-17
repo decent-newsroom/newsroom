@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service\Admin;
 
 use App\Repository\VisitRepository;
+use App\Service\Analytics\VisitSnapshotBuilder;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -13,7 +14,7 @@ use Symfony\Contracts\Cache\ItemInterface;
 
 class AdminDashboardService
 {
-    private const SNAPSHOT_CACHE_KEY = 'admin_visit_snapshot_v2';
+    private const SNAPSHOT_CACHE_KEY = 'admin_visit_snapshot_v3';
 
     public function __construct(
         private readonly VisitRepository $visitRepository,
@@ -21,6 +22,7 @@ class AdminDashboardService
         private readonly CacheItemPoolInterface $snapshotCache,
         private readonly CacheInterface $reportCache,
         private readonly LoggerInterface $logger,
+        private readonly VisitSnapshotBuilder $builder,
     ) {
     }
 
@@ -46,10 +48,9 @@ class AdminDashboardService
 
     public function refreshVisitStats(): void
     {
-        $now = new \DateTimeImmutable();
-        $periods = $this->visitRepository->runAdminReport(fn () => $this->visitRepository->getAdminSnapshot($now), 20000);
+        $snapshot = $this->builder->build(new \DateTimeImmutable('now', new \DateTimeZone('UTC')));
         $item = $this->snapshotCache->getItem(self::SNAPSHOT_CACHE_KEY);
-        $item->set(['generated_at' => $now, 'periods' => $periods])->expiresAfter(604800);
+        $item->set($snapshot)->expiresAfter(604800);
         if (!$this->snapshotCache->save($item)) {
             throw new \RuntimeException('Failed to store visitor analytics in Redis.');
         }
@@ -70,6 +71,6 @@ class AdminDashboardService
             }
         };
 
-        return $cache ? $this->reportCache->get('admin_visit_report_v1.' . $report, $load, 0) : $load();
+        return $cache ? $this->reportCache->get('admin_visit_report_v2.' . $report, $load, 0) : $load();
     }
 }

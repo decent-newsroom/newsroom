@@ -11,10 +11,50 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
+use Symfony\Component\HttpKernel\Event\TerminateEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 class McpAnalyticsSubscriberTest extends TestCase
 {
+    /** @dataProvider booksProvider */
+    public function testStandaloneBooksCountsEachRequestOnceAtTermination(
+        string $route, string $method, string $token, string $configuredToken, string $host,
+        ?string $operation, bool $isMcp,
+    ): void {
+        $request = Request::create('/books/api/example', $method);
+        $request->attributes->set('_route', $route);
+        if ($token !== '') {
+            $request->headers->set('X-Newsroom-Client', 'mcp');
+            $request->headers->set('X-Internal-Token', $token);
+        }
+        $analytics = $this->createMock(McpAnalytics::class);
+        $analytics->expects($isMcp ? self::once() : self::never())->method('record')->with($operation, 429);
+        $analytics->expects(!$isMcp && $operation !== null ? self::once() : self::never())
+            ->method('recordOtherBookRequest')->with($operation, 429);
+        $subscriber = new McpAnalyticsSubscriber($analytics, $configuredToken, $host);
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $subscriber->onRequest(new RequestEvent($kernel, $request, HttpKernelInterface::MAIN_REQUEST));
+        $event = new TerminateEvent($kernel, $request, new Response('', 429));
+        $subscriber->onTerminate($event);
+        $subscriber->onTerminate($event);
+        self::assertFalse($request->attributes->has('_mcp_analytics'));
+    }
+
+    public static function booksProvider(): array
+    {
+        return [
+            ['books_api_events_query', 'GET', '', '', 'redis', 'query_events', false],
+            ['books_api_events_filter', 'POST', '', '', 'redis', 'filter_events', false],
+            ['books_api_publications_recommendations', 'POST', 'ok', 'ok', 'redis', 'recommend_books', false],
+            ['books_api_event_show', 'GET', 'wrong', 'ok', 'redis', 'get_book', false],
+            ['books_api_publications_search', 'POST', 'ok', '', 'redis', 'search_books', false],
+            ['books_api_publication_sections_search', 'POST', 'ok', 'ok', 'redis', 'search_book_sections', true],
+            ['books_api_event_show', 'GET', 'ok', 'ok', '', null, false],
+            ['books_api_options', 'OPTIONS', '', '', 'redis', null, false],
+            ['books_service_readiness', 'GET', '', '', 'redis', null, false],
+        ];
+    }
+
     /** @dataProvider operationProvider */
     public function testAuthenticatedRequestsAreRecorded(string $method, string $path, string $operation): void
     {

@@ -1,0 +1,30 @@
+<turbo-frame id="analytics-sessions">
+    <h2>{{ 'admin_visit_detail.sessions_title'|trans }}</h2>
+    <p>{{ 'admin_visit_detail.sessions_note'|trans }}</p>
+    {% if sessions is null %}
+        <p role="alert">{{ 'admin_traffic.report_unavailable'|trans }}</p>
+    {% elseif sessions is empty %}
+        <p>{{ 'admin_visit_detail.empty_sessions'|trans }}</p>
+    {% else %}
+        <table class="analytics-table">
+            <thead>
+                <tr>
+                    <th>{{ 'admin_visit_detail.session_id'|trans }}</th>
+                    <th class="text-right">{{ 'admin_visit_detail.session_visits'|trans }}</th>
+                    <th class="text-right">{{ 'admin_visit_detail.first_visit'|trans }}</th>
+                    <th class="text-right">{{ 'admin_visit_detail.last_visit'|trans }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for stat in sessions %}
+                    <tr>
+                        <td><code>{{ stat.sessionId|slice(0, 12) }}...</code></td>
+                        <td class="text-right">{{ stat.visitCount }}</td>
+                        <td class="text-right">{{ stat.firstVisit|date('M d, H:i') }}</td>
+                        <td class="text-right">{{ stat.lastVisit|date('M d, H:i') }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+</turbo-frame>

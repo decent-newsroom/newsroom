@@ -2,6 +2,10 @@
 
 ## v0.1.2
 
+- [Feature] Show all six Books API operations on the MCP dashboard, separating authenticated MCP requests from other traffic.
+- [Removed] Retire the sampled 30-day visitor detail report and make recent sessions available from the visitor overview.
+- [Fix] Count the full rolling week of visitor traffic beyond 200,000 requests, reuse hourly totals for the graph and subdomain reports, and load expensive reports on demand.
+- [Fix] Exclude background requests, prefetches, article and magazine fragments, and utility paths from page views while retaining raw API activity.
 - [Fix] Include unsaved reading-list article edits when signing and publishing.
 - [Fix] Preselect existing reading-list categories when editing a magazine, including lists authored by the magazine owner.
 - [Fix] Retry missing public articles on the author's advertised write relays when the initial browser lookup finds no match.

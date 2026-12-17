@@ -11,9 +11,6 @@
                 <strong>{{ 'admin_traffic.stale'|trans }}</strong>
             {% endif %}
         </p>
-        {% if stats.capped %}
-            <p class="analytics-note">{{ 'admin_traffic.partial'|trans({'%count%': stats.sampled_records|number_format}) }}</p>
-        {% endif %}
 
         <div class="metric-grid">
             {% for label, count in {
@@ -29,6 +26,30 @@
             {% endfor %}
         </div>
         <p class="analytics-note">{{ 'admin_traffic.counting_note'|trans }}</p>
+
+        {% if period == '7d' %}
+            <div class="analytics-card">
+                <h2>{{ 'admin_reports.trend'|trans }}</h2>
+                <table class="analytics-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">{{ 'admin_snapshot.date'|trans }}</th>
+                            <th scope="col" class="text-right">{{ 'admin_traffic.page_views'|trans }}</th>
+                            <th scope="col" class="text-right">{{ 'admin_traffic.bot_requests'|trans }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in snapshot.daily %}
+                            <tr>
+                                <td><time datetime="{{ row.day }}">{{ row.day }}</time></td>
+                                <td class="text-right">{{ row.count|number_format }}</td>
+                                <td class="text-right">{{ row.bots|number_format }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
 
         <div class="analytics-card">
             <h2>{{ 'admin_traffic.top_pages'|trans }}</h2>

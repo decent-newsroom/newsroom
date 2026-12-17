@@ -1,98 +1,45 @@
-# Visitor Analytics
+# Visitor analytics
 
-## Visitor overview
+Open **Administration → Visitor analytics** at `/admin/analytics` to see the rolling seven days or last 24 hours. Both periods end at the displayed refresh time. The seven-day view also shows human page views and bot requests on the seven **completed UTC dates**. This table and the graph omit today and include the whole first day, so their sum can differ from the rolling total.
 
-Open `/admin/analytics` from the administration dashboard to see the last seven days or last 24 hours. Each window shows page views, unique visitor identifiers, bot requests, and page views with a referrer. The top ten pages are ranked by views and also show distinct visitor identifiers per page. The same path on two hosted subdomains appears as two pages.
+## Reading the numbers
 
-A unique visitor is a distinct, non-empty browser-cookie or session identifier in the selected window. Cookie resets, separate devices, and session changes can give the same person several identifiers. Visitors on different pages are deduplicated in the overall total. Bot requests include recorded routes of any type and use the stored user-agent classification. Page metrics exclude bots, admin paths, public and internal APIs, asset routes, and editor previews.
+- **Page views** count recorded non-bot page requests across the main site and hosted publications. The top ten pages group by both subdomain and path.
+- **Unique visitors** count distinct non-empty cookie or session identifiers across the entire selected window. Revisiting a page on different days counts once for that page. Devices and cookie resets can create more than one identifier per person.
+- **Referred views** include any non-empty referrer, including internal navigation.
+- **Bot requests** include all recorded requests classified as bots from the user agent, including API traffic. The separate bot report compares raw bot and non-bot requests. Its non-bot count can include utility traffic.
 
-## Refresh and performance
+The landing page links to reports without querying visits. The overview, daily graph, 24-hour and weekly subdomain totals, weekly unique subdomain visitors and top subdomain routes all read the same Redis snapshot. Missing data shows a pending or unavailable message. A snapshot older than 15 minutes carries a stale warning.
 
-The administration landing page links to reports and loads without analytics queries. The visitor overview reads one precomputed Redis snapshot. `admin:analytics:refresh` builds both windows from the newest 200,000 recorded requests in the past seven days, using the `(visited_at, id)` index. PostgreSQL stops the indexed read after one additional row so the overview can flag only the windows affected by the cap. A flagged total describes the included requests and can undercount the full period.
+## Refreshing the overview
 
-The `cron` Docker service refreshes the snapshot every five minutes and logs to `/var/log/cron-visit-analytics.log`. The overview shows the generation time. A failed refresh leaves the previous snapshot available for up to seven days, with an out-of-date notice after 15 minutes. A missing snapshot has its own status. To populate it immediately after applying the concurrent index migration, run `docker compose exec php bin/console admin:analytics:refresh`.
+The cron service runs `admin:analytics:refresh` every five minutes and writes to `/var/log/cron-visit-analytics.log`. To populate the cache after deployment, run the following command or wait for cron.
 
-The migration creates the index concurrently to allow normal visit writes during the build. Admin requests and their report frames are excluded from new visit capture, so opening the dashboard avoids an analytics insert and keeps admin activity out of new traffic data.
+```bash
+docker compose exec php bin/console admin:analytics:refresh
+```
 
-## Independent reports and route lookup
+`VisitSnapshotBuilder` uses the existing `(visited_at, id)` index from migration `Version20261203120000`. The first run reads one hour at a time back to midnight seven dates ago. There is no row cap on either overview window. Subsequent runs reuse completed hours and query only missing hours, the current hour, recent hours within a ten-minute grace period and the partial hours at rolling boundaries. Hour ranges are half-open to avoid double counting.
 
-The existing detail, bot, and subdomain pages load independent reports. Fixed reports cache successful results for five minutes. Each PostgreSQL statement has a local 1.5-second limit, and failed reports show an unavailable state. Failed fixed reports are cached for 30 seconds to reduce immediate retry load. The daily visitor graph shows the last seven completed days.
+Hourly entries in `analytics.cache` expire after eight days. They contain page counts, referral and bot totals and binary SHA-256 digests of visitor identifiers for deduplication. No raw session IDs enter these entries. The refresh combines the hours from newest to oldest and publishes only the finished aggregate. PHP memory and Redis use grow with traffic and the number of different pages. A PostgreSQL advisory lock prevents overlapping refreshes. Each hour query has a five-second timeout. If the refresh fails, completed hours remain reusable and the previous overview stays available for up to seven days.
 
-Thirty-day detail metrics use at most the newest 100,000 recorded requests before applying time and human-traffic filters. Recent sessions use at most the newest 5,000 recorded requests and show up to 50 sessions. These reports can cover a shorter interval during busy periods.
+The new snapshot key starts empty on deployment. Late inserts, deletions and backfills to already cached hours require invalidating affected hours. Change the hour key version when changing historical page filters or the cached format.
 
-The route lookup at `/admin/analytics/route-lookup` accepts one exact stored path such as `/topics` or `/search`. It shows recorded request counts for today and the six preceding calendar days, including bots, API requests, and visits on all subdomains. A `(route, visited_at)` index supports the lookup, which has the same statement limit and runs on demand. Visit records store paths without query strings.
+## Other reports
 
-## What is tracked
+Recent sessions, bot reports and subdomain reports wait for an explicit click. On-demand queries have a local 1.5-second PostgreSQL timeout. Fixed reports cache successful results for five minutes and failures for 30 seconds.
 
-`VisitTrackingListener` stores the request path, timestamp, browser-cookie or session identifier, the HTTP referrer when present, and the hosted publication subdomain when applicable. It also records user-agent information and the resulting bot classification for operational reports.
+- **Recent sessions** opens from the overview. It shows up to 50 repeat sessions from the latest 5,000 recorded requests within the past week. On busy sites this sample can cover a shorter period.
+- **Bot traffic** offers 24-hour, seven-day and 14-day comparisons, daily traffic and the most frequent bot user agents.
+- **Subdomains** isolates hosted publication traffic. The 30-day breakdown and daily chart run separately on request.
+- **Route lookup** at `/admin/analytics/route-lookup` accepts one exact stored path without a query string. It uses the route and timestamp index to count raw requests across all hosts, including bots and APIs, for today and the preceding six dates.
 
-### API utility analytics
+The sampled 30-day detail report was retired because its 100,000-request limit could cover only a small fraction of the advertised period and added a separate database query. The rolling overview provides page views and unique visitors. The removal leaves stored visits and the independent subdomain reports intact.
 
-API requests are still recorded in the `visit` table.
+## Capture and exclusions
 
-That allows endpoint-specific analytics, such as article publish activity from `/api/article/publish`, to continue working even though those requests are excluded from generic visitor totals.
+`VisitTrackingListener` records the path, time, visitor ID, referrer, hosted subdomain, user agent and bot classification. It skips subrequests, static files and prefetches. Non-API requests also skip non-GET methods, XMLHttpRequests and Turbo Frame loads. Capture happens before the response, so a recorded page request does not guarantee a successful render.
 
-### Subdomain analytics
+`VisitRoutePolicy` shares path exclusions between capture and generic page reports. These include admin and profiler paths, static asset directories, editor previews and recovery, keepalives, the Discover redirect, home stream updates, tab fragments, article sidebars, comments, related content, magazine frames, chapter parent lookups and media pagination. Historical rows can be filtered by path only. Visit records do not contain the original method or frame headers.
 
-When a visit lands on an Unfold subdomain (e.g. `support.decentnewsroom.com`), the `VisitTrackingListener` reads the `_unfold_subdomain` request attribute — already set by `UnfoldRequestListener` (priority 32, runs before the visit listener at priority 0) — and stores the subdomain name on the `Visit` entity.
-
-The separate `/admin/analytics/subdomains` page includes:
-
-- total subdomain visit counts (24h / 7d), each loaded independently
-- unique subdomain visitors (last 7 days)
-- visits broken down by subdomain (last 30 days)
-- subdomain visits per day chart (last 30 days)
-- top subdomain routes table (last 7 days)
-
-
-Subdomain reports isolate visits with a non-null subdomain. Generic visitor totals include both main-domain and subdomain traffic.
-
-## Excluded routes
-
-### API routes
-
-Generic visitor analytics exclude all requests under `/api/*`.
-
-That exclusion is applied at query time:
-
-1. **At capture time** — `/api/*` requests are still persisted as `Visit` records for targeted endpoint analytics.
-2. **At query time** — generic visitor analytics ignore `/api/*` rows so they do not affect page-traffic metrics.
-
-### Asset routes
-
-All asset-serving routes are excluded at **capture time** — they are never persisted as `Visit` records. This covers:
-
-- **Main-domain prefixes:** `/assets/`, `/icons/`, `/fonts/`, `/themes/`, `/favicon.ico`
-- **Unfold bundle prefixes:** `/unfold-themes/`
-- **Static file extensions:** `.ico`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`, `.avif`, `.css`, `.js`, `.map`, `.woff`, `.woff2`, `.ttf`, `.eot`, `.xml`, `.json`, `.webmanifest`
-- **Service workers and manifests:** `/service-worker.js`, `/chat-sw.js`, `/manifest.webmanifest`
-
-As a safety net, the same asset prefixes are also excluded at **query time** in `VisitRepository`, so any asset visits that were recorded before this change do not affect visitor metrics.
-
-This keeps visitor counts focused on navigational page traffic instead of internal, utility, or static asset endpoints.
-
-### Preview/partial routes
-
-Editor preview routes serve HTML fragments (partials), not full pages. They are excluded at **capture time** — never persisted — and also at **query time** as a safety net for any previously recorded rows:
-
-- `/editor/markdown/preview` — legacy Markdown preview panel exclusion kept for historical rows and compatibility
-- `/article-editor/preview/` — article editor live preview
-
-Article editor recovery requests to `/article-editor/recovery` and paths under `/article-editor/recovery/` are excluded at capture time. Page-view queries also filter out previously recorded recovery requests.
-
-## Key files
-
-| File | Role |
-|---|---|
-| `src/EventListener/VisitTrackingListener.php` | Captures public traffic |
-| `src/Repository/VisitRepository.php` | Indexed overview and report queries |
-| `src/Service/Admin/AdminDashboardService.php` | Snapshot refresh, cache reads, and bounded report loading |
-| `src/Command/RefreshVisitAnalyticsCommand.php` | Scheduled and manual snapshot refresh |
-| `src/Controller/Administration/VisitorAnalyticsController.php` | Visitor and MCP analytics pages |
-
-See the [MCP analytics documentation](../MCP/mcp-server.md#admin-dashboard-analytics) for API usage reports.
-
-## Notes
-
-- API utility requests continue to be stored, and the repository retains publish/zap query methods. The lightweight overview does not execute those methods.
-- Because `/api/*` rows are excluded from generic visitor analytics queries, API traffic is not included in visit totals, route tables, recent visits, or unique-visitor calculations.
+Raw API calls under `/api`, `/internal/api` and `/books/api` remain available for endpoint reporting. They and the synthetic `/zap/invoice-generated` record are excluded from generic page views. Publish counts and [MCP analytics](../MCP/mcp-server.md#admin-dashboard-analytics) remain separate.

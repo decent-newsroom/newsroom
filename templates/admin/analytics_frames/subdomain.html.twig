@@ -1,5 +1,6 @@
 <turbo-frame id="analytics-subdomains-{{ report }}">
 <div class="analytics-card">
+{% if snapshot.stale|default(false) %}<p role="status">{{ 'admin_traffic.stale'|trans }}</p>{% endif %}
 {% if data is null %}
     <p role="alert">{{ 'admin_traffic.report_unavailable'|trans }}</p>
 {% elseif report == 'visits24' %}
