@@ -10,6 +10,7 @@ their context.
 
 ## Documentation
 
+- **[Documentation magazine](documentation/Magazine/README.md)** – Explore the foundations of Nostr, prepare an article, assemble a magazine or [contribute a correction](documentation/Magazine/README.md#contributing).
 - **[Documentation Index](documentation/INDEX.md)** - Reader/writer guides, architecture, and feature documentation
 - **[Setup and Ops Docs Index](docs/INDEX.md)** - Dockerized setup, deployment, and troubleshooting
 

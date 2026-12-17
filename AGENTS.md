@@ -7,6 +7,7 @@ And using Twig Live Components to create dynamic, interactive components in the 
 
 - When creating JS or CSS, put it in the `assets` folder, not inline in the templates.
 - When documenting the features, use the `documentation` folder and create a markdown file for each feature. This will help keep the documentation organized and easily accessible for future reference. Avoid creating multiple files.
+- The [documentation magazine](documentation/Magazine/README.md) contains standalone public articles. When behaviour changes, check its [catalogue](documentation/Magazine/CATALOGUE.md) for affected explanations and examples. Use `maintain-documentation-magazine` to update them in the same change or add an article for a distinct, lasting reader need. Follow the [scientific writing guide](documentation/Magazine/STYLE.md). Keep technical details in the feature reference and leave editorial approval, signing and publication to the maintainer.
 - Run any commands inside the docker container, to ensure that the environment is consistent and to avoid any issues with dependencies or configurations. This will help maintain a smooth development workflow and prevent any potential conflicts with the local environment.
 - This is a Nostr protocol client. Particular definitions and docs are in the `documentation/NIP` and `documentation/NKBIP` folders. NIP stands for Nostr Implementation Possibilities, and NKBIP stands for Nostr Key Binding Implementation Possibilities. These folders contain detailed documentation on the specific implementations and features related to the Nostr protocol, which is essential for understanding how the client interacts with the protocol and how to implement various functionalities effectively.
 - Add features and bugfixes to the Changelog file. One item per feature or fix. Assume that the topmost version is currently in development and that the one before it is currently live.
@@ -243,6 +244,7 @@ Project skills live in `.agents/skills/<name>/SKILL.md` (open Agent Skills forma
 | `write-nip-feature-spec` | Writing a Gherkin `.feature` spec for NIP compliance |
 | `add-translations` | Adding i18n strings across all enabled locale files |
 | `add-feature-documentation` | Documenting a new feature in `documentation/` |
+| `maintain-documentation-magazine` | Writing or revising public Markdown articles in `documentation/Magazine/` or changing behaviour they describe |
 | `retire-feature` | Removing a feature, product, worker, or cron job safely |
 | `run-rector` | Running and configuring Rector for automated PHP modernisation |
 | `event-workspace-contract` | Changing event identity, reference resolution, previews, or collection expansion |

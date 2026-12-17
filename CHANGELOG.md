@@ -2,6 +2,9 @@
 
 ## v0.1.2
 
+- [Documentation] Add a Future Work category to the magazine with engineering and editorial backlogs.
+- [Documentation] Add three Writing and two Publishing articles covering manuscript preparation, citations, revision history and editing a magazine with several authors.
+- [Documentation] Open the documentation magazine with five Foundations articles, an editorial guide and a catalogue for maintaining Nostr editions.
 - [Feature] Show all six Books API operations on the MCP dashboard, separating authenticated MCP requests from other traffic.
 - [Removed] Retire the sampled 30-day visitor detail report and make recent sessions available from the visitor overview.
 - [Fix] Count the full rolling week of visitor traffic beyond 200,000 requests, reuse hourly totals for the graph and subdomain reports, and load expensive reports on demand.

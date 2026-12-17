@@ -4,6 +4,8 @@ Start here for reader, writer, and developer guides. Detailed feature documentat
 
 ## Start here
 
+- [Documentation magazine](Magazine/README.md) — standalone articles on [Foundations](Magazine/README.md#foundations), [Writing](Magazine/README.md#writing) and [Publishing](Magazine/README.md#publishing). Contributors can consult the [editorial guide](Magazine/STYLE.md) and [catalogue](Magazine/CATALOGUE.md).
+- [Future Work](Magazine/README.md#future-work) — proposed [engineering tasks](Magazine/FutureWork/engineering-backlog.md) and [article assignments](Magazine/FutureWork/editorial-backlog.md).
 - [Getting started](Guides/getting-started.md) — reading, signing in, writing, publishing, and common questions.
 - [Nostr publishing](Guides/nostr-cms.md) — identities, event kinds, revisions, relay publication, and deletion.
 - [Architecture](Guides/architecture.md) — application services, Composer packages, data flow, and workers.
