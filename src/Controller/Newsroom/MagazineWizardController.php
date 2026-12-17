@@ -721,7 +721,10 @@ class MagazineWizardController extends AbstractController
             }
         }
 
-        $magazinePubkey = $magEventData['pubkey'];
+        $userListCoordinates = array_map(
+            static fn (array $list): string => sprintf('30040:%s:%s', $list['pubkey'], $list['slug']),
+            $this->readingListManager->getUserReadingLists(),
+        );
 
         // For each category coordinate (30040:pubkey:slug), load its index and map
         foreach ($tags as $t) {
@@ -732,9 +735,10 @@ class MagazineWizardController extends AbstractController
                 [$kind, $catPubkey, $catSlug] = $parts;
 
                 // Query database for category event
-                $catResult = $conn->executeQuery($sql, [
-                    json_encode([['d', $catSlug]])
-                ]);
+                $catResult = $conn->executeQuery(
+                    "SELECT e.* FROM event e WHERE e.kind = 30040 AND e.pubkey = ? AND e.tags @> ?::jsonb LIMIT 1",
+                    [$catPubkey, json_encode([['d', $catSlug]])],
+                );
                 $catEventData = $catResult->fetchAssociative();
 
                 if ($catEventData === false) { continue; }
@@ -747,8 +751,9 @@ class MagazineWizardController extends AbstractController
                 $cat->image = $this->getTagValue($ctags, 'image') ?? '';
                 $cat->tags = $this->getAllTagValues($ctags, 't');
 
-                // If category pubkey differs from magazine pubkey, it's an existing list reference
-                if ($catPubkey !== $magazinePubkey) {
+                // Existing lists owned by this user are dropdown choices even when
+                // they share the magazine author's pubkey.
+                if (in_array($coordinate, $userListCoordinates, true)) {
                     $cat->existingListCoordinate = $coordinate;
                 }
 

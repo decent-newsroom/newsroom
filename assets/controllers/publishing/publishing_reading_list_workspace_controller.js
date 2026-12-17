@@ -13,6 +13,12 @@ export default class extends Controller {
         this.sync();
     }
 
+    prepareForPublish() {
+        // The article fields are editable without submitting the draft form. Take
+        // one final snapshot before the signer reads its event value.
+        this.sync();
+    }
+
     articleInputTargetConnected() {
         queueMicrotask(() => this.sync());
     }

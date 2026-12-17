@@ -164,7 +164,7 @@
             class="btn reading-list-editor__publish-button"
             data-publishing--reading-list-workspace-target="publishButton"
             data-nostr--nostr-single-sign-target="publishButton"
-            data-action="click->nostr--nostr-single-sign#signAndPublish"
+            data-action="click->publishing--reading-list-workspace#prepareForPublish click->nostr--nostr-single-sign#signAndPublish"
         >
             {{ ux_icon('iconoir:arrow-right', {class: 'icon'}) }}
             {{ 'reading_list_editor.action.sign_publish'|trans }}

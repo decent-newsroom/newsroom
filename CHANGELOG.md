@@ -2,6 +2,8 @@
 
 ## v0.1.2
 
+- [Fix] Include unsaved reading-list article edits when signing and publishing.
+- [Fix] Preselect existing reading-list categories when editing a magazine, including lists authored by the magazine owner.
 - [Fix] Retry missing public articles on the author's advertised write relays when the initial browser lookup finds no match.
 - [Fix] Refresh home activity from relays every 15 minutes and hide highlights and comments older than 24 hours.
 - [Improvement] Rate-limit ElevenlabsCrawler, AhrefsBot, bingbot, and Baiduspider in Caddy to six requests per minute per crawler per server.

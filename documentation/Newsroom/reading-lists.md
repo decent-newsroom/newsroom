@@ -27,7 +27,7 @@ Each article row contains:
 - The full editable Nostr coordinate or `naddr`
 - An immediate remove action
 
-`publishing--reading-list-workspace` keeps the article count and Nostr event skeleton synchronized with the visible rows. Valid `naddr` values are normalized in the browser before signing. Invalid coordinates disable publishing and remain visibly marked. Saving the draft is optional for publishing but preserves edits in the wizard session.
+`publishing--reading-list-workspace` keeps the article count and Nostr event skeleton synchronized with the visible rows, then takes a final snapshot when **Sign and publish** is clicked. Valid `naddr` values are normalized in the browser before signing. Invalid coordinates disable publishing and remain visibly marked. Saving the draft is optional for publishing but preserves edits in the wizard session.
 
 ## Workflow State Machine
 

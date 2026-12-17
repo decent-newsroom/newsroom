@@ -92,4 +92,4 @@ The `image_upload_controller.js` previously used `document.querySelector('input[
 When categories are reordered via drag-and-drop, the `sortable_controller.js` updates all `input`, `select`, and `textarea` field names/IDs within each `<li>` to reflect the new sequential index. This ensures Symfony's form system receives categories in the user's intended order.
 
 ### Category Dropdown Data
-The dropdown is populated from `ReadingListManager::getUserReadingLists()` which returns kind 30040 events (reading lists/categories) owned by the current user, excluding magazine indexes (30040 events that reference other 30040 events).
+The dropdown is populated from `ReadingListManager::getUserReadingLists()` which returns kind 30040 events (reading lists/categories) owned by the current user, excluding magazine indexes (30040 events that reference other 30040 events). When editing a magazine, referenced lists that appear in this set are restored as selected dropdown values, including lists authored by the same pubkey as the magazine.
