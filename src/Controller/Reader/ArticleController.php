@@ -55,7 +55,7 @@ class ArticleController  extends AbstractController
             $this->authorAccess->assertReadable($vanityObj->getNpub());
             return [
                 'npub' => $vanityObj->getNpub(),
-                'vanity' => $vanity,
+                'vanity' => $vanityObj->getVanityName(),
                 'useVanity' => true
             ];
         }
@@ -471,7 +471,7 @@ class ArticleController  extends AbstractController
         $npub = $resolved['npub'];
 
         try {
-            $page = $articlePageLoader->loadPublicArticle($npub, $slug, $this->getUser(), $this->prefersMarkdown($request));
+            $page = $articlePageLoader->loadPublicArticle($npub, $slug, $this->getUser(), $this->prefersMarkdown($request), $resolved['vanity']);
         } catch (\InvalidArgumentException) {
             throw $this->createNotFoundException('Invalid author identifier.');
         }

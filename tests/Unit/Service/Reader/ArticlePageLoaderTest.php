@@ -163,6 +163,34 @@ final class ArticlePageLoaderTest extends TestCase
         self::assertArrayNotHasKey('isDraft', $params);
     }
 
+    /** @dataProvider publicCanonicalFormats */
+    public function testVanityCanonicalIsUsedForHtmlAndMarkdown(bool $markdown): void
+    {
+        $article = (new Article())->setPubkey(self::HEX)->setSlug('example')
+            ->setKind(KindsEnum::LONGFORM)->setContent('body')->setProcessedHtml('<p>body</p>')
+            ->setEventStatus(EventStatusEnum::PUBLISHED)->setCreatedAt(new \DateTimeImmutable('2024-01-01'));
+        $repository = $this->createMock(ArticleRepository::class);
+        $repository->method('findOneBy')->willReturn($article);
+        $urls = $this->createMock(UrlGeneratorInterface::class);
+        $urls->expects(self::once())->method('generate')
+            ->with('author-vanity-article-slug', ['vanity' => 'writer', 'slug' => 'example'], UrlGeneratorInterface::ABSOLUTE_URL)
+            ->willReturn('https://example.test/writer/d/example');
+        $loader = $this->loader($repository, $urls);
+
+        $result = $loader->loadPublicArticle(self::HEX, 'example', null, $markdown, 'writer');
+        if ($markdown) {
+            self::assertStringContainsString('https://example.test/writer/d/example', $result->markdown);
+        } else {
+            self::assertSame('https://example.test/writer/d/example', $result->articleTemplateParameters()['canonical']);
+        }
+    }
+
+    public static function publicCanonicalFormats(): iterable
+    {
+        yield 'HTML' => [false];
+        yield 'Markdown' => [true];
+    }
+
     public function testUnprocessedPublicArticleConvertsLocallyWithoutChangingProjection(): void
     {
         $article = (new Article())->setPubkey(self::HEX)->setSlug('cold')

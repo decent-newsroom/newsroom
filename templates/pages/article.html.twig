@@ -1,5 +1,8 @@
 {% extends 'layout.html.twig' %}
 
+{% block title %}{{ article.title }} | Decent Newsroom{% endblock %}
+{% block description %}{% set summary = article.summary|default('')|striptags|trim %}{% if summary is not empty %}{{ summary|u.truncate(159, '…') }}{% else %}{{ parent() }}{% endif %}{% endblock %}
+
 {% block stylesheets %}
     {{ parent() }}
     <meta name="turbo-cache-control" content="no-cache">
@@ -16,6 +19,7 @@
     <meta property="og:title" content="{{ article.title }}">
     <meta property="og:type" content="article">
     <meta property="og:url" content="{{ canonical }}">
+    {% if not (isDraft is defined and isDraft) %}<link rel="canonical" href="{{ canonical }}">{% endif %}
     <meta property="og:description" content="{{ article.summary|striptags|u.truncate(159,'…')|e }}">
 
     {# BreadcrumbList for navigation #}

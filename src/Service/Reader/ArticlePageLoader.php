@@ -35,7 +35,7 @@ final readonly class ArticlePageLoader
     ) {
     }
 
-    public function loadPublicArticle(string $npub, string $slug, ?UserInterface $viewer, bool $preferMarkdown = false): ArticlePageResult
+    public function loadPublicArticle(string $npub, string $slug, ?UserInterface $viewer, bool $preferMarkdown = false, ?string $vanity = null): ArticlePageResult
     {
         $pubkey = $this->resolvePubkey($npub, 'Invalid author identifier.');
         $this->authorAccess->assertReadable($pubkey);
@@ -56,7 +56,7 @@ final readonly class ArticlePageLoader
         }
 
         if ($preferMarkdown && $this->canServeMarkdown($article)) {
-            return $this->loadMarkdown($article, $pubkey, $npub, $slug);
+            return $this->loadMarkdown($article, $pubkey, $npub, $slug, $vanity);
         }
 
         $tags = $this->tagsFromRaw($article);
@@ -70,7 +70,7 @@ final readonly class ArticlePageLoader
             npub: $npub,
             content: $htmlContent,
             canEdit: $this->articleAccess->canEdit($viewer, $article),
-            canonical: $this->publicCanonicalUrl($npub, $slug),
+            canonical: $this->publicCanonicalUrl($npub, $slug, $vanity),
             advancedMetadata: $advancedMetadata,
         );
     }
@@ -88,7 +88,7 @@ final readonly class ArticlePageLoader
             && ($published === null || $published <= $now);
     }
 
-    private function loadMarkdown(Article $article, string $pubkey, string $npub, string $slug): ArticlePageResult
+    private function loadMarkdown(Article $article, string $pubkey, string $npub, string $slug, ?string $vanity): ArticlePageResult
     {
         $author = $this->redisCacheService->getMetadata($pubkey, false);
         $kind = KindsEnum::LONGFORM->value;
@@ -102,15 +102,23 @@ final readonly class ArticlePageLoader
             'author' => $author->getDisplayName() ?: $npub,
             'author_pubkey' => $pubkey,
             'published' => $published?->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d'),
-            'canonical' => $this->publicCanonicalUrl($npub, $slug),
+            'canonical' => $this->publicCanonicalUrl($npub, $slug, $vanity),
             'nostr' => $nostr,
         ]);
 
         return ArticlePageResult::markdown("---\n" . $frontMatter . "---\n\n" . $article->getContent());
     }
 
-    private function publicCanonicalUrl(string $npub, string $slug): string
+    private function publicCanonicalUrl(string $npub, string $slug, ?string $vanity): string
     {
+        if ($vanity !== null && $slug !== '') {
+            return $this->urlGenerator->generate(
+                'author-vanity-article-slug',
+                ['vanity' => $vanity, 'slug' => $slug],
+                UrlGeneratorInterface::ABSOLUTE_URL,
+            );
+        }
+
         return $this->urlGenerator->generate(
             $slug === '' ? 'author-article-empty' : 'author-article-slug',
             $slug === '' ? ['npub' => $npub] : ['npub' => $npub, 'slug' => $slug],
