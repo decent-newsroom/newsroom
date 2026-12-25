@@ -9,18 +9,18 @@
 
 {% block title %}{{ chapter.title }} - {{ magazine.title|default(mag) }} - Newsroom{% endblock %}
 
+{% block og_image %}
+    {% if chapter.image %}<meta property="og:image" content="{{ chapter.image }}">{% else %}{{ parent() }}{% endif %}
+{% endblock %}
+
 {% block ogtags %}
     {{ parent() }}
     <meta property="og:title" content="{{ chapter.title }} - {{ magazine.title|default(mag) }}">
     <meta property="og:type" content="article">
     <meta property="og:url" content="{{ app.request.uri }}">
-    {% if chapter.image %}
-        <meta property="og:image" content="{{ chapter.image }}">
-    {% endif %}
     {% if chapter.summary %}
         <meta property="og:description" content="{{ chapter.summary }}">
     {% endif %}
-    <meta property="og:site_name" content="Newsroom">
 
     {# BreadcrumbList for navigation #}
     {% set breadcrumbItems = [

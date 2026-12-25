@@ -2,18 +2,18 @@
 
 {% block title %}{{ title }} — Newsroom{% endblock %}
 
+{% block og_image %}
+    {% if image %}<meta property="og:image" content="{{ image }}">{% else %}{{ parent() }}{% endif %}
+{% endblock %}
+
 {% block ogtags %}
     {{ parent() }}
     <meta property="og:title" content="{{ title }}">
     <meta property="og:type" content="website">
     <meta property="og:url" content="{{ app.request.uri }}">
-    {% if image %}
-        <meta property="og:image" content="{{ image }}">
-    {% endif %}
     {% if description %}
         <meta property="og:description" content="{{ description }}">
     {% endif %}
-    <meta property="og:site_name" content="Newsroom">
 {% endblock %}
 
 {% block body %}

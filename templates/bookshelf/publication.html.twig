@@ -2,14 +2,15 @@
 
 {% block title %}{{ publication.title|default(book) }} | {{ 'bookshelf.heading'|trans }}{% endblock %}
 
+{% block og_image %}
+    {% if publication.image %}<meta property="og:image" content="{{ publication.image }}">{% else %}{{ parent() }}{% endif %}
+{% endblock %}
+
 {% block ogtags %}
     {{ parent() }}
     <meta property="og:title" content="{{ publication.title|default(book) }}">
     <meta property="og:type" content="book">
     <meta property="og:url" content="{{ app.request.uri }}">
-    {% if publication.image %}
-        <meta property="og:image" content="{{ publication.image }}">
-    {% endif %}
     {% if publication.summary %}
         <meta property="og:description" content="{{ publication.summary }}">
     {% endif %}

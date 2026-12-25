@@ -2,18 +2,18 @@
 
 {% import 'macros/jsonld.html.twig' as jsonld %}
 
+{% block og_image %}
+    {% if magazine.image %}<meta property="og:image" content="{{ magazine.image }}">{% else %}{{ parent() }}{% endif %}
+{% endblock %}
+
 {% block ogtags %}
     {{ parent() }}
     <meta property="og:title" content="{{ magazine.title }} - Decent Newsroom">
     <meta property="og:type" content="website">
     <meta property="og:url" content="{{ app.request.uri }}">
-    {% if magazine.image %}
-        <meta property="og:image" content="{{ magazine.image }}">
-    {% endif %}
     {% if magazine.summary %}
         <meta property="og:description" content="{{ magazine.summary }}">
     {% endif %}
-    <meta property="og:site_name" content="Newsroom">
 
     {# Link to machine-readable manifest #}
     <link rel="alternate" type="application/json" href="{{ url('magazine-manifest', {'mag': mag}) }}" title="Magazine Manifest">

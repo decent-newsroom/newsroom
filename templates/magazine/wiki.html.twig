@@ -9,18 +9,18 @@
 
 {% block title %}{{ wiki.title }} - {{ magazine.title|default(mag) }} - Newsroom{% endblock %}
 
+{% block og_image %}
+    {% if wiki.image %}<meta property="og:image" content="{{ wiki.image }}">{% else %}{{ parent() }}{% endif %}
+{% endblock %}
+
 {% block ogtags %}
     {{ parent() }}
     <meta property="og:title" content="{{ wiki.title }} - {{ magazine.title|default(mag) }}">
     <meta property="og:type" content="article">
     <meta property="og:url" content="{{ app.request.uri }}">
-    {% if wiki.image %}
-        <meta property="og:image" content="{{ wiki.image }}">
-    {% endif %}
     {% if wiki.summary %}
         <meta property="og:description" content="{{ wiki.summary }}">
     {% endif %}
-    <meta property="og:site_name" content="Newsroom">
 
     {% set breadcrumbItems = [
         {"name": "Home", "url": url('home')},

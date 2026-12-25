@@ -2,6 +2,7 @@
 
 ## v0.1.2
 
+- [Fix] Use page images in Open Graph previews, with the site logo as a fallback, and emit the site name only once.
 - [Documentation] Add a Future Work category to the magazine with engineering and editorial backlogs.
 - [Documentation] Add three Writing and two Publishing articles covering manuscript preparation, citations, revision history and editing a magazine with several authors.
 - [Documentation] Open the documentation magazine with five Foundations articles, an editorial guide and a catalogue for maintaining Nostr editions.

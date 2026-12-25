@@ -15,25 +15,9 @@
     {%- endif -%}
 {% endblock %}
 
+{% block og_image %}<meta property="og:image" content="{{ ogImage }}" />{% endblock %}
+
 {% block ogtags %}
-    {{ parent() }}
-    {# Set og:type dynamically based on event kind #}
-    {% set ogType = 'article' %}
-    {% if event.kind in [21, 22, 34235, 34236] %}
-        {% set ogType = 'video.other' %}
-    {% elseif event.kind == 20 %}
-        {% set ogType = 'article' %} {# Could use 'image' but 'article' is more widely supported #}
-    {% endif %}
-    <meta property="og:type" content="{{ ogType }}" />
-    <meta property="og:title" content="{% if author and (author.name ?? false) %}{{ author.name }} - Nostr Event{% else %}Nostr Event{% endif %}" />
-
-    {# OG Description - use event content or fallback #}
-    {% set ogDescription = event.content|default('View this Nostr event')|striptags|slice(0, 200) %}
-    <meta property="og:description" content="{{ ogDescription }}" />
-
-    {# URL #}
-    <meta property="og:url" content="{{ app.request.uri }}" />
-
     {# Image - try to extract from event or use author image #}
     {% set ogImage = null %}
 
@@ -67,7 +51,23 @@
         {% set ogImage = app.request.schemeAndHttpHost ~ asset('icons/apple-touch-icon.png') %}
     {% endif %}
 
-    <meta property="og:image" content="{{ ogImage }}" />
+    {{ parent() }}
+    {# Set og:type dynamically based on event kind #}
+    {% set ogType = 'article' %}
+    {% if event.kind in [21, 22, 34235, 34236] %}
+        {% set ogType = 'video.other' %}
+    {% elseif event.kind == 20 %}
+        {% set ogType = 'article' %} {# Could use 'image' but 'article' is more widely supported #}
+    {% endif %}
+    <meta property="og:type" content="{{ ogType }}" />
+    <meta property="og:title" content="{% if author and (author.name ?? false) %}{{ author.name }} - Nostr Event{% else %}Nostr Event{% endif %}" />
+
+    {# OG Description - use event content or fallback #}
+    {% set ogDescription = event.content|default('View this Nostr event')|striptags|slice(0, 200) %}
+    <meta property="og:description" content="{{ ogDescription }}" />
+
+    {# URL #}
+    <meta property="og:url" content="{{ app.request.uri }}" />
 
     {# Twitter Card tags #}
     <meta name="twitter:card" content="summary_large_image" />
@@ -84,8 +84,6 @@
         <meta property="article:author" content="{{ author.name }}" />
     {% endif %}
 
-    {# Site name #}
-    <meta property="og:site_name" content="Decent Newsroom" />
 {% endblock %}
 
 {% block body %}

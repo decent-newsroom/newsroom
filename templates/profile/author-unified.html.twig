@@ -1,17 +1,17 @@
 {% extends 'layout.html.twig' %}
 
+{% block og_image %}
+    {% if author.picture %}<meta property="og:image" content="{{ author.picture }}">{% else %}{{ parent() }}{% endif %}
+{% endblock %}
+
 {% block ogtags %}
     {{ parent() }}
     <meta property="og:title" content="{{ author.name ?? author.display_name ?? npub }} - Newsroom">
     <meta property="og:type" content="profile">
     <meta property="og:url" content="{{ app.request.uri }}">
-    {% if author.picture %}
-        <meta property="og:image" content="{{ author.picture }}">
-    {% endif %}
     {% if author.about %}
         <meta property="og:description" content="{{ author.about|striptags|u.truncate(159,'…')|e }}">
     {% endif %}
-    <meta property="og:site_name" content="Newsroom">
 
     {# JSON-LD Structured Data for Author Profile #}
     <script type="application/ld+json">

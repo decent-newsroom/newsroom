@@ -2,6 +2,7 @@ name: newsroom-books
 
 services:
   books-api:
+    init: true
     image: ${BOOKS_API_IMAGE:-newsroom-books-api:local}
     build:
       context: .
