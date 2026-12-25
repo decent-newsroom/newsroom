@@ -15,6 +15,7 @@ use App\Service\Nostr\RelayRegistry;
 use App\Service\Nostr\RelaySet;
 use App\Service\Nostr\UserRelayListService;
 use Psr\Log\LoggerInterface;
+use swentel\nostr\Relay\Relay;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -289,7 +290,7 @@ class SyncUserEventsHandler
      *  - Any REQ query against the local relay
      *
      * This decouples the sync handler from direct DB writes and the ORM,
-     * matching the relay gateway's forwardEventsToLocalRelay() pattern.
+     * keeping the batch on a single local relay connection.
      *
      * @param array<int, array> $rawEvents Raw event arrays
      * @param string            $pubkey    Expected author pubkey (for sanity filtering)
