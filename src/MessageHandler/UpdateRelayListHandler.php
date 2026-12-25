@@ -122,21 +122,21 @@ class UpdateRelayListHandler
     private function dispatchEventSync(string $pubkey, bool $fullSync = false): void
     {
         try {
-            // Pass the freshly-warmed read relay list so the handler doesn't
+            // Pass the freshly-warmed write relay list so the handler doesn't
             // have to resolve it again from scratch.
             $relays = $this->relayListService->getRelayList($pubkey);
-            $readRelays = $relays['read'] ?? $relays['all'] ?? [];
+            $writeRelays = $relays['write'] ?? $relays['all'] ?? [];
 
             // Full sync: no time restriction — fetches all replaceable events
             // (kind 0, 3, 10002, etc.) regardless of age.
             // Login sync: only last 24 hours to reduce relay load.
             $since = $fullSync ? 0 : time() - 86400;
 
-            $this->messageBus->dispatch(new SyncUserEventsMessage($pubkey, $readRelays, $since));
+            $this->messageBus->dispatch(new SyncUserEventsMessage($pubkey, $writeRelays, $since));
 
             $this->logger->info('UpdateRelayListHandler: dispatched event sync', [
                 'pubkey'      => substr($pubkey, 0, 16) . '...',
-                'relay_count' => count($readRelays),
+                'relay_count' => count($writeRelays),
                 'full_sync'   => $fullSync,
                 'since'       => $since ?: 'all-time',
             ]);

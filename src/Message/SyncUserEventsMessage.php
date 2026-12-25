@@ -18,7 +18,7 @@ class SyncUserEventsMessage
 {
     /**
      * @param string   $pubkeyHex  Hex pubkey of the logged-in user
-     * @param string[] $relayUrls  NIP-65 read relays (already resolved by UpdateRelayListHandler)
+     * @param string[] $relayUrls  NIP-65 write relays (already resolved by UpdateRelayListHandler)
      * @param int      $since      Unix timestamp — only fetch events newer than this (0 = all time)
      */
     public function __construct(

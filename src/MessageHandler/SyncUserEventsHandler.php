@@ -114,7 +114,7 @@ class SyncUserEventsHandler
         // Re-resolve relays if the message carries an empty list (shouldn't happen,
         // but be defensive against race conditions with the relay list warm step).
         if (empty($relayUrls)) {
-            $relayUrls = $this->userRelayListService->getRelaysForFetching($pubkey);
+            $relayUrls = $this->userRelayListService->getRelaysForAuthorContent($pubkey);
         }
 
         if (empty($relayUrls)) {
