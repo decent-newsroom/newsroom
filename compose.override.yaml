@@ -56,6 +56,13 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     command: redis-server --requirepass ${REDIS_PASSWORD:-r_password}
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-r_password}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     ports:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
@@ -63,6 +70,9 @@ services:
 ###< Redis ###
 
   cron:
+    # Cron does not run the PHP entrypoint or create its readiness marker.
+    healthcheck:
+      disable: true
     volumes:
       - ./:/app
       - /app/vendor

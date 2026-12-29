@@ -2,6 +2,7 @@
 
 ## v0.1.2
 
+- [Fix] Correct development Redis and cron health checks so Docker Compose starts and reports background services correctly.
 - [Fix] Restore forwarding of events fetched during login and settings sync to the local relay.
 - [Fix] Give article pages their own titles and descriptions and use the preferred vanity URL for canonical and Open Graph links.
 - [Fix] Sync a user's own events from their NIP-65 write relays at login and when syncing from settings.
