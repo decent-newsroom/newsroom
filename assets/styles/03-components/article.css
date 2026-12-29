@@ -107,8 +107,12 @@ article {
 
 blockquote {
     border-left: 3px solid var(--color-primary);
-    padding-left: var(--spacing-1);
+    padding-left: var(--spacing-3);
     margin: var(--spacing-6) 0 var(--spacing-6) 0;
+}
+
+blockquote.verse {
+    border-left: 3px solid var(--color-border);
 }
 
 blockquote > p {
