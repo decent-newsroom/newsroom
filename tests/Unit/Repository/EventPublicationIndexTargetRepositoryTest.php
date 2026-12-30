@@ -134,6 +134,7 @@ final class EventPublicationIndexTargetRepositoryTest extends TestCase
         );
 
         self::assertCount(1, $queries, 'All visible address and exact-ID targets use one local query.');
+        self::assertStringContainsString('requested_targets ON e.id = requested_targets.id', $queries[0]);
         self::assertSame(str_repeat('c', 64), $resolved['coordinates']['30040:' . $author . ':index']->getId());
         self::assertSame(str_repeat('b', 64), $resolved['eventIds'][str_repeat('b', 64)]->getId());
         self::assertSame(30041, $resolved['eventIds'][str_repeat('e', 64)]->getKind());

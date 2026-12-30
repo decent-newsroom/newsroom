@@ -1180,10 +1180,9 @@ class EventRepository extends ServiceEntityRepository
         $columns = $metadataOnly
             ? "e.id, e.kind, e.pubkey, e.created_at, e.tags, e.d_tag, '' AS content, '' AS sig"
             : 'e.*';
-        $targetIdExpression = $highlightPreview ? 'requested_targets.id' : 'lower(requested_targets.id)';
         $sql = 'SELECT ' . $columns . ', requested_targets.target_type FROM event e INNER JOIN ('
             . implode(' UNION ALL ', $selected)
-            . ") requested_targets ON {$idExpression} = {$targetIdExpression}"
+            . ') requested_targets ON e.id = requested_targets.id'
             . ($requireEmptyContent ? " WHERE e.content = ''" : '')
             . ' ORDER BY e.created_at DESC, lower(e.id) ASC, requested_targets.target_type';
         $rows = $connection->executeQuery($sql, $params)->fetchAllAssociative();

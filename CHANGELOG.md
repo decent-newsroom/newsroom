@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Fix] Speed up local publication reference lookups to reduce Bookshelf request timeouts.
 - [Fix] Render articles without a title instead of failing during Markdown conversion.
 - [Removed] Remove the editorial pending message from home and profile streams.
 - [Fix] Restore relay lookup for missing user profiles and pass along their relay hints.
