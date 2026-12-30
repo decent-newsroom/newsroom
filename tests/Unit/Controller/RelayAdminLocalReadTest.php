@@ -15,10 +15,8 @@ use App\Controller\Administration\RelayAdminController;
 use App\Entity\Event;
 use App\Repository\EventRepository;
 use App\Repository\RelayInformationRepository;
-use App\Repository\TrustedRelayMonitorRepository;
 use App\Service\Admin\RelayAdminService;
 use App\Service\Nostr\NostrRelayPool;
-use App\Service\Nostr\RelayDirectoryService;
 use App\Service\Nostr\RelayFilterStatsStore;
 use App\Service\Nostr\RelayHealthStore;
 use App\Service\Nostr\RelayRegistry;
@@ -138,6 +136,12 @@ final class RelayAdminLocalReadTest extends TestCase
             self::assertSame(['GET'], $class->getMethod($method)->getAttributes(Route::class)[0]->newInstance()->methods);
         }
         self::assertSame(['POST'], $class->getMethod('triggerSync')->getAttributes(Route::class)[0]->newInstance()->methods);
+        foreach (['nip11Index', 'nip11Refresh', 'filtersIndex', 'gatewayStatus', 'muteRelay', 'unmuteRelay', 'resetRelayHealth'] as $method) {
+            self::assertTrue($class->hasMethod($method), $method);
+        }
+        foreach (['directoryIndex', 'monitorsIndex', 'trustMonitor', 'untrustMonitor'] as $method) {
+            self::assertFalse($class->hasMethod($method), $method);
+        }
         $security = file_get_contents(dirname(__DIR__, 3) . '/config/packages/security.yaml');
         self::assertStringContainsString('path: ^/admin, roles: ROLE_ADMIN', $security);
     }
@@ -170,8 +174,7 @@ final class RelayAdminLocalReadTest extends TestCase
 
         return [new RelayAdminService(
             new NullLogger(), $registry, $health, $pool, $this->createMock(\Redis::class),
-            $this->createMock(RelayInformationRepository::class), $this->createMock(RelayDirectoryService::class),
-            $this->createMock(TrustedRelayMonitorRepository::class), $bus,
+            $this->createMock(RelayInformationRepository::class),
             $this->createMock(RelayFilterStatsStore::class), $repository,
         ), $bus];
     }

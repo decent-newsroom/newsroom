@@ -41,8 +41,10 @@ and per-reference match counting are retained.
 
 When a reader opens a book, the continuous reader obtains its exact kind
 `30040` source from the exact-event cache, PostgreSQL, or the Books index. The
-reader displays direct kind `30023`, `30040`, and `30041` references in
-signed tag order. The table of contents and collapsed disclosures use each
+reader displays direct numeric-kind `a` references in signed tag order. Other
+public addressable kinds resolve from the local Event database and use the
+generic event body; unsupported or unavailable targets remain visible as
+unavailable. Drafts and scoped or sensitive events are not exposed. The table of contents and collapsed disclosures use each
 nested index's signed title, with its identifier as a fallback when a title is
 unavailable. Opening a disclosure loads the index's outline, introduction, and
 direct chapter bodies together. Each loaded

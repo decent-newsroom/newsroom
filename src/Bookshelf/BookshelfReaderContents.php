@@ -304,6 +304,7 @@ final readonly class BookshelfReaderContents
                 'available' => $event !== null || $article !== null, 'invalid' => $ref['invalid'],
                 'content' => $article['content'] ?? ($event !== null && $ref['kind'] === 30041 ? (string) ($event->content ?? '') : null),
                 'id' => $article['id'] ?? $event->id ?? null,
+                'event' => $event !== null && !in_array($ref['kind'], [30023, 30040, 30041], true) ? $event : null,
             ];
             if ($article !== null) {
                 $entries[array_key_last($entries)]['html'] = $article['html'];
@@ -403,7 +404,7 @@ final readonly class BookshelfReaderContents
     private function references(object $event): array
     {
         $key = is_string($event->id ?? null) && preg_match('/^[0-9a-f]{64}$/iD', $event->id) === 1
-            ? 'references:v2:' . strtolower($event->id) : null;
+            ? 'references:v3:' . strtolower($event->id) : null;
         $cached = $key === null ? null : $this->cacheRead($key);
         if (is_array($cached)) {
             return $cached;
@@ -417,7 +418,7 @@ final readonly class BookshelfReaderContents
                 continue;
             }
             $parts = explode(':', $tag[1], 3);
-            if (!in_array($parts[0], ['30023', '30040', '30041'], true)) {
+            if ($parts[0] === '' || !ctype_digit($parts[0]) || strlen($parts[0]) > 5 || (int) $parts[0] > 65535) {
                 continue;
             }
             $validAddress = count($parts) === 3 && preg_match('/^[0-9a-f]{64}$/iD', $parts[1]) === 1;
@@ -445,8 +446,13 @@ final readonly class BookshelfReaderContents
     private function targets(array $refs): array
     {
         $addresses = $pinned = [];
+        $generic = [];
         foreach ($refs as $ref) {
             if ($ref['invalid'] || $ref['kind'] === 30023) {
+                continue;
+            }
+            if (!in_array($ref['kind'], [30040, 30041], true)) {
+                $generic[] = $ref;
                 continue;
             }
             if ($ref['pin'] === null) {
@@ -457,6 +463,15 @@ final readonly class BookshelfReaderContents
         }
 
         $result = [];
+        // Other addressable kinds can be present in the local event store even
+        // though the Books index only indexes publications and chapters.
+        foreach (array_chunk($generic, self::TARGET_BATCH_SIZE) as $batch) {
+            $ids = array_values(array_filter(array_column($batch, 'pin')));
+            $coordinates = array_column(array_filter($batch, static fn (array $ref): bool => $ref['pin'] === null), 'coordinate');
+            $local = ($ids === [] ? [] : $this->events->findByIds($ids))
+                + ($coordinates === [] ? [] : $this->events->findByCoordinates($coordinates));
+            $result += $this->matchTargets($batch, array_map($this->wireEvent(...), array_values($local)));
+        }
         foreach ($pinned as $kind => $references) {
             foreach (array_chunk($references, self::TARGET_BATCH_SIZE) as $batch) {
                 $ids = array_values(array_unique(array_column($batch, 'pin')));
@@ -549,7 +564,7 @@ final readonly class BookshelfReaderContents
         $kind = $event->kind ?? null;
         $pubkey = $event->pubkey ?? null;
         $identifier = $this->tag(is_array($event->tags ?? null) ? $event->tags : [], 'd');
-        if (!in_array($kind, [30040, 30041], true) || !is_string($pubkey)
+        if (!is_int($kind) || $kind < 30000 || $kind >= 40000 || $kind === 30024 || !is_string($pubkey)
             || preg_match('/^[0-9a-f]{64}$/iD', $pubkey) !== 1 || $identifier === null) {
             return null;
         }

@@ -213,52 +213,6 @@ class RelayAdminController extends AbstractController
     }
 
     /**
-     * NIP-66 relay directory.
-     */
-    #[Route('/directory', name: 'directory_index', methods: ['GET'])]
-    public function directoryIndex(Request $request): Response
-    {
-        $filters = array_filter([
-            'kind' => $request->query->get('kind') ? (int) $request->query->get('kind') : null,
-            'nip'  => $request->query->get('nip')  ? (int) $request->query->get('nip')  : null,
-        ]);
-
-        return $this->render('admin/relay/directory.html.twig', [
-            'relays'  => $this->relayAdminService->getRelayDirectory($filters),
-            'filters' => $filters,
-        ]);
-    }
-
-    /**
-     * NIP-66 trusted monitor management.
-     */
-    #[Route('/monitors', name: 'monitors_index', methods: ['GET'])]
-    public function monitorsIndex(): Response
-    {
-        return $this->render('admin/relay/monitors.html.twig', [
-            'monitors' => $this->relayAdminService->getMonitors(),
-        ]);
-    }
-
-    #[Route('/monitors/trust', name: 'monitors_trust', methods: ['POST'])]
-    public function trustMonitor(Request $request): Response
-    {
-        $token = $request->request->get('_token');
-        if (!$this->isCsrfTokenValid('relay_monitors', $token)) {
-            $this->addFlash('error', 'Invalid CSRF token.');
-            return $this->redirectToRoute('admin_relay_monitors_index');
-        }
-        $pubkey = trim((string) $request->request->get('pubkey', ''));
-        if ($pubkey === '') {
-            $this->addFlash('error', 'No pubkey provided.');
-            return $this->redirectToRoute('admin_relay_monitors_index');
-        }
-        $this->relayAdminService->trustMonitor($pubkey, $this->getUser()?->getId());
-        $this->addFlash('success', sprintf('Trusted monitor: %s… (fetching their events in the background)', substr($pubkey, 0, 16)));
-        return $this->redirectToRoute('admin_relay_monitors_index');
-    }
-
-    /**
      * Filter-shape statistics: typical filters and which take long to resolve.
      */
     #[Route('/filters', name: 'filters_index', methods: ['GET'])]
@@ -282,24 +236,4 @@ class RelayAdminController extends AbstractController
         ]);
     }
 
-    #[Route('/monitors/untrust', name: 'monitors_untrust', methods: ['POST'])]
-    public function untrustMonitor(Request $request): Response
-    {
-        $token = $request->request->get('_token');
-        if (!$this->isCsrfTokenValid('relay_monitors', $token)) {
-            $this->addFlash('error', 'Invalid CSRF token.');
-            return $this->redirectToRoute('admin_relay_monitors_index');
-        }
-        $pubkey = trim((string) $request->request->get('pubkey', ''));
-        if ($pubkey === '') {
-            $this->addFlash('error', 'No pubkey provided.');
-            return $this->redirectToRoute('admin_relay_monitors_index');
-        }
-        if ($this->relayAdminService->untrustMonitor($pubkey)) {
-            $this->addFlash('success', sprintf('Untrusted monitor: %s', substr($pubkey, 0, 16) . '…'));
-        } else {
-            $this->addFlash('error', 'Monitor not found.');
-        }
-        return $this->redirectToRoute('admin_relay_monitors_index');
-    }
 }

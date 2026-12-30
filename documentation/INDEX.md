@@ -182,7 +182,7 @@ Each page owns one feature or operational topic. Pages explicitly labeled as pro
 - [NIP-09: Event Deletion Requests](Nostr/nip-09-deletion.md)
 - [NIP-05 Badge Component](Nostr/nip05-badge-component.md)
 - [NIP-46 Remote Signing](Nostr/nip46-remote-signing.md)
-- [NIP-11 & NIP-66 Relay Discovery](Nostr/relay-discovery.md)
+- [NIP-11 Relay Information](Nostr/relay-discovery.md)
 - [Relay filter stats](Nostr/relay-filter-stats.md)
 - [Relay Gateway Service](Nostr/relay-gateway-service.md)
 - [Relay Infrastructure Proposals](Nostr/relay-improvements.md)

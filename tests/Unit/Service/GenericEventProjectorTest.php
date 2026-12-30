@@ -17,7 +17,6 @@ use App\Service\Graph\RecordIdentityService;
 use App\Service\Nostr\NostrEventIngressGuard;
 use App\Service\Nostr\AuthorIngestionGate;
 use App\Exception\BannedAuthorEvent;
-use App\Service\Nostr\Projector\RelayDiscoveryEventProjector;
 use App\Service\UserRolePromoter;
 use DecentNewsroom\NostrKernelBundle\Contract\Event\EventNormalizerInterface;
 use DecentNewsroom\NostrKernelBundle\Domain\Event\EventKind;
@@ -61,7 +60,6 @@ class GenericEventProjectorTest extends TestCase
             $this->createMock(DeletedEventRepository::class),
             $this->createMock(EventDeletionService::class),
             $this->createMock(MessageBusInterface::class),
-            $this->createMock(RelayDiscoveryEventProjector::class),
             $this->createMock(ArticlePublicationIndexer::class),
             $this->createMock(HighlightProjector::class),
             new NostrEventIngressGuard($this->normalizer()),

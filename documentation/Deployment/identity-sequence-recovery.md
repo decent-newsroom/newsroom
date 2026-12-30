@@ -6,6 +6,8 @@ Migration `Version20260914160827` changed ID generators on three existing tables
 
 ## Production procedure
 
+This procedure describes the original sequence repair. After `Version20261230160000` retires NIP-66, `monitored_relay` no longer exists: omit that table and its sequences from the checks below. Pending migrations run in order, so the sequence repair precedes the retirement migration.
+
 1. Take a verified database backup. Schedule a short maintenance window and stop all application, worker, cron, and external writers that can insert into the three tables. This also covers clients that reserve sequence IDs before inserting. Keep PostgreSQL available.
 2. Deploy the image containing the repair migration using the normal production configuration. The PHP container's entrypoint automatically runs pending migrations on startup. Review `doctrine:migrations:status` and any other pending migrations before deploying; startup can execute all pending migrations, not only this repair. Ensure the database role used by migrations owns the sequences and may lock the tables and alter their sequences.
 3. Check migration output and confirm `DoctrineMigrations\Version20261230150000` is recorded as executed. If the deployment does not run migrations automatically, run the usual migration command from the production PHP container:

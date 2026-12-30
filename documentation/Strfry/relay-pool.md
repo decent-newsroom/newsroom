@@ -37,7 +37,7 @@ Content selection orders local relay, the user's own relays, the follows relay p
 
 `RelayHealthStore` shares failure counts, success timestamps, latency and AUTH status through Redis. Ranking considers failures, recent success, and latency. Configured relays retain health data for seven days; ad hoc relays for one day. Key discovery uses SCAN. Muted relays score zero; repeated failures can auto-mute a relay.
 
-`RelaySetFactory` combines configured and user relays and applies operation-specific health-aware selection. See [Relay Discovery](../Nostr/relay-discovery.md) for NIP-11 metadata and trusted NIP-66 observations.
+`RelaySetFactory` combines configured and user relays and applies operation-specific health-aware selection. See [Relay Information](../Nostr/relay-discovery.md) for NIP-11 metadata.
 
 ## Gateway and direct requests
 

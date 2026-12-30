@@ -946,6 +946,34 @@ final class BookshelfReaderContentsTest extends TestCase
         self::assertTrue($entries[0]['invalid']);
     }
 
+    public function testOtherKindsKeepTheirOccurrencesAndUseOnlyMatchingPublicLocalEvents(): void
+    {
+        $pubkey = str_repeat('a', 64);
+        $pin = str_repeat('c', 64);
+        $coordinate = "30050:$pubkey:item";
+        $root = $this->event('b', $pubkey, 30040, 'book', [
+            ['a', $coordinate], ['a', $coordinate, '', $pin],
+            ['a', "30051:$pubkey:missing"], ['a', "30024:$pubkey:draft"],
+        ]);
+        $event = $this->entity($this->event('c', $pubkey, 30050, 'item', [['title', 'Other event']], 'Event body'));
+        $draft = $this->entity($this->event('d', $pubkey, 30024, 'draft', [], 'Private draft'));
+        $events = $this->createStub(EventRepository::class);
+        $events->method('findByIds')->willReturn([$pin => $event]);
+        $events->method('findByCoordinates')->willReturn([$coordinate => $event, "30024:$pubkey:draft" => $draft]);
+        $reader = new BookshelfReaderContents(
+            $events, $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->createStub(HiddenCoordinateRepository::class),
+            $this->createStub(LoggerInterface::class), $this->createStub(BookshelfIndex::class),
+        );
+
+        $entries = $reader->level((object) $root->toArray())['entries'];
+
+        self::assertSame([30050, 30050, 30051, 30024], array_column($entries, 'kind'));
+        self::assertSame([true, true, false, false], array_column($entries, 'available'));
+        self::assertSame('Event body', $entries[0]['event']->content);
+        self::assertNull($entries[3]['event']);
+    }
+
     public function testTraversalStopsAtSixLevels(): void
     {
         $pubkey = str_repeat('a', 64);

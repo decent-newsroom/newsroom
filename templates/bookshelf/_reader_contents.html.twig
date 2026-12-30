@@ -45,6 +45,14 @@
                             <header><{{ headingTag }} class="bookshelf-reader__title bookshelf-reader__title--{{ headingTag }}">{{ entry.title }}</{{ headingTag }}></header>
                             <p>{{ (entry.invalid ? 'bookshelf.reader_unavailable' : 'reading_nook.toc.depth_limit')|trans }}</p>
                         {% endif %}
+                    {% elseif entry.event|default(null) %}
+                        <header><{{ headingTag }} class="bookshelf-reader__title bookshelf-reader__title--{{ headingTag }}">{{ entry.title ?: 'event_workspace.preview.untitled'|trans }}</{{ headingTag }}></header>
+                        <p>{{ 'event_workspace.preview.kind'|trans({'%kind%': entry.kind}) }}</p>
+                        {% include 'event/_generic_event_body.html.twig' with {event: entry.event} only %}
+                    {% elseif entry.kind not in [30023, 30041] %}
+                        <header><{{ headingTag }} class="bookshelf-reader__title bookshelf-reader__title--{{ headingTag }}">{{ entry.title ?: 'event_workspace.preview.untitled'|trans }}</{{ headingTag }}></header>
+                        <p>{{ 'event_workspace.preview.kind'|trans({'%kind%': entry.kind}) }}</p>
+                        <p class="bookshelf-chapter__missing">{{ 'bookshelf.reader_unavailable'|trans }}</p>
                     {% else %}
                         {% include 'bookshelf/_reader_chapter_content.html.twig' with {chapter: entry.available ? entry : null, headingTag: headingTag} only %}
                     {% endif %}

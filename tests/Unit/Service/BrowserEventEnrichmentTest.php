@@ -22,7 +22,6 @@ use App\Service\Nostr\AuthorIngestionGate;
 use App\Service\Nostr\NostrEventIngressGuard;
 use App\Service\Nostr\NostrEventVerifier;
 use App\Service\Nostr\NostrSigner;
-use App\Service\Nostr\Projector\RelayDiscoveryEventProjector;
 use App\Service\ReplaceableEventCleanupService;
 use App\Service\UserRolePromoter;
 use DecentNewsroom\NostrKernelBundle\Contract\Event\EventNormalizerInterface;
@@ -227,7 +226,6 @@ final class BrowserEventEnrichmentTest extends TestCase
             $this->createMock(UserRolePromoter::class), new RecordIdentityService(),
             $this->createMock(ReplaceableEventCleanupService::class), $this->deletions,
             $this->createMock(EventDeletionService::class), $this->createMock(MessageBusInterface::class),
-            $this->createMock(RelayDiscoveryEventProjector::class),
             $this->createMock(ArticlePublicationIndexer::class), $this->createMock(HighlightProjector::class),
             $guard, $this->authors,
         );

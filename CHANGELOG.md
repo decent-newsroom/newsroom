@@ -2,6 +2,8 @@
 
 ## v0.1.3
 
+- [Fix] Keep other event kinds in Bookshelf indexes and render locally available public events with the generic event body.
+- [Removed] Retire NIP-66 relay monitoring and its directory while retaining other relay administration.
 - [Fix] Repair both legacy and identity sequences that could cause duplicate IDs during login and other inserts.
 - [Fix] Resolve article references in Bookshelf indexes from the Article repository and render their Markdown in the reader.
 - [Fix] Find containing indexes for Bookshelf reader entries available only through Elasticsearch.

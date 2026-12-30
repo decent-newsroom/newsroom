@@ -49,12 +49,6 @@ parameters:
     relay_information.fetch_max_redirects: 2
     relay_information.refresh_interval_seconds: 21600 # 6 hours
 
-    # NIP-66 Relay Discovery — bootstrap trusted monitor pubkeys (hex)
-    # Add known monitoring bot pubkeys here; their 30166 events will be
-    # projected into monitored_relay on arrival.
-    relay_discovery.bootstrap_monitor_pubkeys: []
-    relay_discovery.augmentation_limit: 5
-
     # Direct event lookup timeouts. HTTP paths keep these short; async workers
     # pass larger explicit values for broader relay searches.
     event_lookup_direct_timeout_default: 2
@@ -251,11 +245,6 @@ services:
     App\ReadModel\RedisView\RedisRelayInfoView:
         arguments:
             $redis: '@Redis'
-
-    # NIP-66 Relay Directory Service
-    App\Service\Nostr\RelayDirectoryService:
-        arguments:
-            $augmentationLimit: '%relay_discovery.augmentation_limit%'
 
     # Mercure Admin Service — hub diagnostics for admin dashboard
     App\Service\Admin\MercureAdminService:

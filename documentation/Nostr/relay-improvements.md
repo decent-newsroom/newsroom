@@ -13,7 +13,6 @@ The gateway is supplied by the Composer package `decent-newsroom/relay-gateway-b
 ## Relay protocol opportunities
 
 - **NIP-11 completeness:** Better limits, retention and supported-NIP metadata can improve preflight decisions. The host already fetches relay information.
-- **NIP-66 coverage:** Expand trusted monitor coverage and kind-aware relay selection. Discovery and health ranking already exist; they do not replace the configured registry or operator trust decisions.
 - **NIP-50 search:** Explore relay-backed article search when the target relay advertises support. The host currently uses PostgreSQL or Elasticsearch through its search service.
 - **NIP-77 reconciliation:** Investigate event-set reconciliation for media and upstream sync to reduce repeated fetching. Validate support at both endpoints before replacing scheduled sweeps.
 - **NIP-86 management:** Explore a standard relay management adapter for operator bans. Application ingestion suppression, relay admission policy, and deletion of stored data remain separate responsibilities.

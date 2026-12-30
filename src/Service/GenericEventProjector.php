@@ -13,7 +13,6 @@ use App\Service\Nostr\NostrEventIngressGuard;
 use App\Service\Nostr\AuthorIngestionGate;
 use App\Service\Graph\RecordIdentityService;
 use App\Service\ArticlePublicationIndexer;
-use App\Service\Nostr\Projector\RelayDiscoveryEventProjector;
 use App\Service\Update\UpdateMatcher;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
@@ -42,7 +41,6 @@ class GenericEventProjector
         private readonly DeletedEventRepository $deletedEventRepository,
         private readonly EventDeletionService $eventDeletionService,
         private readonly MessageBusInterface $messageBus,
-        private readonly RelayDiscoveryEventProjector $relayDiscoveryProjector,
         private readonly ArticlePublicationIndexer $publicationIndexer,
         private readonly HighlightProjector $highlightProjector,
         private readonly NostrEventIngressGuard $eventIngressGuard,
@@ -230,19 +228,6 @@ class GenericEventProjector
                 $this->logger->warning('Failed to promote event author to ROLE_EDITOR', [
                     'pubkey' => substr($event->pubkey, 0, 16) . '...',
                     'error' => $e->getMessage(),
-                ]);
-            }
-        }
-
-        // NIP-66: project relay discovery events (10166 / 30166).
-        $nip66Kinds = [KindsEnum::RELAY_MONITOR_ANNOUNCEMENT->value, KindsEnum::RELAY_DISCOVERY->value];
-        if (in_array((int) $event->kind, $nip66Kinds, true)) {
-            try {
-                $this->relayDiscoveryProjector->onProjected($entity);
-            } catch (\Throwable $e) {
-                $this->logger->warning('NIP-66: relay discovery projection failed', [
-                    'event_id' => $entity->getId(),
-                    'error'    => $e->getMessage(),
                 ]);
             }
         }

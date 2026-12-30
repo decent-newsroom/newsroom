@@ -4,18 +4,14 @@ declare(strict_types=1);
 
 namespace App\Service\Admin;
 
-use App\Message\FetchRelayMonitorEventsMessage;
 use App\Repository\EventRepository;
 use App\Service\Nostr\NostrRelayPool;
 use App\Service\Nostr\RelayHealthStore;
 use App\Service\Nostr\RelayRegistry;
 use App\Service\Nostr\RelayFilterStatsStore;
 use App\Repository\RelayInformationRepository;
-use App\Repository\TrustedRelayMonitorRepository;
-use App\Service\Nostr\RelayDirectoryService;
 use App\Util\RelayUrlNormalizer;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\Messenger\MessageBusInterface;
 
 /**
  * Service to interact with the strfry relay
@@ -35,9 +31,6 @@ class RelayAdminService
         private readonly NostrRelayPool $relayPool,
         private readonly \Redis $redis,
         private readonly RelayInformationRepository $relayInformationRepository,
-        private readonly RelayDirectoryService $relayDirectoryService,
-        private readonly TrustedRelayMonitorRepository $trustedRelayMonitorRepository,
-        private readonly MessageBusInterface $bus,
         private readonly RelayFilterStatsStore $filterStatsStore,
         private readonly EventRepository $eventRepository,
     ) {
@@ -163,48 +156,6 @@ class RelayAdminService
         });
 
         return $rows;
-    }
-
-    /**
-     * NIP-66 relay directory — ranked list for the admin directory UI.
-     *
-     * @param array{kind?: int, nip?: int} $filters
-     * @return array<int, array<string,mixed>>
-     */
-    public function getRelayDirectory(array $filters = []): array
-    {
-        return $this->relayDirectoryService->getDirectory($filters);
-    }
-
-    /**
-     * @return array<int, array<string,mixed>>
-     */
-    public function getMonitors(): array
-    {
-        return $this->relayDirectoryService->getMonitors();
-    }
-
-    public function trustMonitor(string $pubkey, ?int $userId = null): void
-    {
-        $this->trustedRelayMonitorRepository->add($pubkey, $userId);
-
-        // Immediately kick off a background fetch of the monitor's NIP-66 events
-        // so the admin doesn't have to wait for the subscription worker to pick
-        // them up organically (they may never arrive if the monitor only publishes
-        // to relays we don't subscribe to).
-        try {
-            $this->bus->dispatch(new FetchRelayMonitorEventsMessage($pubkey));
-        } catch (\Throwable $e) {
-            $this->logger->warning('NIP-66: failed to dispatch monitor event fetch', [
-                'pubkey' => substr($pubkey, 0, 16) . '…',
-                'error'  => $e->getMessage(),
-            ]);
-        }
-    }
-
-    public function untrustMonitor(string $pubkey): bool
-    {
-        return $this->trustedRelayMonitorRepository->remove($pubkey);
     }
 
     /**
