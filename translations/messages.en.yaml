@@ -272,7 +272,6 @@ nav:
     startBlog: 'Start a Magazine'
     readingList: 'Reading List'
     article: 'Article'
-    sendFeedback: 'Send Feedback'
     backToTop: 'Back to top'
     closeLeftSidebar: 'Close left sidebar'
     closeRightSidebar: 'Close right sidebar'
@@ -303,7 +302,6 @@ footer:
     pricing: 'Pricing'
     essayist: 'Essayist'
     termsOfService: 'Terms of Service'
-    contact: 'Contact'
     changelog: 'Changelog'
     roadmap: 'Roadmap'
     community: 'Community'
@@ -1150,15 +1148,6 @@ stats:
     noArticleViewsMonth: 'No article views this month yet '
     trafficLast30Days: 'Your Traffic (Last 30 Days)'
     noTrafficYet: 'No traffic data yet. Share your content to start seeing stats!'
-
-# ── Feedback ──────────────────────────────────────────────────────
-feedback:
-    title: 'Send Feedback'
-    heading: 'Feedback'
-    tagline: 'Bug reports and feature requests'
-    yourMessage: 'Your Message'
-    sendFeedback: 'Send Feedback'
-    preview: 'Preview'
 
 # ── My Content ───────────────────────────────────────────────────
 my_content:

@@ -254,7 +254,6 @@ nav:
     startBlog: 'Ustvari revijo'
     readingList: 'Bralni seznam'
     article: 'Članek'
-    sendFeedback: 'Pošlji povratno informacijo'
     backToTop: 'Na vrh'
     closeLeftSidebar: 'Zapri levi meni'
     closeRightSidebar: 'Zapri desni meni'
@@ -285,7 +284,6 @@ footer:
     pricing: 'Cenik'
     essayist: 'Essayist'
     termsOfService: 'Pogoji uporabe'
-    contact: 'Kontakt'
     changelog: 'Dnevnik sprememb'
     roadmap: 'Načrt razvoja'
     community: 'Skupnost'
@@ -967,15 +965,6 @@ stats:
     noArticleViewsMonth: 'Še ni ogledov člankov ta mesec 🌱'
     trafficLast30Days: 'Vaš promet (Zadnjih 30 dni)'
     noTrafficYet: 'Še ni podatkov o prometu. Delite svojo vsebino in začnite spremljati statistiko!'
-
-# ── Povratna informacija ──────────────────────────────────────────
-feedback:
-    title: 'Pošlji povratno informacijo'
-    heading: 'Povratna informacija'
-    tagline: 'Poročila o napakah in zahteve za funkcionalnosti'
-    yourMessage: 'Vaše sporočilo'
-    sendFeedback: 'Pošlji povratno informacijo'
-    preview: 'Predogled'
 
 # ── Moja vsebina ──────────────────────────────────────────────────
 my_content:

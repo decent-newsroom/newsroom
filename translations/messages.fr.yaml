@@ -254,7 +254,6 @@ nav:
     startBlog: 'Démarrer un magazine'
     readingList: 'Liste de lecture'
     article: 'Article'
-    sendFeedback: 'Envoyer un commentaire'
     backToTop: 'Retour en haut'
     closeLeftSidebar: 'Fermer la barre latérale gauche'
     closeRightSidebar: 'Fermer la barre latérale droite'
@@ -285,7 +284,6 @@ footer:
     pricing: 'Tarifs'
     essayist: 'Essayist'
     termsOfService: "Conditions d'utilisation"
-    contact: 'Contact'
     changelog: 'Journal des modifications'
     roadmap: 'Feuille de route'
     community: 'Communauté'
@@ -967,15 +965,6 @@ stats:
     noArticleViewsMonth: "Pas encore de vues d'articles ce mois-ci 🌱"
     trafficLast30Days: 'Votre trafic (30 derniers jours)'
     noTrafficYet: 'Pas encore de données de trafic. Partagez votre contenu pour voir les statistiques !'
-
-# ── Commentaires (feedback) ──────────────────────────────────────────
-feedback:
-    title: 'Envoyer un commentaire'
-    heading: 'Commentaires'
-    tagline: "Rapports de bugs et demandes de fonctionnalités"
-    yourMessage: 'Votre message'
-    sendFeedback: 'Envoyer un commentaire'
-    preview: 'Aperçu'
 
 # ── Mon contenu ──────────────────────────────────────────────────────
 my_content:

@@ -254,7 +254,6 @@ nav:
     startBlog: 'Magazin starten'
     readingList: 'Leseliste'
     article: 'Artikel'
-    sendFeedback: 'Feedback senden'
     backToTop: 'Nach oben'
     closeLeftSidebar: 'Linke Seitenleiste schließen'
     closeRightSidebar: 'Rechte Seitenleiste schließen'
@@ -285,7 +284,6 @@ footer:
     pricing: 'Preise'
     essayist: 'Essayist'
     termsOfService: 'Nutzungsbedingungen'
-    contact: 'Kontakt'
     changelog: 'Änderungsprotokoll'
     roadmap: 'Roadmap'
     community: 'Community'
@@ -978,15 +976,6 @@ stats:
     noArticleViewsMonth: 'Noch keine Artikelaufrufe diesen Monat 🌱'
     trafficLast30Days: 'Ihr Traffic (Letzte 30 Tage)'
     noTrafficYet: 'Noch keine Verkehrsdaten. Teilen Sie Ihre Inhalte, um Statistiken zu sehen!'
-
-# ── Feedback ─────────────────────────────────────────────────────────────
-feedback:
-    title: 'Feedback senden'
-    heading: 'Feedback'
-    tagline: 'Fehlerberichte und Funktionsanfragen'
-    yourMessage: 'Ihre Nachricht'
-    sendFeedback: 'Feedback senden'
-    preview: 'Vorschau'
 
 # ── Meine Inhalte ────────────────────────────────────────────────────────
 my_content:

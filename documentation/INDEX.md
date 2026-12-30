@@ -92,6 +92,7 @@ Each page owns one feature or operational topic. Pages explicitly labeled as pro
 
 ### Publishing and profiles
 
+- [Feedback submission retirement](Newsroom/feedback-retirement.md)
 - [Authentication entry point](Newsroom/authentication-entry-point.md)
 - [Active Indexing removal plan](Newsroom/active-indexing-removal-plan.md)
 - [Article Broadcast Feature](Newsroom/article-broadcast-feature.md)

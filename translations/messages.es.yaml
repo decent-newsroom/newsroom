@@ -254,7 +254,6 @@ nav:
     startBlog: 'Iniciar una revista'
     readingList: 'Lista de lectura'
     article: 'Artículo'
-    sendFeedback: 'Enviar comentarios'
     backToTop: 'Ir arriba'
     closeLeftSidebar: 'Cerrar barra lateral izquierda'
     closeRightSidebar: 'Cerrar barra lateral derecha'
@@ -285,7 +284,6 @@ footer:
     pricing: 'Precios'
     essayist: 'Essayist'
     termsOfService: 'Términos de servicio'
-    contact: 'Contacto'
     changelog: 'Registro de cambios'
     roadmap: 'Hoja de ruta'
     community: 'Comunidad'
@@ -853,7 +851,6 @@ card:
         articleId: 'ID del artículo'
         fetchArticle: 'Obtener artículo'
 
-# ── Comentarios ─────────────────────────────────────────────────────────
 comments:
     loading: 'Cargando comentarios…'
     noComments: 'Aún no hay comentarios.'
@@ -967,15 +964,6 @@ stats:
     noArticleViewsMonth: 'Sin vistas de artículos este mes 🌱'
     trafficLast30Days: 'Tu tráfico (Últimos 30 días)'
     noTrafficYet: '¡Sin datos de tráfico aún. Comparte tu contenido para ver estadísticas!'
-
-# ── Comentarios ────────────────────────────────────────────────────────────
-feedback:
-    title: 'Enviar comentarios'
-    heading: 'Comentarios'
-    tagline: 'Reportes de errores y solicitudes de funciones'
-    yourMessage: 'Tu mensaje'
-    sendFeedback: 'Enviar comentarios'
-    preview: 'Vista previa'
 
 # ── Mi contenido ────────────────────────────────────────────────────────────
 my_content:
