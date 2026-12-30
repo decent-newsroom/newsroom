@@ -526,6 +526,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $twig->addFunction(new TwigFunction('path', static fn (string $route, array $params = []): string =>
             $route === 'bookshelf_reader_containing_indexes' ? '/bookshelf/' . $params['id'] . '/containing-indexes' : '/bookshelf'));
         $twig->addFunction(new TwigFunction('ux_icon', static fn (): string => ''));
+        $twig->addFunction(new TwigFunction('csrf_token', static fn (): string => 'csrf'));
         $id = str_repeat('b', 64);
         $html = $twig->render('bookshelf/read_nested.html.twig', [
             'readerId' => $id, 'query' => '', 'app' => ['user' => null],
@@ -738,7 +739,7 @@ final class BookshelfReaderContentsTest extends TestCase
                 ],
                 'truncated' => false,
             ],
-            'rootId' => $book['id'], 'path' => [], 'page' => 1, 'indexMetadata' => null,
+            'readerId' => $book['id'], 'rootId' => $book['id'], 'path' => [], 'page' => 1, 'indexMetadata' => null,
             'revisions' => [], 'childSignatures' => [3 => 'index-signature'],
             'indexBody' => null,
         ]);
@@ -756,7 +757,7 @@ final class BookshelfReaderContentsTest extends TestCase
         $frame = $crawler->filter('turbo-frame#bookshelf-reader-' . $book['id'] . '-root-1');
         self::assertCount(1, $frame);
         self::assertFalse($frame->getNode(0)->hasAttribute('src'));
-        self::assertCount(0, $crawler->filter('turbo-frame[src]'));
+        self::assertCount(0, $frame->filter('turbo-frame[src]'));
     }
 
     public function testColdSeventhOccurrenceRemainsUnavailableWhenBooksApiTimesOut(): void

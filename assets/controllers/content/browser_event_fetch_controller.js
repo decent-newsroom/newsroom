@@ -2,6 +2,9 @@ import { Controller } from '@hotwired/stimulus';
 import { nip19 } from 'nostr-tools';
 import { decodeTarget, fetchEvent, matchesTarget } from './event_fetch.js';
 
+let bookshelfQueue = Promise.resolve();
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 function hasSensitiveTags(tags) {
     return tags.some(tag => {
         const value = typeof tag[1] === 'string' ? tag[1].toLowerCase() : '';
@@ -10,6 +13,16 @@ function hasSensitiveTags(tags) {
             || (tag[0] === 'L' && ['nsfw', 'content-warning'].includes(value))
             || (tag[0] === 'l' && ['nsfw', 'content-warning'].includes(namespace))
             || (tag[0] === 't' && ['nsfw', 'adult', 'explicit', '18+', 'nsfl'].includes(value));
+    });
+}
+
+function isScoped(event) {
+    return event.tags.some(tag => {
+        if (tag[0] === 'h' || tag[0] === 'A') return true;
+        if (tag[0] !== 'a') return false;
+        const parts = typeof tag[1] === 'string' ? tag[1].split(':') : [];
+        if (event.kind === 30040) return parts[0] === '34550';
+        return parts.length < 3 || !/^\d+$/.test(parts[0]) || !/^[0-9a-f]{64}$/i.test(parts[1]) || Number(parts[0]) === 34550;
     });
 }
 
@@ -63,9 +76,20 @@ function renderNoteContent(body, content, tags) {
 
 export default class extends Controller {
     static targets = ['button', 'status', 'result', 'prompt'];
-    static values = { identifier: String, prepareUrl: String, checkLocal: Boolean, token: String, kinds: Array, labels: Object };
+    static values = { identifier: String, prepareUrl: String, checkLocal: Boolean, token: String, kinds: Array, labels: Object, automatic: Boolean, coordinate: String, pin: String, relay: String, contentUrl: String };
+
+    connect() {
+        if (!this.automaticValue) return;
+        this.connected = true;
+        bookshelfQueue = bookshelfQueue.then(async () => {
+            if (!this.connected) return;
+            await this.fetch();
+            await delay(1100);
+        }).catch(error => console.warn('[event-fetch] Automatic fetch failed', error));
+    }
 
     disconnect() {
+        this.connected = false;
         this.operation?.abort();
         this.operation = null;
         this.upload?.abort();
@@ -83,6 +107,16 @@ export default class extends Controller {
         try {
             let identifier = this.identifierValue;
             let coordinate = null;
+            if (this.automaticValue) {
+                coordinate = decodeTarget(this.coordinateValue);
+                const relays = this.relayValue ? [this.relayValue] : [];
+                if (this.pinValue) {
+                    identifier = nip19.neventEncode({ id: this.pinValue, relays });
+                } else {
+                    try { identifier = nip19.naddrEncode({ ...coordinate, relays }); }
+                    catch { identifier = this.coordinateValue; }
+                }
+            }
             if (this.hasPrepareUrlValue) {
                 const response = await fetch(this.prepareUrlValue, {
                     credentials: 'same-origin', cache: 'no-store', signal: operation.signal,
@@ -112,14 +146,19 @@ export default class extends Controller {
                 return;
             }
             if (coordinate && !matchesTarget(result.event, coordinate)) throw new Error('Pinned event does not match its coordinate');
-            this.renderEvent(result.event);
+            if (this.automaticValue && isScoped(result.event)) throw new Error('Event is not public');
+            const protectedArticle = result.event.kind === 30023 && result.event.tags.some(tag => tag[0] === '-');
+            if (!this.automaticValue) this.renderEvent(result.event);
             if (this.hasPromptTarget) this.promptTarget.hidden = true;
             this.statusTarget.textContent = '';
-            const protectedArticle = result.event.kind === 30023 && result.event.tags.some(tag => tag[0] === '-');
             if (this.kindsValue.includes(result.event.kind) && !protectedArticle) {
                 const upload = new AbortController();
                 this.upload = upload;
-                this.enrich(result.event, upload);
+                const stored = await this.enrich(result.event, upload);
+                if (this.automaticValue && stored && !this.hasContentUrlValue) this.renderEvent(result.event);
+                if (this.automaticValue && !stored) this.statusTarget.textContent = this.labelsValue.failed;
+            } else if (this.automaticValue) {
+                this.statusTarget.textContent = this.labelsValue.failed;
             }
         } catch (error) {
             if (this.operation === operation && !operation.signal.aborted) {
@@ -218,15 +257,21 @@ export default class extends Controller {
                 || result.article === 'failed' || result.graph === 'failed')) {
                 throw new Error('Event was not fully indexed');
             }
-            if (!signal.aborted && event.kind === 1 && ['saved', 'duplicate'].includes(body.results[0].status)) {
+            if (this.automaticValue && this.hasContentUrlValue && ['saved', 'duplicate'].includes(body.results[0].status)) {
+                const response = await fetch(this.contentUrlValue, { credentials: 'same-origin', cache: 'no-store', signal });
+                if (response.ok && !response.redirected) this.resultTarget.innerHTML = await response.text();
+            }
+            if (!this.automaticValue && !signal.aborted && event.kind === 1 && ['saved', 'duplicate'].includes(body.results[0].status)) {
                 const preview = await this.readLocalPreview(nip19.noteEncode(event.id), signal);
                 if (!preview || signal.aborted || this.upload !== upload) return;
                 // The authorized warning fragment has no reveal action. Keep the existing disclosure.
                 if (preview.sensitive && hasSensitiveTags(event.tags)) return;
                 this.resultTarget.innerHTML = preview.html;
             }
+            return ['saved', 'duplicate'].includes(body.results[0].status);
         } catch (error) {
             if (!signal.aborted) console.warn('[event-fetch] Index enrichment failed', error);
+            return false;
         } finally {
             if (this.upload === upload) this.upload = null;
         }

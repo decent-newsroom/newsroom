@@ -28,7 +28,14 @@
         <div class="bookshelf-chapters">
             {% for entry in contents.entries %}
                 <article class="bookshelf-chapter" id="reader-entry-{{ frameId }}-{{ entry.position }}">
-                    {% if entry.kind == 30040 %}
+                    {% if not entry.available|default(false) and entry.fetchCoordinate|default(null) %}
+                        {% set childUrl = null %}
+                        {% if entry.kind == 30040 and path|length < 5 %}
+                            {% set childPath = path|merge([entry.position]) %}
+                            {% set childUrl = path('bookshelf_reader_contents', {id: rootId, path: childPath|join('.'), revisions: revisions|join(','), signature: childSignatures[entry.position]}) %}
+                        {% endif %}
+                        {% include 'event/_browser_fetch.html.twig' with {automatic: true, coordinate: entry.fetchCoordinate, pin: entry.fetchPin, relay: entry.fetchRelay, contentUrl: childUrl} only %}
+                    {% elseif entry.kind == 30040 %}
                         {% if not entry.invalid and path|length < 5 %}
                             {% set childPath = path|merge([entry.position]) %}
                             {% set childFrame = 'bookshelf-reader-' ~ rootId ~ '-' ~ childPath|join('-') ~ '-1' %}

@@ -1,9 +1,16 @@
 <div data-controller="content--browser-event-fetch"
+     {% if automatic|default(false) %}
+         data-content--browser-event-fetch-automatic-value="true"
+         data-content--browser-event-fetch-coordinate-value="{{ coordinate|e('html_attr') }}"
+         data-content--browser-event-fetch-pin-value="{{ pin|default('')|e('html_attr') }}"
+         data-content--browser-event-fetch-relay-value="{{ relay|default('')|e('html_attr') }}"
+         {% if contentUrl|default(null) %}data-content--browser-event-fetch-content-url-value="{{ contentUrl|e('html_attr') }}"{% endif %}
+     {% endif %}
      {% if checkLocal|default(false) %}data-content--browser-event-fetch-check-local-value="true"{% endif %}
      {% if prepareUrl|default(null) %}
          data-content--browser-event-fetch-prepare-url-value="{{ prepareUrl }}"
      {% else %}
-         data-content--browser-event-fetch-identifier-value="{{ identifier|e('html_attr') }}"
+         data-content--browser-event-fetch-identifier-value="{{ identifier|default('')|e('html_attr') }}"
      {% endif %}
      data-content--browser-event-fetch-token-value="{{ csrf_token('browser_event_enrichment') }}"
      data-content--browser-event-fetch-kinds-value="{{ constant('App\\Controller\\Api\\EventEnrichmentController::SUPPORTED_KINDS')|json_encode|e('html_attr') }}"
@@ -20,7 +27,7 @@
         {% if prompt is defined %}
             {{ prompt }}
         {% else %}
-            <p>{{ 'event_fetch.description'|trans }}</p>
+            {% if not automatic|default(false) %}<p>{{ 'event_fetch.description'|trans }}</p>{% endif %}
         {% endif %}
         <button class="btn btn-secondary btn-sm" type="button" data-action="content--browser-event-fetch#fetch" data-content--browser-event-fetch-target="button">{{ 'event_fetch.action'|trans }}</button>
     </div>

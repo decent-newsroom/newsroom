@@ -287,3 +287,7 @@ The My Books and continuous-reader lookups do not use a relay fallback.
 ## Related NIPs / NKBIPs
 
 - [NKBIP-04](../NKBIP/04.md) — kind `30045` filesystem directory event used for My Books.
+# Browser retrieval of missing entries
+
+When a reader opens a book or blog, missing visible references are searched from the browser in a bounded queue. Retrieved events are displayed inline and supported events are submitted to the local event enrichment API. Nested indexes are opened inline after they have been stored. Relay searches can fail or require authentication, and a missing entry retains its fetch control for retry. The Books Elasticsearch index is not updated by this process.
+

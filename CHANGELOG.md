@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Fix] Fetch missing Bookshelf entries in the browser, display them inline, and add supported events to the local database.
 - [Fix] Keep other event kinds in Bookshelf indexes and render locally available public events with the generic event body.
 - [Removed] Retire NIP-66 relay monitoring and its directory while retaining other relay administration.
 - [Fix] Repair both legacy and identity sequences that could cause duplicate IDs during login and other inserts.

@@ -302,6 +302,8 @@ final readonly class BookshelfReaderContents
                 'title' => $article['title'] ?? ($event === null ? $ref['identifier'] : ($this->tag($tags, 'title') ?? $ref['identifier'])),
                 'summary' => $article['summary'] ?? ($event === null ? null : $this->tag($tags, 'summary')),
                 'available' => $event !== null || $article !== null, 'invalid' => $ref['invalid'],
+                'fetchCoordinate' => !$ref['invalid'] && !isset($blocked[$ref['coordinate']]) ? $ref['coordinate'] : null,
+                'fetchPin' => $ref['pin'], 'fetchRelay' => $ref['relay'],
                 'content' => $article['content'] ?? ($event !== null && $ref['kind'] === 30041 ? (string) ($event->content ?? '') : null),
                 'id' => $article['id'] ?? $event->id ?? null,
                 'event' => $event !== null && !in_array($ref['kind'], [30023, 30040, 30041], true) ? $event : null,
@@ -492,6 +494,19 @@ final readonly class BookshelfReaderContents
                     : $this->booksIndex->getChapterRevisions($coordinates));
                 $result += $this->matchTargets($batch, $events);
             }
+        }
+
+        // Browser-enriched publications and chapters are stored locally; they
+        // do not have to be present in the external Books index.
+        $missing = array_values(array_filter($refs, static fn (array $ref): bool =>
+            !$ref['invalid'] && in_array($ref['kind'], [30040, 30041], true) && !isset($result[$ref['key']])
+        ));
+        foreach (array_chunk($missing, self::TARGET_BATCH_SIZE) as $batch) {
+            $ids = array_values(array_filter(array_column($batch, 'pin')));
+            $coordinates = array_column(array_filter($batch, static fn (array $ref): bool => $ref['pin'] === null), 'coordinate');
+            $local = ($ids === [] ? [] : $this->events->findByIds($ids))
+                + ($coordinates === [] ? [] : $this->events->findByCoordinates($coordinates));
+            $result += $this->matchTargets($batch, array_map($this->wireEvent(...), array_values($local)));
         }
 
         return $result;
