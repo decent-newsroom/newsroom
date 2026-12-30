@@ -2,7 +2,7 @@
 
 ## v0.1.3
 
-- [Fix] Repair identity sequences that could cause duplicate IDs during login and other inserts.
+- [Fix] Repair both legacy and identity sequences that could cause duplicate IDs during login and other inserts.
 - [Fix] Resolve article references in Bookshelf indexes from the Article repository and render their Markdown in the reader.
 - [Fix] Find containing indexes for Bookshelf reader entries available only through Elasticsearch.
 - [Fix] Show containing indexes in the canonical Bookshelf reader.
