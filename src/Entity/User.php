@@ -133,11 +133,6 @@ class User implements UserInterface, EquatableInterface, IdentityOwnerInterface
         return in_array(RolesEnum::UPDATES_PRO->value, $this->roles, true);
     }
 
-    public function isRssManager(): bool
-    {
-        return in_array(RolesEnum::RSS->value, $this->roles, true);
-    }
-
     public function getId(): ?int
     {
         return $this->id;

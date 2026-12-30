@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Removed] Retire RSS and Atom article imports, their administration, and RSS manager permissions.
 - [Fix] Fetch missing events from their authors' stored write relays, discovering absent relay lists through profiles.nostr1.com.
 - [Removed] Retire kind 24 feedback submission and its administration page.
 - [Fix] Render browser-fetched Bookshelf content with its proper formatting and author profile instead of raw event text.

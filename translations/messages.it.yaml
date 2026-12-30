@@ -832,7 +832,6 @@ auth:
     adminDashboard: 'Pannello admin'
     magazines: 'Riviste'
     visitAnalytics: 'Analisi visite'
-    rssImport: 'Importazione RSS'
     extension: 'Estensione'
     signer: 'Firmatario'
     login: 'Accedi'

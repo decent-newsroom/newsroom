@@ -1,37 +1,9 @@
-# RSS Feeds
+# RSS feeds and import retirement
 
-## Overview
+RSS and Atom article import and its administration have been retired at the operator's request. Production usage, unique articles contributed and operating costs were not measured as part of this decision.
 
-RSS feed generation for magazines and reading lists, and RSS-to-Nostr import for administrators. Allows external readers to subscribe to content published on the platform, and allows admins to import articles from any RSS or Atom feed as Nostr longform events.
+The removed workflow fetched a feed, let an RSS manager select articles, and published signed Nostr long-form events. There is no replacement import workflow. Articles already imported remain ordinary Nostr events and are not deleted. Temporary feed previews in existing sessions expire normally.
 
-## Features
+The retirement migration removes `ROLE_RSS` from user role arrays while preserving other roles and user accounts. It cannot restore the former role assignments on rollback. Older `nzine` feed configuration was removed with the `nzine` table in migration `Version20251218101349`; historical migrations remain unchanged.
 
-- Magazine-level RSS feeds at `/mag/{slug}/rss.xml`
-- Category-level feeds within magazines
-- RSS-to-Nostr import admin page at `/admin/rss`
-
-## RSS Import Flow
-
-1. **Fetch**: Admin enters an RSS/Atom feed URL → backend fetches and parses the feed
-2. **Select**: Articles are shown with duplicate detection (already-imported items marked). Admin selects which to import.
-3. **Review**: Selected articles are converted to unsigned kind 30023 event skeletons (HTML → Markdown content, tags for title/summary/image/categories/source URL)
-4. **Sign & Publish**: Each skeleton is signed client-side via the admin's Nostr signer (NIP-07 extension or NIP-46 bunker), then POSTed to the backend which persists locally and publishes to relays.
-
-Batch signing processes articles sequentially with per-article progress and relay feedback.
-
-## Key Files
-
-| Component | File |
-|-----------|------|
-| RSS service | `src/Service/RSS/RssFeedService.php` |
-| Tag matching | `src/Service/RSS/TagMatchingService.php` |
-| Admin controller | `src/Controller/Administration/AdminRssController.php` |
-| Submit template | `templates/admin/rss_submit.html.twig` |
-| Review template | `templates/admin/rss_review.html.twig` |
-| Batch sign JS | `assets/controllers/nostr/rss_batch_sign_controller.js` |
-| Admin CSS | `assets/styles/04-pages/admin.css` |
-
-## Lessons Learned
-
-- **Category index fix**: RSS feeds for magazine categories must look up the category by its `d-tag` within the magazine's index event, not by a standalone slug.
-- **Client-side signing**: RSS import uses the same NIP-07/NIP-46 client-side signing pattern as the article editor — never server-side signing with a stored private key.
+Publication RSS output is separate from the import workflow. See [Unfold discovery documents](../Unfold/discovery-documents.md) for its feed endpoints.

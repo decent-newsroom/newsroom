@@ -37,7 +37,6 @@ security:
     # Note: Only the *first* access control that matches will be used
     access_control:
         - { request_matcher: App\Unfold\PublicationAdminRequestMatcher, roles: PUBLIC_ACCESS }
-        - { path: ^/admin/rss, roles: [ROLE_ADMIN, ROLE_RSS] }
         - { path: ^/admin, roles: ROLE_ADMIN }
         - { path: ^/, roles: PUBLIC_ACCESS }
         # - { path: ^/search, roles: ROLE_USER }
