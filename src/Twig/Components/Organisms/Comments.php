@@ -85,7 +85,7 @@ final class Comments
         $this->loadFailed = false;
 
         try {
-            $dbEvents = $this->eventRepository->findCommentsByCoordinate($current);
+            $dbEvents = $this->eventRepository->findCommentsByCoordinate($current, timeoutMs: 5000);
 
             if (!empty($dbEvents)) {
                 $this->list = array_map(function ($event) {

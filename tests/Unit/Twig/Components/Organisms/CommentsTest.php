@@ -157,7 +157,7 @@ final class CommentsTest extends TestCase
 
         $repository = $this->createMock(EventRepository::class);
         $repository->expects(self::once())->method('findCommentsByCoordinate')
-            ->with($coordinate)->willReturn([$comment]);
+            ->with($coordinate, null, 500, 5000)->willReturn([$comment]);
         $cache = $this->createMock(RedisCacheService::class);
         $cache->expects(self::exactly(2))->method('getMultipleMetadata')
             ->willReturnCallback(static function (array $pubkeys, bool $refreshOnMiss) use ($author, $referenced): array {

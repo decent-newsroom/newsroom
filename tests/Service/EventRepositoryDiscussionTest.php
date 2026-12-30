@@ -26,7 +26,15 @@ final class EventRepositoryDiscussionTest extends KernelTestCase
                 id varchar PRIMARY KEY, kind int NOT NULL, pubkey varchar NOT NULL,
                 content text NOT NULL, created_at bigint NOT NULL, tags jsonb NOT NULL, sig varchar NOT NULL
             ) ON COMMIT DROP');
+            require_once dirname(__DIR__, 2) . '/migrations/Version20261230190000.php';
+            $db->executeStatement('CREATE INDEX idx_event_tags_gin ON event (tags)');
+            $migration = new \DoctrineMigrations\Version20261230190000($db, new \Psr\Log\NullLogger());
+            $migration->up(new \Doctrine\DBAL\Schema\Schema());
+            self::assertCount(2, $migration->getSql(), 'A misleadingly named B-tree must not suppress the GIN repair.');
             $db->executeStatement('CREATE INDEX ON event USING gin (tags jsonb_path_ops)');
+            $migration = new \DoctrineMigrations\Version20261230190000($db, new \Psr\Log\NullLogger());
+            $migration->up(new \Doctrine\DBAL\Schema\Schema());
+            self::assertCount(0, $migration->getSql(), 'Do not duplicate a usable GIN index.');
             $rootReference = [[$rootTag, $root]];
             $events = [
                 ['parent', 1111, [[$rootTag, $root, 'relay'], ['e', 'grandchild']]],
@@ -63,6 +71,22 @@ final class EventRepositoryDiscussionTest extends KernelTestCase
             );
             self::assertSame(['duplicate', 'child-zap'], array_map($id, $repository->findCommentsByCoordinate($root, 4, 2)));
             self::assertSame([], $repository->findCommentsByCoordinate('missing'));
+            $timeout = $db->fetchOne('SHOW statement_timeout');
+            self::assertCount(8, $repository->findCommentsByCoordinate($root, timeoutMs: 5000));
+            self::assertSame($timeout, $db->fetchOne('SHOW statement_timeout'));
+
+            // Exercise the planner with enough unrelated rows for a tag lookup
+            // to be selective, instead of asserting an index on a tiny fixture.
+            $db->executeStatement("INSERT INTO event (id, kind, pubkey, content, created_at, tags, sig)
+                SELECT 'noise-' || n, 1111, 'author', '', n,
+                       jsonb_build_array(jsonb_build_array('e', 'other-' || n)), ''
+                FROM generate_series(1, 10000) AS n");
+            $db->executeStatement('ANALYZE event');
+            $plan = implode("\n", $db->executeQuery(
+                'EXPLAIN SELECT id FROM event WHERE tags @> CAST(:tag AS jsonb)',
+                ['tag' => json_encode($rootReference, JSON_THROW_ON_ERROR)],
+            )->fetchFirstColumn());
+            self::assertStringContainsString('Bitmap Index Scan', $plan);
         } finally {
             $db->rollBack();
         }

@@ -2,6 +2,8 @@
 
 ## v0.1.3
 
+- [Fix] Restore indexed discussion tag lookups and narrow candidates when traversing replies.
+- [Fix] Keep slow local comment lookups from causing article pages to time out.
 - [Fix] Speed up local publication reference lookups to reduce Bookshelf request timeouts.
 - [Fix] Render articles without a title instead of failing during Markdown conversion.
 - [Removed] Remove the editorial pending message from home and profile streams.

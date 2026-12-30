@@ -32,7 +32,7 @@ final class EventDiscussionFrameTest extends WebTestCase
 
         $events = $this->createMock(EventRepository::class);
         $events->expects(self::once())->method('findById')->with($root->getId())->willReturn($root);
-        $events->expects(self::once())->method('findCommentsByCoordinate')->with($coordinate)->willReturn([$comment]);
+        $events->expects(self::once())->method('findCommentsByCoordinate')->with($coordinate, null, 500, 5000)->willReturn([$comment]);
         static::getContainer()->set(EventRepository::class, $events);
         $access = $this->createMock(ContentAuthorAccessPolicy::class);
         $access->expects(self::once())->method('assertReadable')->with($root->getPubkey());

@@ -1472,7 +1472,7 @@ class EventRepository extends ServiceEntityRepository
      * @param int $limit Maximum number of referenced events to return
      * @return Event[] Array of referenced events, ordered by created_at DESC
      */
-    public function findCommentsByCoordinate(string $coordinate, ?int $since = null, int $limit = 500): array
+    public function findCommentsByCoordinate(string $coordinate, ?int $since = null, int $limit = 500, ?int $timeoutMs = null): array
     {
         $conn = $this->getEntityManager()->getConnection();
 
@@ -1484,8 +1484,8 @@ class EventRepository extends ServiceEntityRepository
         $rootCondition = $this->buildTagContainmentOrCondition('e.tags', $rootPairs, $params);
 
         // Only comments can have descendants. Zaps, legacy notes and reactions are leaves.
-        // Containment lets PostgreSQL probe the tags GIN index for each parent. It
-        // ignores array positions, so also verify the exact E/e reference on candidates.
+        // Include the tag name in each GIN probe to narrow candidates. JSONB
+        // containment ignores array positions, so still verify the exact pair.
         $sql = "WITH RECURSIVE tree (id, kind) AS (
                     SELECT e.id, e.kind
                     FROM event e
@@ -1498,7 +1498,8 @@ class EventRepository extends ServiceEntityRepository
                     FROM tree
                     JOIN event child
                       ON child.kind IN (:commentKind, :zapKind)
-                     AND child.tags @> jsonb_build_array(jsonb_build_array(tree.id))
+                     AND (child.tags @> jsonb_build_array(jsonb_build_array('E', tree.id))
+                       OR child.tags @> jsonb_build_array(jsonb_build_array('e', tree.id)))
                      AND EXISTS (
                          SELECT 1 FROM jsonb_array_elements(child.tags) AS tag
                          WHERE tag->>0 IN ('E', 'e') AND tag->>1 = tree.id
@@ -1519,7 +1520,22 @@ class EventRepository extends ServiceEntityRepository
         $params['zapKind'] = KindsEnum::ZAP_RECEIPT->value;
         $params['reactionKind'] = KindsEnum::REACTION->value;
 
-        $results = $conn->executeQuery($sql, $params)->fetchAllAssociative();
+        $read = static fn () => $conn->executeQuery($sql, $params)->fetchAllAssociative();
+        if ($timeoutMs !== null && $conn->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            if ($timeoutMs < 1) {
+                throw new \InvalidArgumentException('Discussion query timeout must be positive.');
+            }
+            $results = $conn->transactional(static function ($connection) use ($read, $timeoutMs): array {
+                $previous = $connection->fetchOne('SHOW statement_timeout');
+                $connection->executeQuery("SELECT set_config('statement_timeout', :timeout, true)", ['timeout' => $timeoutMs . 'ms']);
+                $rows = $read();
+                $connection->executeQuery("SELECT set_config('statement_timeout', :timeout, true)", ['timeout' => $previous]);
+
+                return $rows;
+            });
+        } else {
+            $results = $read();
+        }
 
         return array_map(fn($row) => $this->mapRowToEvent($row), $results);
     }
