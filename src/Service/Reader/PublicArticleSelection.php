@@ -6,6 +6,7 @@ namespace App\Service\Reader;
 
 use App\Entity\Article;
 use App\Repository\ArticleRepository;
+use App\Service\MutedPubkeysService;
 use Psr\Cache\CacheException;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Contracts\Cache\CacheInterface;
@@ -17,6 +18,7 @@ final readonly class PublicArticleSelection
     public function __construct(
         #[Autowire(service: 'articles.cache')] private CacheInterface $cache,
         private ArticleRepository $articles,
+        private ?MutedPubkeysService $mutedPubkeys = null,
     ) {}
 
     /**
@@ -25,9 +27,12 @@ final readonly class PublicArticleSelection
      */
     public function load(string $key, callable $select): array
     {
+        $muted = $this->mutedPubkeys?->getMutedPubkeys() ?? [];
+        sort($muted, SORT_STRING);
+        $key .= '.' . hash('sha256', serialize($muted));
         $read = static fn (): array => array_values(array_filter(
             $select(),
-            static fn (Article $article): bool => !$article->isEssayistExclusive(),
+            static fn (Article $article): bool => !$article->isEssayistExclusive() && !in_array($article->getPubkey(), $muted, true),
         ));
         $selected = null;
         $startedSelection = false;
@@ -64,7 +69,7 @@ final readonly class PublicArticleSelection
 
         $result = [];
         foreach ($ids as $id) {
-            if (isset($byId[$id])) {
+            if (isset($byId[$id]) && !in_array($byId[$id]->getPubkey(), $muted, true)) {
                 $result[] = $byId[$id];
             }
         }

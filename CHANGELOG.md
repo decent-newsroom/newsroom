@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Fix] Exclude admin-muted authors from topic results and topic counts, including cached selections.
 - [Removed] Remove the duplicate comment control and the redundant event metadata block on media posts.
 - [Fix] Restore indexed discussion tag lookups and narrow candidates when traversing replies.
 - [Fix] Keep slow local comment lookups from causing article pages to time out.

@@ -426,7 +426,7 @@ class ArticleRepository extends ServiceEntityRepository
      * @return Article[]
      * @throws Exception|\JsonException
      */
-    public function findByTopics(array $topics, int $limit = 12, int $offset = 0, bool $includeEssayistExclusive = false): array
+    public function findByTopics(array $topics, int $limit = 12, int $offset = 0, bool $includeEssayistExclusive = false, array $excludedPubkeys = []): array
     {
         if (empty($topics)) {
             return [];
@@ -445,11 +445,18 @@ class ArticleRepository extends ServiceEntityRepository
         }
 
         $exclusiveClause = $includeEssayistExclusive ? '' : ' AND essayist_exclusive = FALSE';
+        $mutedClause = '';
+        if ($excludedPubkeys !== []) {
+            $mutedClause = ' AND pubkey NOT IN (:excluded_pubkeys)';
+            $params['excluded_pubkeys'] = $excludedPubkeys;
+            $types['excluded_pubkeys'] = \Doctrine\DBAL\ArrayParameterType::STRING;
+        }
 
         $sql = 'SELECT DISTINCT id, created_at FROM article WHERE (' . implode(' OR ', $wheres) . ')'
              // Only fresh releases: skip revisions where published_at differs from created_at
              . ' AND (published_at IS NULL OR published_at = created_at)'
              . $exclusiveClause
+             . $mutedClause
              . ' ORDER BY created_at DESC';
 
         if ($limit > 0) {
@@ -732,7 +739,7 @@ class ArticleRepository extends ServiceEntityRepository
      * @return array<string, int> Tag => count mapping
      * @throws Exception|\JsonException
      */
-    public function getTagCounts(array $tags): array
+    public function getTagCounts(array $tags, array $excludedPubkeys = []): array
     {
         if (empty($tags)) {
             return [];
@@ -747,9 +754,16 @@ class ArticleRepository extends ServiceEntityRepository
 
         foreach ($tags as $tag) {
             $sql = "SELECT COUNT(*) FROM article WHERE topics::jsonb @> :needle::jsonb";
-            $count = $conn->fetchOne($sql, [
+            $params = [
                 'needle' => json_encode([$tag], JSON_THROW_ON_ERROR)
-            ]);
+            ];
+            $types = [];
+            if ($excludedPubkeys !== []) {
+                $sql .= ' AND pubkey NOT IN (:excluded_pubkeys)';
+                $params['excluded_pubkeys'] = $excludedPubkeys;
+                $types['excluded_pubkeys'] = \Doctrine\DBAL\ArrayParameterType::STRING;
+            }
+            $count = $conn->fetchOne($sql, $params, $types);
             $counts[$tag] = (int) $count;
         }
 

@@ -5,6 +5,7 @@ namespace App\Service\Search;
 use App\Dto\SearchFilters;
 use App\Entity\Article;
 use App\Repository\ArticleRepository;
+use App\Service\MutedPubkeysService;
 use Elastica\Aggregation\Filters as FiltersAgg;
 use Elastica\Index;
 use Elastica\Query;
@@ -23,7 +24,8 @@ class ElasticsearchArticleSearch implements ArticleSearchInterface
         private readonly LoggerInterface $logger,
         private readonly ArticleRepository $articleRepository,
         private readonly bool $enabled = true,
-        private readonly ?Index $index = null
+        private readonly ?Index $index = null,
+        private readonly ?MutedPubkeysService $mutedPubkeys = null,
     ) {
     }
 
@@ -217,6 +219,7 @@ class ElasticsearchArticleSearch implements ArticleSearchInterface
             $boolQuery = new BoolQuery();
             $termsQuery = new Terms('topics', $topics);
             $boolQuery->addMust($termsQuery);
+            $this->excludeMuted($boolQuery);
 
             // Exclude specific patterns
             $boolQuery->addMustNot(new Query\Wildcard('slug', '*/*'));
@@ -290,6 +293,7 @@ class ElasticsearchArticleSearch implements ArticleSearchInterface
         try {
             $boolQuery = new BoolQuery();
             $boolQuery->addFilter(new Query\Term(['topics' => strtolower(trim($tag))]));
+            $this->excludeMuted($boolQuery);
 
             $mainQuery = new Query($boolQuery);
             $mainQuery->setSort(['createdAt' => ['order' => 'desc']]);
@@ -317,7 +321,10 @@ class ElasticsearchArticleSearch implements ArticleSearchInterface
         try {
             $tags = array_values(array_unique(array_map('strtolower', array_map('trim', $tags))));
 
-            $query = new Query(new Query\MatchAll());
+            $baseQuery = new BoolQuery();
+            $baseQuery->addMust(new Query\MatchAll());
+            $this->excludeMuted($baseQuery);
+            $query = new Query($baseQuery);
             $filters = new FiltersAgg('tag_counts');
 
             foreach ($tags as $tag) {
@@ -346,5 +353,13 @@ class ElasticsearchArticleSearch implements ArticleSearchInterface
     public function isAvailable(): bool
     {
         return $this->enabled;
+    }
+
+    private function excludeMuted(BoolQuery $query): void
+    {
+        $pubkeys = $this->mutedPubkeys?->getMutedPubkeys() ?? [];
+        if ($pubkeys !== []) {
+            $query->addMustNot(new Terms('pubkey', $pubkeys));
+        }
     }
 }

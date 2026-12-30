@@ -7,12 +7,26 @@ namespace App\Tests\Unit\Service\Reader;
 use App\Entity\Article;
 use App\Repository\ArticleRepository;
 use App\Service\Reader\PublicArticleSelection;
+use App\Service\MutedPubkeysService;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Contracts\Cache\CacheInterface;
 
 final class PublicArticleSelectionTest extends TestCase
 {
+    public function testMuteChangeInvalidatesCachedSelection(): void
+    {
+        $article = (new Article())->setId(1)->setPubkey('muted-key');
+        $muted = $this->createMock(MutedPubkeysService::class);
+        $muted->method('getMutedPubkeys')->willReturnOnConsecutiveCalls([], ['muted-key']);
+        $repository = $this->createMock(ArticleRepository::class);
+        $repository->expects(self::never())->method('findBy');
+        $selection = new PublicArticleSelection(new ArrayAdapter(), $repository, $muted);
+
+        self::assertSame([$article], $selection->load('topics', static fn (): array => [$article]));
+        self::assertSame([], $selection->load('topics', static fn (): array => [$article]));
+    }
+
     public function testCacheHitReloadsOnlyPublicRowsAndPreservesSelectionOrder(): void
     {
         $first = (new Article())->setId(3);

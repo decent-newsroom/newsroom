@@ -5,13 +5,15 @@ namespace App\Service\Search;
 use App\Dto\SearchFilters;
 use App\Entity\Article;
 use App\Repository\ArticleRepository;
+use App\Service\MutedPubkeysService;
 use Psr\Log\LoggerInterface;
 
 class DatabaseArticleSearch implements ArticleSearchInterface
 {
     public function __construct(
         private readonly ArticleRepository $articleRepository,
-        private readonly LoggerInterface $logger
+        private readonly LoggerInterface $logger,
+        private readonly ?MutedPubkeysService $mutedPubkeys = null,
     ) {
     }
 
@@ -60,7 +62,7 @@ class DatabaseArticleSearch implements ArticleSearchInterface
         }
 
         try {
-            return $this->articleRepository->findByTopics($topics, $limit, $offset);
+            return $this->articleRepository->findByTopics($topics, $limit, $offset, false, $this->mutedPubkeys?->getMutedPubkeys() ?? []);
         } catch (\Exception $e) {
             $this->logger->error('Database findByTopics error: ' . $e->getMessage());
             return [];
@@ -98,7 +100,7 @@ class DatabaseArticleSearch implements ArticleSearchInterface
         }
 
         try {
-            return $this->articleRepository->findByTopics([strtolower(trim($tag))], $limit, $offset);
+            return $this->findByTopics([strtolower(trim($tag))], $limit, $offset);
         } catch (\Exception $e) {
             $this->logger->error('Database findByTag error: ' . $e->getMessage());
             return [];
@@ -112,7 +114,7 @@ class DatabaseArticleSearch implements ArticleSearchInterface
         }
 
         try {
-            return $this->articleRepository->getTagCounts($tags);
+            return $this->articleRepository->getTagCounts($tags, $this->mutedPubkeys?->getMutedPubkeys() ?? []);
         } catch (\Exception $e) {
             $this->logger->error('Database getTagCounts error: ' . $e->getMessage());
             return [];

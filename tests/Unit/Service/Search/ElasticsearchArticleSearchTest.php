@@ -7,6 +7,7 @@ namespace App\Tests\Unit\Service\Search;
 use App\Dto\SearchFilters;
 use App\Repository\ArticleRepository;
 use App\Service\Search\ElasticsearchArticleSearch;
+use App\Service\MutedPubkeysService;
 use Elastica\Query;
 use FOS\ElasticaBundle\Finder\FinderInterface;
 use PHPUnit\Framework\TestCase;
@@ -14,6 +15,22 @@ use Psr\Log\NullLogger;
 
 final class ElasticsearchArticleSearchTest extends TestCase
 {
+    public function testTopicSearchExcludesMutedAuthorsBeforePagination(): void
+    {
+        $finder = $this->createMock(FinderInterface::class);
+        $finder->expects(self::once())->method('find')->willReturnCallback(static function (Query $query): array {
+            $data = $query->toArray();
+            self::assertContains(['terms' => ['pubkey' => ['muted-key']]], $data['query']['bool']['must_not']);
+            self::assertSame(10, $data['from']);
+            self::assertSame(5, $data['size']);
+            return [];
+        });
+        $muted = $this->createMock(MutedPubkeysService::class);
+        $muted->method('getMutedPubkeys')->willReturn(['muted-key']);
+        $service = new ElasticsearchArticleSearch($finder, new NullLogger(), $this->createMock(ArticleRepository::class), mutedPubkeys: $muted);
+        $service->findByTopics(['news'], 5, 10);
+    }
+
     public function testOldestFirstAndDateRangeUseInclusiveStartAndExclusiveNextDay(): void
     {
         $queries = [];

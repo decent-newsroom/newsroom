@@ -30,6 +30,8 @@ New controller/component code should inject `ContentSearchService`. Use `Article
 
 All public search methods normalize inputs where relevant and degrade to empty results on backend errors while logging the failure.
 
+Topic searches and topic counts exclude authors on the administrator mute list in both backends. Elasticsearch documents remain indexed, so unmuting restores their eligibility without a reindex. Cached public article selections use the current mute list when choosing a cache entry. Full-text and direct author lookups have separate semantics.
+
 ## Example
 
 ```php
