@@ -55,7 +55,7 @@
             <span>{{ 'reading_nook.toc.local_revision'|trans }}: <code>{{ entry.target.eventId }}</code></span>
         {% endif %}
         {% if tocBookshelfLinks|default(false) and reference.targetKind == 30040 %}
-            <a data-turbo-frame="_top" href="{{ path('bookshelf_index', {eventId: entry.target.eventId}) }}">{{ 'bookshelf.open_index'|trans }}</a>
+            <a data-turbo-frame="_top" href="{{ path('bookshelf_read_native_fallback', {id: entry.target.eventId}) }}">{{ 'bookshelf.open_index'|trans }}</a>
         {% endif %}
     </div>
     {% endif %}

@@ -113,7 +113,9 @@ labels, including licenses and unscoped labels, are not languages. An `L`
 namespace declaration is not required for this lookup, and signed tags remain
 unchanged. See [NIP-32](../NIP/32.md).
 
-The public index viewer remains distinct: its local-metadata TOC loads through
+The canonical index reader is `/bookshelf/{id}`. Legacy links to
+`/bookshelf/index/{eventId}` redirect permanently to that reader. Existing
+local-metadata TOC fragments remain available through
 `/bookshelf/index/{eventId}/contents`, with 50 occurrences per page. It does
 not load chapter or article bodies with the TOC.
 
@@ -159,31 +161,27 @@ other oversized rendered content instead of clipping it or widening the viewport
 
 Book detail pages at `/bookshelf/book/{slug}` also link directly to the
 continuous reader for the displayed book's exact event ID. Chapter links remain
-available. A lazy "Contained in index" section loads through
-`/bookshelf/index/{eventId}/containing-indexes` when its frame enters the
-viewport. It lists locally known current kind
+available. Both book detail pages and the continuous reader show a lazy
+"Contained in index" section. The reader loads it through
+`/bookshelf/{id}/containing-indexes`, and the detail page uses
+`/bookshelf/index/{eventId}/containing-indexes`, when the frame enters the
+viewport. The reader resolves the displayed index from the local database or
+Elasticsearch and checks its access before looking for parents. It lists locally known current kind
 `30040` indexes referencing that book coordinate, excluding mismatched version
 pins, hidden indexes, suppressed authors, and sensitive
-metadata. The same section appears on `/bookshelf/index/{eventId}` so readers
-can navigate up through locally known parent indexes. It uses the displayed
+metadata. It uses the displayed
 index's exact event ID when checking version pins, and is omitted when no
 readable parent is found. Parent discovery inspects at most the 50 newest local
 referencing events (lowest event ID first on timestamp ties) and checks each
 parent's current local revision; links removed from that revision are not shown.
-No remote discovery is added. Links open `/bookshelf/index/{eventId}` with the
+No remote discovery is added. Links open `/bookshelf/{id}` with the
 displayed parent's exact local revision, not the generic NIP-19 route (which may
 classify an index as a magazine). Same-slug authors and old pinned revisions
 remain distinct. Existing magazine classification/routes and slug-based book
 detail chapter/actions are unchanged.
 
-This public Bookshelf index viewer shows the tag-derived publication title as
-the page heading and links its author to their profile, using locally stored
-kind `0` metadata or cached profile data for the display name and a shortened
-identifier when unavailable. Sensitive titles remain hidden. It composes the
-shared tag-only event preview and ordered TOC, fetched independently through
-`/bookshelf/index/{eventId}/contents`. Books retain the exact-ID
-continuous-reader link. TOC headings distinguish Article-only leaves,
-chapter-only leaves, and mixed or other content. Each TOC page resolves at
+The legacy ordered TOC fragment remains available through
+`/bookshelf/index/{eventId}/contents`. Each TOC page resolves at
 most 50 visible local occurrences. Known, readable indexes and articles show
 their signed title and summary without reference labels, coordinates, pins, or
 revision identifiers; an untitled or sensitive index uses the corresponding

@@ -36,6 +36,17 @@ final readonly class BookContainingIndexes
             return [];
         }
 
+        return $this->forIndex($identity, $book->getId());
+    }
+
+    /**
+     * Find local parents of an already authorized index revision.
+     *
+     * @return list<array{title: string, eventId: string}>
+     */
+    public function forIndex(string $identity, string $eventId): array
+    {
+
         $coordinates = [];
         foreach ($this->events->findReferencingEvents('a', $identity, [30040], 50, newestFirst: true) as $candidate) {
             $coordinate = $this->presentations->fromAuthorizedEvent($candidate)->coordinate;
@@ -69,7 +80,7 @@ final readonly class BookContainingIndexes
             foreach ($presentation->references as $reference) {
                 if ($reference->tagName !== 'a' || $reference->target !== $identity
                     || $reference->status !== EventReferenceStatus::Unresolved
-                    || ($reference->versionEventId !== null && $reference->versionEventId !== strtolower($book->getId()))) {
+                    || ($reference->versionEventId !== null && $reference->versionEventId !== strtolower($eventId))) {
                     continue;
                 }
                 $result[] = [

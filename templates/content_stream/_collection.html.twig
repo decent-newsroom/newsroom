@@ -3,7 +3,7 @@
 {% set slug = item.slug|default(item.dTag|default('')) %}
 {% set image = item.image|default('') %}
 {% if row.type == 'magazine' and item.indexEventId|default(null) %}
-    {% set href = path('bookshelf_index', {eventId: item.indexEventId}) %}
+    {% set href = path('bookshelf_read_native_fallback', {id: item.indexEventId}) %}
 {% elseif row.type == 'follow_pack' %}
     {% set href = path('follow_pack_view', {npub: itemPubkey|hex_to_npub, dtag: slug}) %}
 {% elseif row.type == 'reading_list' %}

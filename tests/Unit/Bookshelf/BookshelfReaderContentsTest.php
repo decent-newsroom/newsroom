@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Bookshelf;
 
 use App\Bookshelf\BookshelfIndex;
+use App\Bookshelf\BookContainingIndexes;
 use App\Bookshelf\BookshelfReaderContents;
 use App\Bookshelf\BookshelfBookPresentation;
 use App\Bookshelf\BookshelfReaderTraversalSigner;
@@ -13,6 +14,9 @@ use App\Entity\Event;
 use App\Repository\EventRepository;
 use App\Repository\HiddenCoordinateRepository;
 use App\Service\Reader\ContentAuthorAccessPolicy;
+use App\Service\EventWorkspace\EventPresentationFactory;
+use App\Service\Graph\RecordIdentityService;
+use App\Service\Nostr\NostrNip19Service;
 use AsciiDocConverter;
 use DecentNewsroom\BookshelfBundle\Contract\DirectoryEventStoreInterface;
 use DecentNewsroom\BookshelfBundle\Service\Bookshelf\BookshelfDirectoryService;
@@ -452,6 +456,86 @@ final class BookshelfReaderContentsTest extends TestCase
         $entries = $this->service($api)->level($root)['entries'];
         self::assertSame(str_repeat('c', 64), $entries[0]['id']);
         self::assertSame('lower ID', $entries[0]['content']);
+    }
+
+    /** @dataProvider elasticsearchContainingIndexCases */
+    public function testContainingIndexesResolvesAndAuthorizesElasticsearchRoot(bool $hiddenRoot, bool $matchingPin): void
+    {
+        $pubkey = str_repeat('a', 64);
+        $root = $this->event('b', $pubkey, 30040, 'child');
+        $coordinate = '30040:' . $pubkey . ':child';
+        $parentCoordinate = '30040:' . $pubkey . ':parent';
+        $parent = $this->entity($this->event('c', $pubkey, 30040, 'parent', [
+            ['title', 'Parent'], ['a', $coordinate, '', $matchingPin ? $root->id : str_repeat('d', 64)],
+        ]));
+        $events = $this->createMock(EventRepository::class);
+        $events->expects(self::once())->method('findByIds')->with([$root->id])->willReturn([]);
+        $events->expects($hiddenRoot ? self::never() : self::once())->method('findReferencingEvents')
+            ->willReturn([$parent]);
+        if (!$hiddenRoot) {
+            $events->expects(self::once())->method('findPublicationIndexTargets')
+                ->willReturn(['coordinates' => [$parentCoordinate => $parent], 'eventIds' => []]);
+        }
+        $api = $this->createMock(BookshelfIndex::class);
+        $api->expects(self::once())->method('getEvent')->with($root->id)->willReturn($root);
+        $authors = $this->createStub(ContentAuthorAccessPolicy::class);
+        $authors->method('suppressedPubkeys')->willReturn([]);
+        $hidden = $this->createStub(HiddenCoordinateRepository::class);
+        $hidden->method('findHiddenCoordinates')->willReturn($hiddenRoot ? [$coordinate] : []);
+        $hidden->method('isHidden')->willReturn(false);
+        $reader = new BookshelfReaderContents($events, $authors, $hidden, $this->createStub(LoggerInterface::class), $api);
+        $parents = new BookContainingIndexes($events, new EventPresentationFactory(new RecordIdentityService(), new NostrNip19Service()), $authors, $hidden);
+        $controller = new BookshelfReadController();
+        $container = new Container();
+        $twig = $this->createMock(Environment::class);
+        $twig->expects($hiddenRoot ? self::never() : self::once())->method('render')
+            ->willReturnCallback(static function (string $template, array $parameters) use ($root, $parent, $matchingPin): string {
+                self::assertSame('bookshelf/_containing_indexes.html.twig', $template);
+                self::assertSame($root->id, $parameters['eventId']);
+                self::assertSame($matchingPin ? [['title' => 'Parent', 'eventId' => $parent->getId()]] : [], $parameters['containingIndexes']);
+                return 'parents';
+            });
+        $container->set('twig', $twig);
+        $controller->setContainer($container);
+        if ($hiddenRoot) {
+            $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
+        }
+        $response = $controller->containingIndexes($root->id, $reader, $parents);
+        self::assertSame(200, $response->getStatusCode());
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+    }
+
+    public static function elasticsearchContainingIndexCases(): iterable
+    {
+        yield 'matching pin' => [false, true];
+        yield 'different revision' => [false, false];
+        yield 'hidden root' => [true, true];
+    }
+
+    public function testReaderLoadsContainingIndexesForItsExactId(): void
+    {
+        $files = new FilesystemLoader(dirname(__DIR__, 3) . '/templates');
+        $twig = new Environment(new ChainLoader([
+            new ArrayLoader([
+                '@Bookshelf/bookshelf/read.html.twig' => '{% block body %}{% endblock %}{% block aside %}{% endblock %}',
+                'bookshelf/_reader_contents.html.twig' => '',
+            ]),
+            $files,
+        ]), ['strict_variables' => true]);
+        $twig->addFilter(new TwigFilter('trans', static fn (string $key): string => $key));
+        $twig->addFunction(new TwigFunction('path', static fn (string $route, array $params = []): string =>
+            $route === 'bookshelf_reader_containing_indexes' ? '/bookshelf/' . $params['id'] . '/containing-indexes' : '/bookshelf'));
+        $twig->addFunction(new TwigFunction('ux_icon', static fn (): string => ''));
+        $id = str_repeat('b', 64);
+        $html = $twig->render('bookshelf/read_nested.html.twig', [
+            'readerId' => $id, 'query' => '', 'app' => ['user' => null],
+            'book' => ['type' => 'book', 'title' => 'Title', 'authors' => [], 'summary' => null,
+                'language' => null, 'releaseDate' => null, 'version' => null, 'source' => null],
+        ]);
+        $frame = (new Crawler($html))->filter('turbo-frame#bookshelf-containing-indexes-' . $id);
+        self::assertCount(1, $frame);
+        self::assertSame('/bookshelf/' . $id . '/containing-indexes', $frame->attr('src'));
+        self::assertSame('lazy', $frame->attr('loading'));
     }
 
     public function testUnavailableReaderHasDirectRetryLink(): void

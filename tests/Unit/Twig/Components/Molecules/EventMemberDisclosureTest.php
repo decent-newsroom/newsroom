@@ -886,7 +886,7 @@ final class EventMemberDisclosureTest extends KernelTestCase
         $html = $twig->render('reader/reading_nook/_publication_toc.html.twig', $fragment);
         $crawler = new Crawler($html);
         self::assertCount(2, $crawler->selectLink('Open in Bookshelf'));
-        self::assertSame('/bookshelf/index/' . $childId, $crawler->selectLink('Open in Bookshelf')->first()->attr('href'));
+        self::assertSame('/bookshelf/' . $childId, $crawler->selectLink('Open in Bookshelf')->first()->attr('href'));
         self::assertCount(2, $crawler->filter('li'));
         self::assertCount($enabled ? 2 : 0, $crawler->filter('turbo-frame[loading="lazy"]'));
         foreach ($crawler->filter('turbo-frame[loading="lazy"]') as $frame) {

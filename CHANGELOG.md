@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## v0.1.3
+
+- [Fix] Find containing indexes for Bookshelf reader entries available only through Elasticsearch.
+- [Fix] Show containing indexes in the canonical Bookshelf reader.
+- [Fix] Open Bookshelf indexes in the canonical reader and redirect legacy index links to it.
+
+
 ## v0.1.2
 
 - [Fix] Correct development Redis and cron health checks so Docker Compose starts and reports background services correctly.

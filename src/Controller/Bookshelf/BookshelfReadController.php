@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller\Bookshelf;
 
 use App\Bookshelf\BookshelfBookPresentation;
+use App\Bookshelf\BookContainingIndexes;
 use App\Bookshelf\BookshelfReaderContents;
 use App\Bookshelf\BookshelfReaderTraversalSigner;
 use AsciiDocConverter;
@@ -55,6 +56,25 @@ final class BookshelfReadController extends AbstractController
             status: $source === null ? Response::HTTP_SERVICE_UNAVAILABLE : Response::HTTP_OK,
             headers: ['Cache-Control' => 'private, no-store'],
         ));
+    }
+
+    #[Route('/bookshelf/{id}/containing-indexes', name: 'bookshelf_reader_containing_indexes', requirements: ['id' => '[a-fA-F0-9]{64}'], methods: ['GET'])]
+    public function containingIndexes(string $id, BookshelfReaderContents $readerContents, BookContainingIndexes $containingIndexes): Response
+    {
+        $id = strtolower($id);
+        $source = $readerContents->source($id);
+        if ($source === null || $readerContents->indexAtPath($source, []) === null) {
+            throw $this->createNotFoundException();
+        }
+        $coordinate = $readerContents->publicCoordinate($source);
+        if ($coordinate === null) {
+            throw $this->createNotFoundException();
+        }
+
+        return $this->render('bookshelf/_containing_indexes.html.twig', [
+            'eventId' => $id,
+            'containingIndexes' => $containingIndexes->forIndex($coordinate, $id),
+        ], new Response(headers: ['Cache-Control' => 'private, no-store']));
     }
 
     #[Route('/bookshelf/{id}/contents', name: 'bookshelf_reader_contents', requirements: ['id' => '[a-fA-F0-9]{64}'], methods: ['GET'])]

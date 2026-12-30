@@ -42,7 +42,12 @@ final class IndexController extends AbstractController
         private readonly bool $expansionEnabled = true,
     ) {}
 
-    #[Route('/bookshelf/index/{eventId}', name: 'bookshelf_index', requirements: ['eventId' => '[0-9a-f]{64}'], methods: ['GET'], priority: 10)]
+    #[Route('/bookshelf/index/{eventId}', name: 'bookshelf_index', requirements: ['eventId' => '[a-fA-F0-9]{64}'], methods: ['GET'], priority: 10)]
+    public function redirectIndex(string $eventId): Response
+    {
+        return $this->redirectToRoute('bookshelf_read_native_fallback', ['id' => $eventId], Response::HTTP_MOVED_PERMANENTLY);
+    }
+
     public function show(string $eventId, Request $request, PublicationIndexClassifier $classifier): Response
     {
         $event = $this->sources->read($eventId);

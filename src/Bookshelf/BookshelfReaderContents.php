@@ -605,7 +605,7 @@ final readonly class BookshelfReaderContents
         return $blocked;
     }
 
-    private function publicCoordinate(object $event): ?string
+    public function publicCoordinate(object $event): ?string
     {
         $coordinate = $this->coordinate($event);
         $tags = is_array($event->tags ?? null) ? $event->tags : [];

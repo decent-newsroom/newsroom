@@ -24,8 +24,8 @@ final class ProfileFeaturedTemplateTest extends TestCase
             ['type' => 'follow_pack', 'item' => ['pubkey' => 'author', 'slug' => 'people:writing', 'title' => 'Writers']],
         ]]);
         self::assertStringContainsString('profile.featured_in', $html);
-        self::assertStringContainsString('/bookshelf_index?eventId=mag-id', $html);
-        self::assertStringContainsString('/bookshelf_index?eventId=list-id', $html);
+        self::assertStringContainsString('/bookshelf_read_native_fallback?id=mag-id', $html);
+        self::assertStringContainsString('/bookshelf_read_native_fallback?id=list-id', $html);
         self::assertStringContainsString('/follow_pack_view?npub=npub-author&amp;dtag=people%3Awriting', $html);
         self::assertStringContainsString('&lt;script&gt;secret&lt;/script&gt;', $html);
         self::assertStringNotContainsString('<script>', $html);

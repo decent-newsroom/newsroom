@@ -509,7 +509,7 @@ async function collectionCovers(browser) {
           assert.equal(await title.getAttribute('data-turbo-frame'), '_top');
           const href = await title.getAttribute('href');
           if (type === 'magazine') {
-            assert.equal(href, `/bookshelf/index/${rootId}`);
+            assert.equal(href, `/bookshelf/${rootId}`);
           } else {
             assert.ok(href.includes(key), `${key} lost its collection route`);
           }
@@ -583,7 +583,7 @@ async function publicationStreams(browser) {
         if (!signedIn) await context.addCookies([{ name: 'workspace_fixture_signed_out', value: '1', url: base }]);
         const response = await page.goto(`${base}/home/stream`, { waitUntil: 'networkidle' });
         assert.equal(response.status(), 200);
-        const book = page.locator(`.stream-collection h2 a[href="/bookshelf/index/${rootId}"]`);
+        const book = page.locator(`.stream-collection h2 a[href="/bookshelf/${rootId}"]`);
         assert.equal(await book.count(), 1);
         assert.equal(await book.innerText(), 'Synthetic root');
         assert.equal(await page.getByText('Synthetic book', { exact: true }).count(), 1);
@@ -594,11 +594,11 @@ async function publicationStreams(browser) {
       const ownerNpub = 'npub1424242424242424242424242424242424242424242424242424qamrcaj';
       const response = await page.goto(`${base}/p/${ownerNpub}/stream`, { waitUntil: 'networkidle' });
       assert.equal(response.status(), 200);
-      const book = page.locator(`.stream-collection h2 a[href="/bookshelf/index/${rootId}"]`);
+      const book = page.locator(`.stream-collection h2 a[href="/bookshelf/${rootId}"]`);
       assert.equal(await book.count(), 1);
       assert.equal(await book.innerText(), 'Synthetic root');
       await book.click();
-      await page.waitForURL(`**/bookshelf/index/${rootId}`);
+      await page.waitForURL(`**/bookshelf/${rootId}`);
       assert.equal(await page.locator('.bookshelf-publication').count(), 1);
     });
   } finally {

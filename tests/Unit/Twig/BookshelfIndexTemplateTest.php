@@ -157,8 +157,8 @@ final class BookshelfIndexTemplateTest extends KernelTestCase
         self::assertSame($this->trans('bookshelf.contained_in_index'), $crawler->filter('#publication-containing-indexes')->text());
         self::assertCount(2, $links);
         self::assertSame('<script>Parent & first</script>', $links->first()->text());
-        self::assertSame('/bookshelf/index/' . $parentId, $links->first()->attr('href'));
-        self::assertSame('/bookshelf/index/' . $otherId, $links->last()->attr('href'));
+        self::assertSame('/bookshelf/' . $parentId, $links->first()->attr('href'));
+        self::assertSame('/bookshelf/' . $otherId, $links->last()->attr('href'));
         self::assertSame('_top', $links->first()->attr('data-turbo-frame'));
         self::assertSame('_top', $links->last()->attr('data-turbo-frame'));
         self::assertCount(0, $crawler->filter('script'));
@@ -301,7 +301,7 @@ final class BookshelfIndexTemplateTest extends KernelTestCase
         self::assertSame('Article & summary', $rows->eq(0)->filter('p')->text());
         self::assertSame('Index title', $rows->eq(1)->filter('strong')->text());
         self::assertSame('Index summary', $rows->eq(1)->filter('p')->text());
-        self::assertSame('/bookshelf/index/' . str_repeat('d', 64), $rows->eq(1)->filter('a')->attr('href'));
+        self::assertSame('/bookshelf/' . str_repeat('d', 64), $rows->eq(1)->filter('a')->attr('href'));
         self::assertCount(0, $rows->eq(0)->filter('a, code'));
         self::assertCount(0, $rows->eq(1)->filter('code'));
         foreach (['article-slug', 'index-slug', str_repeat('c', 64), str_repeat('d', 64), 'reference'] as $identifier) {

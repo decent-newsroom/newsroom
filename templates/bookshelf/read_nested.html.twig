@@ -41,6 +41,7 @@
             {{ book.coordinate in directoryCoordinates ? 'bookshelf.remove_from_my_books'|trans : 'bookshelf.add_to_my_books'|trans }}
         </button>
     {% endif %}
+    {% include 'bookshelf/_containing_indexes.html.twig' with {eventId: readerId, containingIndexes: null, containingIndexesRoute: 'bookshelf_reader_containing_indexes'} only %}
     {% include 'bookshelf/_reader_contents.html.twig' %}
 </section>
 {% endblock %}

@@ -123,7 +123,7 @@ final class BookshelfIndexControllerTest extends TestCase
     public function testRoutesArePublicReadOnlyAndUseExactIdentity(): void
     {
         foreach ([
-            'show' => 'bookshelf_index',
+            'redirectIndex' => 'bookshelf_index',
             'containingIndexes' => 'bookshelf_index_containing_indexes',
             'contents' => 'bookshelf_index_contents',
             'toc' => 'bookshelf_index_toc',
@@ -133,9 +133,25 @@ final class BookshelfIndexControllerTest extends TestCase
             $route = $reflection->getAttributes(Route::class)[0]->newInstance();
             self::assertSame($name, $route->name);
             self::assertSame(['GET'], $route->methods);
-            self::assertSame('[0-9a-f]{64}', $route->requirements['eventId']);
+            self::assertSame($method === 'redirectIndex' ? '[a-fA-F0-9]{64}' : '[0-9a-f]{64}', $route->requirements['eventId']);
             self::assertSame([], $reflection->getAttributes(\Symfony\Component\Security\Http\Attribute\IsGranted::class));
         }
+    }
+
+    public function testLegacyIndexRedirectsToExactReaderId(): void
+    {
+        $controller = $this->controller(renders: false);
+        $router = $this->createMock(\Symfony\Component\Routing\Generator\UrlGeneratorInterface::class);
+        $router->expects(self::once())->method('generate')
+            ->with('bookshelf_read_native_fallback', ['id' => self::ROOT])
+            ->willReturn('/bookshelf/' . self::ROOT);
+        $container = new Container();
+        $container->set('router', $router);
+        $controller->setContainer($container);
+
+        $response = $controller->redirectIndex(self::ROOT);
+        self::assertSame(301, $response->getStatusCode());
+        self::assertSame('/bookshelf/' . self::ROOT, $response->headers->get('Location'));
     }
 
     public function testRootShellDoesNotResolveOrEnrichChildrenAndFragmentPaginatesIndependently(): void
