@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Fix] Render articles without a title instead of failing during Markdown conversion.
 - [Removed] Remove the editorial pending message from home and profile streams.
 - [Fix] Restore relay lookup for missing user profiles and pass along their relay hints.
 - [Removed] Retire the unreleased personal statistics page and its weekly, monthly, and chart endpoints.
