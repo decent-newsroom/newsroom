@@ -278,7 +278,8 @@ Nested-directory traversal and book-content rendering remain out of scope.
 
 ## Configuration
 
-The My Books and continuous-reader lookups do not use a relay fallback.
+The My Books lookup does not use a relay fallback. The continuous reader can
+request missing visible entries from relays through the reader's browser.
 
 ## Limitations
 
@@ -290,4 +291,13 @@ The My Books and continuous-reader lookups do not use a relay fallback.
 # Browser retrieval of missing entries
 
 When a reader opens a book or blog, missing visible references are searched from the browser in a bounded queue. Retrieved events are displayed inline and supported events are submitted to the local event enrichment API. Nested indexes are opened inline after they have been stored. Relay searches can fail or require authentication, and a missing entry retains its fetch control for retry. The Books Elasticsearch index is not updated by this process.
+
+After storage, non-index entries are rendered from a signed, read-only reader
+fragment. The server follows the original index occurrence and rechecks its
+visibility and any pinned event ID. Custom NIPs use Markdown, chapters use the
+reader's AsciiDoc conversion, and articles use their existing Markdown
+projection. The author display uses locally available profile metadata, with a
+shortened npub as its fallback. A failed fragment leaves the retry control in
+place rather than displaying unformatted content. Custom NIP fragments use the
+converter's link-only mode, which escapes raw HTML and renders images as links.
 

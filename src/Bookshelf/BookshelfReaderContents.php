@@ -284,6 +284,17 @@ final readonly class BookshelfReaderContents
         ];
     }
 
+    /** @return array<string, mixed>|null */
+    public function entry(object $source, int $position): ?array
+    {
+        $reference = array_slice($this->references($source), 0, self::MAX_ENTRIES, true)[$position] ?? null;
+        if ($reference === null) {
+            return null;
+        }
+
+        return $this->directEntries([$reference])[0] ?? null;
+    }
+
     /** @param list<array<string, mixed>> $selected @return list<array<string, mixed>> */
     private function directEntries(array $selected): array
     {
@@ -304,6 +315,7 @@ final readonly class BookshelfReaderContents
                 'available' => $event !== null || $article !== null, 'invalid' => $ref['invalid'],
                 'fetchCoordinate' => !$ref['invalid'] && !isset($blocked[$ref['coordinate']]) ? $ref['coordinate'] : null,
                 'fetchPin' => $ref['pin'], 'fetchRelay' => $ref['relay'],
+                'author' => $ref['pubkey'],
                 'content' => $article['content'] ?? ($event !== null && $ref['kind'] === 30041 ? (string) ($event->content ?? '') : null),
                 'id' => $article['id'] ?? $event->id ?? null,
                 'event' => $event !== null && !in_array($ref['kind'], [30023, 30040, 30041], true) ? $event : null,

@@ -33,6 +33,8 @@
                         {% if entry.kind == 30040 and path|length < 5 %}
                             {% set childPath = path|merge([entry.position]) %}
                             {% set childUrl = path('bookshelf_reader_contents', {id: rootId, path: childPath|join('.'), revisions: revisions|join(','), signature: childSignatures[entry.position]}) %}
+                        {% elseif entry.kind != 30040 %}
+                            {% set childUrl = path('bookshelf_reader_entry', {id: rootId, position: entry.position, path: path|join('.'), revisions: revisions|join(','), signature: entrySignatures[entry.position]}) %}
                         {% endif %}
                         {% include 'event/_browser_fetch.html.twig' with {automatic: true, coordinate: entry.fetchCoordinate, pin: entry.fetchPin, relay: entry.fetchRelay, contentUrl: childUrl} only %}
                     {% elseif entry.kind == 30040 %}

@@ -8,6 +8,7 @@ use App\Bookshelf\BookshelfBookPresentation;
 use App\Bookshelf\BookContainingIndexes;
 use App\Bookshelf\BookshelfReaderContents;
 use App\Bookshelf\BookshelfReaderTraversalSigner;
+use App\Util\CommonMark\Converter;
 use AsciiDocConverter;
 use DecentNewsroom\BookshelfBundle\Navigation\BookshelfNavigationTrait;
 use DecentNewsroom\BookshelfBundle\Service\Bookshelf\BookshelfDirectoryService;
@@ -122,6 +123,43 @@ final class BookshelfReadController extends AbstractController
         ], new Response(headers: ['Cache-Control' => 'private, no-store']));
     }
 
+    #[Route('/bookshelf/{id}/entry/{position}', name: 'bookshelf_reader_entry', requirements: ['id' => '[a-fA-F0-9]{64}', 'position' => '0|[1-9][0-9]{0,8}'], methods: ['GET'])]
+    public function entry(
+        string $id,
+        int $position,
+        Request $request,
+        BookshelfReaderContents $readerContents,
+        BookshelfReaderTraversalSigner $signer,
+        AsciiDocConverter $converter,
+        Converter $markdown,
+        LoggerInterface $logger,
+    ): Response {
+        $id = strtolower($id);
+        [$path, $revisions] = $this->requestTraversal($id, $request, $signer, $position);
+        $root = $readerContents->source($id);
+        $source = $root === null ? null : $readerContents->indexAtPath($root, $path, $revisions);
+        $entry = $source === null ? null : $readerContents->entry($source, $position);
+        if ($entry === null || !$entry['available'] || $entry['kind'] === 30040) {
+            throw $this->createNotFoundException();
+        }
+        if ($entry['kind'] === 30041) {
+            $entry['html'] = $this->renderBody($entry['id'], $entry['content'], $readerContents, $converter, $logger);
+        } elseif ($entry['kind'] === 30817 && $entry['event'] !== null) {
+            $content = (string) $entry['event']->content;
+            try {
+                $entry['html'] = $markdown->withLocalRendering(fn (): string => $markdown->convertToHTML($content, 'markdown', 30817, renderMedia: false));
+            } catch (\Throwable $exception) {
+                $logger->warning('Bookshelf event conversion failed.', ['event_id' => $entry['id'], 'exception' => $exception]);
+                $entry['html'] = '<pre>' . htmlspecialchars($content, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</pre>';
+            }
+        }
+
+        return $this->render('bookshelf/_reader_fetched_entry.html.twig', [
+            'entry' => $entry,
+            'headingTag' => $path === [] ? 'h2' : 'h3',
+        ], new Response(headers: ['Cache-Control' => 'private, no-store']));
+    }
+
     /** @return array{list<int>, list<string>} */
     private function requestTraversal(
         string $id,
@@ -180,9 +218,12 @@ final class BookshelfReadController extends AbstractController
         LoggerInterface $logger,
     ): array {
         $contents = $source === null ? null : $readerContents->level($source);
-        $childSignatures = [];
+        $childSignatures = $entrySignatures = [];
         if ($contents !== null) {
             foreach ($contents['entries'] as &$entry) {
+                if (!$entry['available'] && !$entry['invalid']) {
+                    $entrySignatures[$entry['position']] = $signer->signChapter($id, $path, $revisions, $entry['position']);
+                }
                 if ($entry['kind'] === 30040 && !$entry['invalid'] && count($path) < 5) {
                     $childSignatures[$entry['position']] = $signer->sign($id, [...$path, $entry['position']], $revisions);
                 } elseif ($entry['kind'] === 30041 && $entry['available']) {
@@ -199,6 +240,7 @@ final class BookshelfReadController extends AbstractController
             'indexMetadata' => $path === [] || $source === null ? null : $readerContents->indexMetadata($source),
             'revisions' => $revisions,
             'childSignatures' => $childSignatures,
+            'entrySignatures' => $entrySignatures,
             'indexBody' => $source !== null && $indexContent !== ''
                 ? $this->renderBody($source->id, $indexContent, $readerContents, $converter, $logger) : null,
         ];

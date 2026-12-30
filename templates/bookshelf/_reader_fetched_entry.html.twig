@@ -1,0 +1,10 @@
+<header>
+    <{{ headingTag }} class="bookshelf-reader__title bookshelf-reader__title--{{ headingTag }}">{{ entry.title ?: 'event_workspace.preview.untitled'|trans }}</{{ headingTag }}>
+    <p>{{ 'text.by'|trans }} <twig:Molecules:UserFromNpub :ident="entry.author" :refreshOnMiss="false" /></p>
+    {% if entry.summary %}<p>{{ entry.summary }}</p>{% endif %}
+</header>
+{% if entry.html is defined %}
+    <div class="bookshelf-chapter__content" data-controller="utility--katex" data-utility--katex-display-value="true">{{ entry.html|raw }}</div>
+{% elseif entry.event %}
+    {% include 'event/_generic_event_body.html.twig' with {event: entry.event} only %}
+{% endif %}

@@ -537,6 +537,29 @@ async function controllerFixture(fetchEventImpl, upload) {
     return { controller, warnings };
 }
 
+test('Bookshelf replaces a saved event with its formatted reader fragment', async () => {
+    const calls = [];
+    const { controller } = await controllerFixture(async () => {}, async (url) => {
+        calls.push(url);
+        return url === '/api/events/enrich'
+            ? Response.json({ results: [{ status: 'saved' }] })
+            : new Response('<header>Author</header><h1>Citations</h1>', { headers: { 'Content-Type': 'text/html; charset=UTF-8' } });
+    });
+    Object.assign(controller, { automaticValue: true, hasContentUrlValue: true, contentUrlValue: '/bookshelf/entry' });
+    assert.equal(await controller.enrich(makeEvent({ kind: 30817 }), new AbortController()), true);
+    assert.deepEqual(calls, ['/api/events/enrich', '/bookshelf/entry']);
+    assert.equal(controller.resultTarget.innerHTML, '<header>Author</header><h1>Citations</h1>');
+});
+
+test('Bookshelf does not display an unsuccessful reader fragment', async () => {
+    const { controller } = await controllerFixture(async () => {}, async url => url === '/api/events/enrich'
+        ? Response.json({ results: [{ status: 'saved' }] })
+        : new Response('unavailable', { status: 404 }));
+    Object.assign(controller, { automaticValue: true, hasContentUrlValue: true, contentUrlValue: '/bookshelf/entry' });
+    assert.equal(await controller.enrich(makeEvent({ kind: 30817 }), new AbortController()), false);
+    assert.equal(controller.resultTarget.innerHTML, undefined);
+});
+
 test('Reading Nook waits for a click, authorizes the occurrence locally, then fetches and enriches in the browser', async () => {
     const calls = [];
     const event = makeEvent({ kind: 30041, tags: [['d', 'chapter']] });

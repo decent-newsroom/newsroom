@@ -154,9 +154,14 @@ export default class extends Controller {
             if (this.kindsValue.includes(result.event.kind) && !protectedArticle) {
                 const upload = new AbortController();
                 this.upload = upload;
+                if (!this.automaticValue) {
+                    this.enrich(result.event, upload);
+                    return;
+                }
                 const stored = await this.enrich(result.event, upload);
-                if (this.automaticValue && stored && !this.hasContentUrlValue) this.renderEvent(result.event);
-                if (this.automaticValue && !stored) this.statusTarget.textContent = this.labelsValue.failed;
+                if (stored && !this.hasContentUrlValue) this.renderEvent(result.event);
+                if (!stored) this.statusTarget.textContent = this.labelsValue.failed;
+                else this.buttonTarget.hidden = true;
             } else if (this.automaticValue) {
                 this.statusTarget.textContent = this.labelsValue.failed;
             }
@@ -259,7 +264,12 @@ export default class extends Controller {
             }
             if (this.automaticValue && this.hasContentUrlValue && ['saved', 'duplicate'].includes(body.results[0].status)) {
                 const response = await fetch(this.contentUrlValue, { credentials: 'same-origin', cache: 'no-store', signal });
-                if (response.ok && !response.redirected) this.resultTarget.innerHTML = await response.text();
+                if (!response.ok || response.redirected || !response.headers.get('Content-Type')?.toLowerCase().startsWith('text/html')) {
+                    throw new Error('Reader content unavailable');
+                }
+                const html = await response.text();
+                if (!html.trim() || signal.aborted) return false;
+                this.resultTarget.innerHTML = html;
             }
             if (!this.automaticValue && !signal.aborted && event.kind === 1 && ['saved', 'duplicate'].includes(body.results[0].status)) {
                 const preview = await this.readLocalPreview(nip19.noteEncode(event.id), signal);

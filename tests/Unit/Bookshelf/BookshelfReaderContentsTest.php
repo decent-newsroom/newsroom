@@ -17,6 +17,7 @@ use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\EventWorkspace\EventPresentationFactory;
 use App\Service\Graph\RecordIdentityService;
 use App\Service\Nostr\NostrNip19Service;
+use App\Util\CommonMark\Converter;
 use AsciiDocConverter;
 use DecentNewsroom\BookshelfBundle\Contract\DirectoryEventStoreInterface;
 use DecentNewsroom\BookshelfBundle\Service\Bookshelf\BookshelfDirectoryService;
@@ -973,6 +974,54 @@ final class BookshelfReaderContentsTest extends TestCase
         self::assertSame([true, true, false, false], array_column($entries, 'available'));
         self::assertSame('Event body', $entries[0]['event']->content);
         self::assertNull($entries[3]['event']);
+    }
+
+    public function testFetchedCustomNipUsesSignedOccurrenceAndMarkdownRenderer(): void
+    {
+        $pubkey = str_repeat('a', 64);
+        $coordinate = "30817:$pubkey:citations";
+        $target = $this->entity($this->event('c', $pubkey, 30817, 'citations', [['title', 'Citations']], '# Citations'));
+        $root = $this->entity($this->event('b', $pubkey, 30040, 'book', [['a', $coordinate, '', $target->getId()]]));
+        $events = $this->createStub(EventRepository::class);
+        $events->method('findByIds')->willReturnCallback(static fn (array $ids): array =>
+            in_array($root->getId(), $ids, true) ? [$root->getId() => $root] : [$target->getId() => $target]);
+        $logger = $this->createStub(LoggerInterface::class);
+        $reader = new BookshelfReaderContents($events, $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->createStub(HiddenCoordinateRepository::class), $logger, $this->createStub(BookshelfIndex::class));
+        $signer = new BookshelfReaderTraversalSigner('test-secret');
+        $twig = $this->createMock(Environment::class);
+        $twig->expects(self::once())->method('render')->willReturnCallback(static function (string $template, array $parameters) use ($pubkey): string {
+            self::assertSame('bookshelf/_reader_fetched_entry.html.twig', $template);
+            self::assertSame($pubkey, $parameters['entry']['author']);
+            self::assertSame('<h1>Citations</h1>', $parameters['entry']['html']);
+            return 'formatted';
+        });
+        $container = new Container();
+        $container->set('twig', $twig);
+        $controller = new BookshelfReadController();
+        $controller->setContainer($container);
+        $markdown = $this->createMock(Converter::class);
+        $markdown->method('withLocalRendering')->willReturnCallback(static fn (callable $render): string => $render());
+        $markdown->expects(self::once())->method('convertToHTML')->with('# Citations', 'markdown', 30817, null, false)->willReturn('<h1>Citations</h1>');
+        $request = new Request(['signature' => $signer->signChapter($root->getId(), [], [], 1)]);
+        $response = $controller->entry($root->getId(), 1, $request, $reader, $signer,
+            $this->createStub(AsciiDocConverter::class), $markdown, $logger);
+        self::assertSame('formatted', $response->getContent());
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+    }
+
+    public function testFetchedEntryRejectsMismatchedPinnedEvent(): void
+    {
+        $pubkey = str_repeat('a', 64);
+        $root = $this->event('b', $pubkey, 30040, 'book', [['a', "30817:$pubkey:citations", '', str_repeat('c', 64)]]);
+        $different = $this->entity($this->event('c', $pubkey, 30817, 'different', [], 'Wrong content'));
+        $events = $this->createStub(EventRepository::class);
+        $events->method('findByIds')->willReturn([$different->getId() => $different]);
+        $reader = new BookshelfReaderContents($events, $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->createStub(HiddenCoordinateRepository::class), $this->createStub(LoggerInterface::class),
+            $this->createStub(BookshelfIndex::class));
+
+        self::assertFalse($reader->entry((object) $root->toArray(), 1)['available']);
     }
 
     public function testTraversalStopsAtSixLevels(): void
