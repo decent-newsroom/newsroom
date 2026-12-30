@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Fix] Fetch missing events from their authors' stored write relays, discovering absent relay lists through profiles.nostr1.com.
 - [Removed] Retire kind 24 feedback submission and its administration page.
 - [Fix] Render browser-fetched Bookshelf content with its proper formatting and author profile instead of raw event text.
 - [Fix] Fetch missing Bookshelf entries in the browser, display them inline, and add supported events to the local database.

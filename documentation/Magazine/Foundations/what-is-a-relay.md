@@ -20,6 +20,6 @@ A write relay is a likely place to find articles by the author. A read relay is 
 
 ## Interpreting an empty result
 
-Decent Newsroom can display articles it has already indexed locally. When the application offers **Fetch** for a missing public article, the reader can ask the browser to search a limited set of relays. If the initial search fails, the browser can look for the author's relay list and try additional write relays.
+Decent Newsroom can display articles it has already indexed locally. In the version under development, when the application offers **Fetch** for a missing public article, the reader can ask the browser to search a limited set of relays. It uses the author's locally stored relay list when available. Otherwise, it asks a profile relay for that list before looking for the article on the author's write relays and any relays suggested by the article's address.
 
 A completed search with no matches and an interrupted connection provide different evidence. In the first case, the relay returned no event matching the request. In the second, the reader may never have received a complete answer. A useful report of a missing article includes its address, the relays consulted if known, and which of these outcomes the reader observed.

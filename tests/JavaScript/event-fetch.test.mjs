@@ -12,7 +12,7 @@ const makeEvent = (overrides = {}) => ({
     sig: 'c'.repeat(128), ...overrides,
 });
 
-async function utilityFixture({ decoded = { type: 'note', data: id }, onSend, signer, timers = { setTimeout, clearTimeout } } = {}) {
+async function utilityFixture({ decoded = { type: 'note', data: id }, onSend, signer, storedRelays = [], timers = { setTimeout, clearTimeout } } = {}) {
     const sockets = [];
     class Socket {
         constructor(url) {
@@ -24,7 +24,8 @@ async function utilityFixture({ decoded = { type: 'note', data: id }, onSend, si
         close() { this.closed = true; }
         receive(frame) { this.onmessage?.({ data: JSON.stringify(frame) }); }
     }
-    const context = createContext({ URL, WebSocket: Socket, AbortController, ...timers, console });
+    const context = createContext({ URL, WebSocket: Socket, AbortController, ...timers, console,
+        fetch: async () => ({ ok: true, redirected: false, json: async () => ({ relays: storedRelays }) }) });
     const dependencies = {
         'nostr-tools': {
             nip19: { decode: () => decoded },
@@ -68,8 +69,8 @@ test('rejects private relay hints, deduplicates and bounds fanout', async () => 
 });
 
 test('exact ID completes immediately when another relay does not respond', async () => {
-    const fixture = await utilityFixture({ onSend: (socket, frame) => {
-        if (socket.url.includes('primal')) queueMicrotask(() => socket.receive(['EVENT', frame[1], makeEvent()]));
+    const fixture = await utilityFixture({ decoded: { type: 'nevent', data: { id, relays: ['wss://fast.example.org', 'wss://slow.example.org'] } }, onSend: (socket, frame) => {
+        if (socket.url.includes('fast.example')) queueMicrotask(() => socket.receive(['EVENT', frame[1], makeEvent()]));
     } });
     const result = await fixture.api.fetchEvent('ref', new AbortController().signal);
     assert.equal(result.status, 'found');
@@ -162,14 +163,40 @@ test('raw article coordinates preserve empty and long literal identifiers', asyn
         const result = await fixture.api.fetchEvent(`30023:${author}:${identifier}`, new AbortController().signal);
         assert.equal(result.status, 'found');
         assert.equal(result.event.tags[0][1], identifier);
-        assert.equal(fixture.sockets.length, 2);
+        assert.equal(fixture.sockets.length, 1);
     }
 });
 
-test('a hintless article miss retries the exact address on the newest verified NIP-65 write relays', async () => {
+test('locally stored author write relays are used for any addressable kind', async () => {
+    const fixture = await utilityFixture({
+        decoded: { type: 'naddr', data: { kind: 30817, pubkey: author, identifier: 'citations', relays: ['wss://hint.example.org'] } },
+        storedRelays: ['wss://author.example.org', 'wss://author.example.org/', 'ws://insecure.example.org'],
+        onSend: (socket, [, sub, filter]) => queueMicrotask(() => {
+            assert.deepEqual(filter, { kinds: [30817], authors: [author], '#d': ['citations'], limit: 50 });
+            socket.receive(['EOSE', sub]);
+        }),
+    });
+    assert.equal((await fixture.api.fetchEvent('ref', new AbortController().signal)).status, 'empty');
+    assert.deepEqual(fixture.sockets.map(s => s.url), ['wss://author.example.org/', 'wss://hint.example.org/']);
+});
+
+test('an exact event ID uses the supplied author without weakening the ID filter', async () => {
+    const fixture = await utilityFixture({ storedRelays: ['wss://author.example.org'],
+        onSend: (socket, [, sub, filter]) => queueMicrotask(() => {
+            assert.deepEqual(filter, { ids: [id], limit: 1 });
+            socket.receive(['EVENT', sub, makeEvent()]);
+        }),
+    });
+    const result = await fixture.api.fetchEvent('ref', new AbortController().signal, author);
+    assert.equal(result.status, 'found');
+    assert.deepEqual(fixture.sockets.map(s => s.url), ['wss://author.example.org/']);
+});
+
+test('a missing local relay list is discovered on profiles.nostr1.com', async () => {
     const identifier = ' Article:with spaces ';
     const fixture = await utilityFixture({
         decoded: { type: 'naddr', data: { kind: 30023, pubkey: author, identifier, relays: [] } },
+        storedRelays: null,
         onSend: (socket, [, sub, filter]) => queueMicrotask(() => {
             if (filter.kinds[0] === 10002) {
                 assert.deepEqual(filter, { kinds: [10002], authors: [author], limit: 1 });
@@ -178,7 +205,7 @@ test('a hintless article miss retries the exact address on the newest verified N
                     socket.receive(['EVENT', sub, { ...list, created_at: 20, ...bad }]);
                 }
                 socket.receive(['EVENT', sub, list]);
-                if (socket.url.includes('primal')) {
+                if (socket.url.includes('profiles.nostr1.com')) {
                     socket.receive(['EVENT', sub, { ...list, created_at: 11, tags: [
                         ['r', 'wss://author.example.org', 'write'], ['r', 'wss://both.example.org'],
                     ] }]);
@@ -196,20 +223,20 @@ test('a hintless article miss retries the exact address on the newest verified N
     assert.equal(result.status, 'found');
     assert.equal(result.event.kind, 30023);
     assert.equal(result.event.tags[0][1], identifier);
-    const defaults = ['wss://relay.primal.net/', 'wss://relay.decentnewsroom.com/'];
     assert.deepEqual(fixture.sockets.map(s => s.url), [
-        ...defaults, ...defaults, 'wss://author.example.org/', 'wss://both.example.org/',
+        'wss://profiles.nostr1.com/', 'wss://author.example.org/', 'wss://both.example.org/',
     ]);
     assert.ok(fixture.sockets.every(s => s.closed));
 });
 
-test('article fallback skips read-only, unsafe, duplicate and visited relays before applying the cap', async () => {
+test('discovered relay lists skip read-only, unsafe and duplicate relays and respect the cap', async () => {
     const fixture = await utilityFixture({
         decoded: { type: 'naddr', data: { kind: 30023, pubkey: author, identifier: 'abc', relays: ['wss://hint.example.org'] } },
+        storedRelays: null,
         onSend: (socket, [, sub, filter]) => queueMicrotask(() => {
             if (filter.kinds[0] === 10002) {
                 socket.receive(['EVENT', sub, makeEvent({ kind: 10002, tags: [
-                    ['r', 'wss://hint.example.org/'], ['r', 'wss://relay.primal.net'], ['r', 'wss://127.0.0.1'],
+                    ['r', 'wss://hint.example.org/'], ['r', 'wss://127.0.0.1'],
                     ['r', 'ws://insecure.example.org'], ['r', 'wss://read.example.org', 'read'],
                     ['r', 'wss://unknown.example.org', 'other'], ['p', 'wss://other.example.org'],
                     ['r', 'wss://one.example.org'], ['r', 'wss://ONE.example.org/', 'write'],
@@ -222,16 +249,15 @@ test('article fallback skips read-only, unsafe, duplicate and visited relays bef
     });
     const result = await fixture.api.fetchEvent('ref', new AbortController().signal);
     assert.equal(result.status, 'empty');
-    const defaults = ['wss://relay.primal.net/', 'wss://relay.decentnewsroom.com/'];
     assert.deepEqual(fixture.sockets.map(s => s.url), [
-        'wss://hint.example.org/', ...defaults, ...defaults,
-        'wss://one.example.org/', 'wss://two.example.org/', 'wss://three.example.org/', 'wss://four.example.org/',
+        'wss://profiles.nostr1.com/', 'wss://hint.example.org/',
+        'wss://one.example.org/', 'wss://two.example.org/', 'wss://three.example.org/',
     ]);
 });
 
-test('discovery only runs for public article misses and never returns relay metadata as content', async () => {
-    for (const [ref, count] of [['ref', 2], [`30024:${author}:draft`, 2], [`30023:${author}:article`, 4]]) {
-        const fixture = await utilityFixture({ onSend: (socket, [, sub, filter]) => queueMicrotask(() => {
+test('discovery works for all author-scoped addresses and never returns relay metadata as content', async () => {
+    for (const [ref, count] of [['ref', 1], [`30024:${author}:draft`, 2], [`30023:${author}:article`, 2]]) {
+        const fixture = await utilityFixture({ storedRelays: null, onSend: (socket, [, sub, filter]) => queueMicrotask(() => {
             if (filter.kinds?.[0] === 10002) {
                 socket.receive(['EVENT', sub, makeEvent({ kind: 10002, tags: [['r', 'wss://reader.example.org', 'read']] })]);
             }
@@ -248,26 +274,31 @@ test('cancellation and timeouts during NIP-65 discovery close sockets and preser
     for (const status of ['aborted', 'failed']) {
         const abort = new AbortController();
         const timers = fakeTimers();
-        const fixture = await utilityFixture({ timers, onSend: (socket, [, sub, filter]) => {
+        const fixture = await utilityFixture({ timers, storedRelays: null, onSend: (socket, [, sub, filter]) => {
             if (filter.kinds[0] === 30023) queueMicrotask(() => socket.receive(['EOSE', sub]));
         } });
         const pending = fixture.api.fetchEvent(`30023:${author}:article`, abort.signal);
         await new Promise(resolve => setImmediate(resolve));
-        assert.equal(fixture.sockets.length, 4);
+        assert.equal(fixture.sockets.length, 1);
         if (status === 'aborted') abort.abort();
         else timers.advance(15000);
+        if (status === 'failed') {
+            await new Promise(resolve => setImmediate(resolve));
+            timers.advance(15000);
+        }
         assert.equal((await pending).status, status);
         assert.ok(fixture.sockets.every(s => s.closed));
     }
 });
 
-test('article fallback shares the two-prompt AUTH budget with the initial lookup', async () => {
+test('discovery shares the two-prompt AUTH budget with the target lookup', async () => {
     let prompts = 0;
     const fixture = await utilityFixture({
+        storedRelays: null,
         signer: { getPublicKey: async () => { prompts++; throw new Error('Declined'); } },
         onSend: (socket, [, sub, filter]) => queueMicrotask(() => {
             if (filter.kinds[0] === 10002) {
-                socket.receive(['EVENT', sub, makeEvent({ kind: 10002, tags: [['r', 'wss://author.example.org']] })]);
+                socket.receive(['EVENT', sub, makeEvent({ kind: 10002, tags: [['r', 'wss://author.example.org'], ['r', 'wss://second.example.org']] })]);
                 socket.receive(['EOSE', sub]);
             } else {
                 socket.receive(['AUTH', 'challenge']);
@@ -276,7 +307,7 @@ test('article fallback shares the two-prompt AUTH budget with the initial lookup
         }),
     });
     assert.equal((await fixture.api.fetchEvent(`30023:${author}:article`, new AbortController().signal)).status, 'auth');
-    assert.equal(fixture.sockets.length, 5);
+    assert.equal(fixture.sockets.length, 3);
     assert.equal(prompts, 2);
 });
 
@@ -429,7 +460,7 @@ test('slow remote signer approval gets its own deadline and authenticated reads 
             signEvent: event => new Promise(resolve => { approve = () => resolve(makeEvent(event)); }),
         },
         onSend: (socket, frame) => {
-            if (!socket.url.includes('primal')) {
+            if (!socket.url.includes('decentnewsroom')) {
                 queueMicrotask(() => socket.receive(['EOSE', frame[1]]));
             } else if (frame[0] === 'AUTH') {
                 authenticatedSocket = socket;
@@ -563,8 +594,8 @@ test('Bookshelf does not display an unsuccessful reader fragment', async () => {
 test('Reading Nook waits for a click, authorizes the occurrence locally, then fetches and enriches in the browser', async () => {
     const calls = [];
     const event = makeEvent({ kind: 30041, tags: [['d', 'chapter']] });
-    const fixture = await controllerFixture(async identifier => {
-        calls.push(['relay', identifier]);
+    const fixture = await controllerFixture(async (identifier, _signal, pubkey) => {
+        calls.push(['relay', identifier, pubkey]);
         return { status: 'found', event };
     }, async (url, options) => {
         calls.push([url, options]);
@@ -578,6 +609,7 @@ test('Reading Nook waits for a click, authorizes the occurrence locally, then fe
     assert.deepEqual(calls.map(call => call[0]), ['/nook?prepare=1', 'relay', '/api/events/enrich']);
     assert.equal(calls[0][1].cache, 'no-store');
     assert.equal(calls[1][1], 'pinned-note');
+    assert.equal(calls[1][2], author);
     assert.equal(fixture.controller.statusTarget.textContent, '');
 });
 

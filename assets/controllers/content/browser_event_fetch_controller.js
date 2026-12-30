@@ -139,7 +139,7 @@ export default class extends Controller {
                 }
             }
             if (this.operation !== operation || operation.signal.aborted) return;
-            const result = await fetchEvent(identifier, operation.signal);
+            const result = await fetchEvent(identifier, operation.signal, coordinate?.pubkey);
             if (this.operation !== operation || operation.signal.aborted) return;
             if (result.status !== 'found') {
                 this.statusTarget.textContent = this.labelsValue[result.status] || this.labelsValue.failed;

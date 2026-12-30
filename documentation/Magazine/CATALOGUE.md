@@ -52,6 +52,7 @@ Use this page to prepare and maintain the [magazine](README.md). Only the linked
 - **Proposed slug** — `what-is-a-relay`
 - **Status** — Draft
 - **Edition** — Unpublished
+- **Release dependency** — Author relay selection described in the version under development.
 - **Checked** — 2026-12-17
 - **Sources** — [Protocol messages and filters](../NIP/01.md), [relay list metadata](../NIP/65.md), [browser retrieval](../Reader/async-event-fetch.md), [fetch implementation](../../assets/controllers/content/event_fetch.js) and [relay selection tests](../../tests/JavaScript/event-fetch.test.mjs).
 

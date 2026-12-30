@@ -1,7 +1,8 @@
 import { getEventHash, nip19, verifyEvent } from 'nostr-tools';
 import { getSigner } from '../nostr/signer_manager.js';
 
-const FALLBACK_RELAYS = ['wss://relay.primal.net', 'wss://relay.decentnewsroom.com'].map(normalizeRelay).filter(Boolean);
+const FALLBACK_RELAYS = ['wss://relay.decentnewsroom.com'].map(normalizeRelay).filter(Boolean);
+const PROFILE_RELAY = normalizeRelay('wss://profiles.nostr1.com');
 const RELAY_LIST_KIND = 10002;
 const MAX_RELAYS = 4;
 const MAX_EVENTS = 50;
@@ -34,7 +35,7 @@ export function decodeTarget(identifier) {
         return { id: data, relays: [] };
     }
     if (type === 'nevent' && data && HEX.test(data.id)) {
-        return { id: data.id, relays: data.relays || [] };
+        return { id: data.id, pubkey: HEX.test(data.author || '') ? data.author : null, relays: data.relays || [] };
     }
     if (type === 'naddr' && data && HEX.test(data.pubkey)
         && Number.isSafeInteger(data.kind) && typeof data.identifier === 'string') {
@@ -215,19 +216,33 @@ function writeRelays(tags, tried) {
     return [...relays];
 }
 
-export async function fetchEvent(identifier, signal) {
+export async function fetchEvent(identifier, signal, authorPubkey = null) {
     const target = decodeTarget(identifier);
     const hints = Array.isArray(target.relays) ? target.relays.map(normalizeRelay).filter(Boolean) : [];
-    const relays = [...new Set([...hints, ...FALLBACK_RELAYS])].slice(0, MAX_RELAYS);
     const budget = { prompts: 0 };
-    const first = await searchRelays(target, relays, signal, budget);
-    if (target.kind !== 30023 || first.status === 'found' || first.status === 'aborted') return first;
-
-    // NIP-65 is replaceable by author alone. Only retry the original coordinate on new write relays.
-    const list = await searchRelays({ relayList: true, pubkey: target.pubkey }, FALLBACK_RELAYS, signal, budget);
-    if (list.status !== 'found') return missResult([first, list]);
-    const additional = writeRelays(list.event.tags, relays);
-    if (!additional.length) return first;
-    const retry = await searchRelays(target, additional, signal, budget);
-    return retry.status === 'found' ? retry : missResult([first, retry]);
+    const author = HEX.test(authorPubkey || '') ? authorPubkey : target.pubkey;
+    let authorRelays = null;
+    let discovery = null;
+    if (author) {
+        try {
+            const response = await fetch('/api/events/author-relays/' + author, {
+                credentials: 'same-origin', cache: 'no-store', signal, headers: { Accept: 'application/json' },
+            });
+            if (response.ok && !response.redirected) {
+                const body = await response.json();
+                if (Array.isArray(body.relays)) authorRelays = body.relays.map(normalizeRelay).filter(Boolean);
+            }
+        } catch (error) {
+            if (signal.aborted) return { status: 'aborted' };
+        }
+        if (authorRelays === null) {
+            discovery = await searchRelays({ relayList: true, pubkey: author }, [PROFILE_RELAY], signal, budget);
+            if (discovery.status === 'aborted') return discovery;
+            authorRelays = discovery.status === 'found' ? writeRelays(discovery.event.tags, []) : [];
+        }
+    }
+    const relays = [...new Set([...(authorRelays || []), ...hints])].slice(0, MAX_RELAYS);
+    const result = await searchRelays(target, relays.length ? relays : FALLBACK_RELAYS, signal, budget);
+    return result.status === 'empty' && discovery && discovery.status !== 'found'
+        ? missResult([result, discovery]) : result;
 }

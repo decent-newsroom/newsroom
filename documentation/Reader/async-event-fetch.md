@@ -17,17 +17,19 @@ Public article URLs with a known author and identifier show the action on the
 links can reach the same page when their category identifies the public article.
 An article slug by itself cannot identify a Nostr event.
 
-The browser first tries up to four distinct public `wss://` relays, taking
-address hints first and filling open slots with `relay.primal.net` and
-`relay.decentnewsroom.com`. If a public article coordinate (kind `30023`)
-returns no verified match, it asks those two default relays for the author's
-[NIP-65 relay list](../NIP/65.md). It selects the newest verified kind `10002`
-event by that author and retries the same kind, author and exact identifier on
-up to four untried write or unmarked relays. Read-only entries are skipped.
-This extra lookup is limited to article coordinates. Exact event IDs and drafts
-keep their original lookup. All rounds share a two-prompt authentication limit
-and stop when the reader leaves the page. A missing relay list or an author
-whose relays no longer hold the article can still leave the search empty.
+When the author is known, the browser checks the server's local copy of their
+[NIP-65 relay list](../NIP/65.md), including a newer locally stored signed
+kind `10002` event when one is available and verifies successfully. If none is stored, the browser queries
+`wss://profiles.nostr1.com` for the author's newest verified kind `10002`
+event. It searches up to four distinct public `wss://` relays, taking the
+author's write or unmarked relays first and then address hints. Read-only
+entries are skipped. The same selection applies to all supported kinds and to
+exact IDs when their author is known; exact IDs are still matched exactly.
+If no usable hint or author relay is available, the project relay is used.
+An ID without an author uses its hints or the project relay. Discovery and
+content requests share a two-prompt authentication limit and stop when the
+reader leaves the page. A missing list or relays that no longer hold the event
+can still leave the search empty.
 
 Reading Nook missing article, index, and chapter TOC occurrences reuse this
 browser fetcher through an explicit Fetch button. A local-only preparation GET
@@ -78,8 +80,9 @@ provenance for Essayist access. Requests are throttled to one per client IP per
 second. A Redis throttle failure is logged and the best-effort upload proceeds.
 
 Relay connections, verification and waiting are moved to the browser; database
-and projection work still happen on the server. Fetching is user-triggered,
-bounded and cancelled when its controller disconnects. NIP-42 challenges use
+and projection work still happen on the server. Fetching is user-triggered in
+the surfaces described above, and automatic for missing Bookshelf reader
+entries. It is bounded and cancelled when its controller disconnects. NIP-42 challenges use
 the existing browser signer; private keys are never posted with events. A
 browser relay connection reveals the client's IP and request to that relay.
 No-result status means only that this bounded search returned no matching
