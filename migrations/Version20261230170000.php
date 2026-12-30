@@ -16,7 +16,7 @@ final class Version20261230170000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->addSql("UPDATE app_user SET roles = (roles::jsonb - 'ROLE_RSS')::json WHERE roles::jsonb ? 'ROLE_RSS'");
+        $this->addSql("UPDATE app_user SET roles = (roles::jsonb - 'ROLE_RSS')::json WHERE jsonb_exists(roles::jsonb, 'ROLE_RSS')");
     }
 
     public function down(Schema $schema): void
