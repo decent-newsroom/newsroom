@@ -20,7 +20,7 @@
             </div>
             <h2><a href="{{ href }}" data-turbo-frame="_top">{{ title }}</a></h2>
             {% if item.summary|default(item.description|default('')) %}
-                <p class="lede">{{ item.summary|default(item.description|default('')) }}</p>
+                <p class="lede line-clamp-5">{{ item.summary|default(item.description|default('')) }}</p>
             {% endif %}
             {% if row.type == 'follow_pack' %}
                 <p class="metadata">{{ item.memberCount }} {{ 'followPacks.writers'|trans }}</p>
