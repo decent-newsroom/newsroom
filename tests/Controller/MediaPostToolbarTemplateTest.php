@@ -34,7 +34,7 @@ final class MediaPostToolbarTemplateTest extends KernelTestCase
         $request->setSession(new Session(new MockArraySessionStorage()));
         $container->get(RequestStack::class)->push($request);
         $mediaUrl = $kind === 20 ? 'https://media.test/post.jpg' : 'https://media.test/post.mp4';
-        $tags = [['imeta', 'url ' . $mediaUrl, 'm ' . ($kind === 20 ? 'image/jpeg' : 'video/mp4')]];
+        $tags = [['imeta', 'url ' . $mediaUrl, 'm ' . ($kind === 20 ? 'image/jpeg' : 'video/mp4')], ['t', 'photography']];
         if ($dTag !== null) {
             $tags[] = ['d', $dTag];
         }
@@ -49,8 +49,9 @@ final class MediaPostToolbarTemplateTest extends KernelTestCase
         ]));
 
         self::assertCount(1, $crawler->filter($kind === 20 ? '.picture-event img' : '.video-event video[controls] source'));
+        self::assertCount(0, $crawler->filter('.event-meta-block'));
         self::assertCount(1, $crawler->filter('turbo-frame#event-discussion[loading="lazy"]'));
-        $form = $crawler->filter('details.comment-form-toggle form');
+        $form = $crawler->filter($interactive ? '#media-comment-composer[hidden] form' : 'details.comment-form-toggle form');
         $root = json_decode($form->attr('data-nostr--nostr-comment-root'), true, flags: JSON_THROW_ON_ERROR);
         self::assertSame($coordinate === null ? 'E' : 'A', $root['tag']);
         self::assertSame($coordinate ?? $id, $root['value']);
@@ -60,10 +61,10 @@ final class MediaPostToolbarTemplateTest extends KernelTestCase
             self::assertSame($id, $toolbar->attr('data-ui--article-social-actions-event-id-value'));
             self::assertSame((string) $kind, $toolbar->attr('data-ui--article-social-actions-article-kind-value'));
             self::assertSame($coordinate, $toolbar->attr('data-ui--article-social-actions-coordinate-value'));
-            self::assertSame('/api/reactions/current?eventId=' . $id, $toolbar->attr('data-ui--article-social-actions-reaction-fetch-url-value'));
+            self::assertStringEndsWith('/api/reactions/current?eventId=' . $id, $toolbar->attr('data-ui--article-social-actions-reaction-fetch-url-value'));
             self::assertStringEndsWith('/e/' . (new NostrNip19Service())->encodeNote($id), $toolbar->attr('data-ui--article-social-actions-canonical-url-value'));
-            self::assertCount(1, $toolbar->filter('[aria-controls="media-comment-form"]'));
-            self::assertCount(1, $crawler->filter('#media-comment-form'));
+            self::assertCount(1, $toolbar->filter('[aria-controls="media-comment-composer"]'));
+            self::assertCount(0, $crawler->filter('details.comment-form-toggle'));
             self::assertStringContainsString($id, $toolbar->filter('.tip-button-component')->attr('data-live-props-value'));
         }
     }

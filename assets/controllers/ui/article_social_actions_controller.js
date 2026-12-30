@@ -46,6 +46,7 @@ export default class extends Controller {
     }
 
     if (formSection) {
+      formSection.hidden = false;
       formSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
       const focusable = formSection.querySelector('textarea, input, [contenteditable="true"], button');
       if (focusable) {

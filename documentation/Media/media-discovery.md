@@ -58,6 +58,7 @@ bar used on articles and highlights. Readers can open the comment composer,
 like, repost, bookmark, share the permalink, or tip the author when payment
 details are available. The bar appears once on the post, including posts with
 multiple images. Gallery tiles can load without fetching interaction counts.
+The comment composer stays hidden until the reader selects the comment action.
 
 The bar supports picture events (kind 20), videos and short videos (kinds 21
 and 22), and addressable videos (kinds 34235 and 34236). Likes and reposts
