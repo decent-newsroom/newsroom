@@ -78,7 +78,7 @@ class UpdateProfileProjectionHandler
             }
 
             // Update metadata facet from Redis
-            $updated = $this->updateMetadataFacet($user, $pubkeyHex);
+            $updated = $this->updateMetadataFacet($user, $pubkeyHex, $message->getRelayHints());
 
             // Update relay list facet from Redis
             $updated = $this->updateRelayListFacet($user, $pubkeyHex) || $updated;
@@ -138,7 +138,7 @@ class UpdateProfileProjectionHandler
      * Sets `lastMetadataRefresh` on every successful pass (including DB-only
      * and relay-miss outcomes) so the debounce engages on the next dispatch.
      */
-    private function updateMetadataFacet(User $user, string $pubkeyHex): bool
+    private function updateMetadataFacet(User $user, string $pubkeyHex, array $relayHints): bool
     {
         // ── 1. Debounce ────────────────────────────────────────────────
         $lastRefresh = $user->getLastMetadataRefresh();
@@ -169,7 +169,7 @@ class UpdateProfileProjectionHandler
 
             try {
                 set_time_limit($timeoutSeconds + 5);
-                $rawEvent = $this->nostrClient->getPubkeyMetadata($pubkeyHex, $message->getRelayHints());
+                $rawEvent = $this->nostrClient->getPubkeyMetadata($pubkeyHex, $relayHints);
             } catch (\Exception $relayException) {
                 $this->logger->debug('Relay fetch failed for metadata', [
                     'pubkey' => substr($pubkeyHex, 0, 8) . '...',

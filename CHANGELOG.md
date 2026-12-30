@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Fix] Restore relay lookup for missing user profiles and pass along their relay hints.
 - [Removed] Retire the unreleased personal statistics page and its weekly, monthly, and chart endpoints.
 - [Removed] Retire the admin magazines list and its associated editing, visibility, and index-deletion controls.
 - [Removed] Retire RSS and Atom article imports, their administration, and RSS manager permissions.
