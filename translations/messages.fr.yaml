@@ -49,7 +49,6 @@ content_stream:
     refresh: 'Actualiser le fil'
     new_content: 'De nouveaux contenus sont disponibles. Actualisez le fil quand vous le souhaitez.'
     error: 'Le fil ne peut pas être chargé. Utilisez Actualiser le fil pour réessayer.'
-    editorial_pending: 'Les publications et collections ne sont pas encore disponibles ici ou peuvent être obsolètes. Les autres œuvres disponibles sont affichées ci-dessous.'
     empty_title: 'Aucun contenu pour le moment'
     empty_description: 'Aucun contenu disponible dans ce fil. Revenez après la synchronisation.'
     context_title: 'Gardez le contexte à portée de main'

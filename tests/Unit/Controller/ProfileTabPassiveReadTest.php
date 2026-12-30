@@ -161,7 +161,6 @@ final class ProfileTabPassiveReadTest extends TestCase
 
         $parameters = $controller->parameters;
         self::assertSame('profile/author-tabs.html.twig', $controller->view);
-        self::assertSame(in_array($state, ['cold', 'stale'], true), $parameters['editorialPending']);
         self::assertCount(3, $parameters['followPackMembers']);
         self::assertSame(['Cached member', 'Database member'], array_values(array_intersect(
             $this->sortedNames($parameters['followPackMembers']), ['Cached member', 'Database member'],

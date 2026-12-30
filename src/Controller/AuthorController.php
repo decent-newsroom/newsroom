@@ -1082,7 +1082,6 @@ class AuthorController extends AbstractController
         return [
             'rows' => iterator_to_array($pager->getCurrentPageResults()),
             'pager' => $pager,
-            'editorialPending' => !$overview['isCached'] || $overview['isStale'],
             'featuredRows' => $featuredContent->load($editorial),
         ];
     }

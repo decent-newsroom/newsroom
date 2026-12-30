@@ -49,7 +49,6 @@ content_stream:
     refresh: 'Feed aktualisieren'
     new_content: 'Neue Inhalte sind verfügbar. Aktualisiere den Feed, wenn du bereit bist.'
     error: 'Der Feed konnte nicht geladen werden. Versuche es mit Feed aktualisieren erneut.'
-    editorial_pending: 'Publikationen und Sammlungen sind hier noch nicht verfügbar oder möglicherweise veraltet. Andere verfügbare Werke stehen unten.'
     empty_title: 'Noch keine Inhalte'
     empty_description: 'Dieser Feed enthält noch keine verfügbaren Inhalte. Schau nach der Synchronisierung erneut vorbei.'
     context_title: 'Den Zusammenhang bewahren'

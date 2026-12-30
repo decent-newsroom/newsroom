@@ -126,7 +126,6 @@ class HomeFeedController extends AbstractController
             'feedBreaks' => $recommendations->positionBreaks($featuredPeople['members'] ?? [], count($pageRows)),
             'pager' => $pager,
             'authorsMetadata' => $authorsMetadata,
-            'editorialPending' => $featured === null || $publications === null,
         ];
         $homeRoute = $request->attributes->get('_route') === 'home';
         $fullPage = $homeRoute && $request->headers->get('Turbo-Frame') !== 'home-stream-content';

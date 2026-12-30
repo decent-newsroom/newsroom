@@ -111,8 +111,7 @@
 .stream-search label,
 .content-stream__type,
 .stream-heading button,
-.stream-pagination,
-.stream-pending {
+.stream-pagination {
     font-family: var(--font-family-sans, system-ui, sans-serif);
     font-size: 0.875rem;
 }
@@ -244,8 +243,7 @@
     min-height: 44px;
 }
 
-.stream-empty,
-.stream-pending {
+.stream-empty {
     padding-block: var(--spacing-5);
 }
 

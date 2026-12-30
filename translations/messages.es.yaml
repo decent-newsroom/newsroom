@@ -49,7 +49,6 @@ content_stream:
     refresh: 'Actualizar feed'
     new_content: 'Hay contenido nuevo. Actualiza el feed cuando quieras.'
     error: 'No se pudo cargar el feed. Usa Actualizar feed para intentarlo de nuevo.'
-    editorial_pending: 'Los datos de publicaciones y colecciones aún no están disponibles aquí o pueden estar desactualizados. Abajo se muestran otras obras disponibles.'
     empty_title: 'Aún no hay contenido'
     empty_description: 'Aún no hay contenido disponible en este feed. Vuelve después de la sincronización.'
     context_title: 'Conserva el contexto'

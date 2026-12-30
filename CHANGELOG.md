@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Removed] Remove the editorial pending message from home and profile streams.
 - [Fix] Restore relay lookup for missing user profiles and pass along their relay hints.
 - [Removed] Retire the unreleased personal statistics page and its weekly, monthly, and chart endpoints.
 - [Removed] Retire the admin magazines list and its associated editing, visibility, and index-deletion controls.

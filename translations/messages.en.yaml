@@ -49,7 +49,6 @@ content_stream:
     refresh: 'Refresh stream'
     new_content: 'New content is available. Refresh the stream when you are ready.'
     error: 'The stream could not be loaded. Use Refresh stream to try again.'
-    editorial_pending: 'Publication and collection details are not available locally yet or may be out of date. Other available work is shown below.'
     empty_title: 'No content here yet'
     empty_description: 'Nothing is available in this stream yet. Check back after content has synced.'
     context_title: 'Keep the context close'

@@ -143,7 +143,6 @@ final class AuthorStreamTest extends TestCase
         self::assertSame(str_repeat('b', 64), $data['rows'][0]['item']['indexEventId']);
         self::assertStringNotContainsString('Stale', serialize($data['rows']));
         self::assertStringNotContainsString('Private index', serialize($data['rows']));
-        self::assertSame(!$cached || $stale, $data['editorialPending']);
         self::assertSame($cached ? ['Signed people'] : [], array_column(array_column($data['featuredRows'], 'item'), 'title'));
         if (!$owner) {
             self::assertStringNotContainsString('secret', serialize($data['rows']));

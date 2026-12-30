@@ -49,7 +49,6 @@ content_stream:
     refresh: 'Aggiorna il flusso'
     new_content: 'Sono disponibili nuovi contenuti. Aggiorna il flusso quando vuoi.'
     error: 'Impossibile caricare il flusso. Usa Aggiorna il flusso per riprovare.'
-    editorial_pending: 'Pubblicazioni e raccolte non sono ancora disponibili qui o potrebbero non essere aggiornate. Le altre opere disponibili sono mostrate qui sotto.'
     empty_title: 'Ancora nessun contenuto'
     empty_description: 'Non ci sono ancora contenuti disponibili. Torna dopo la sincronizzazione.'
     context_title: 'Tieni vicino il contesto'

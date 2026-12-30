@@ -49,7 +49,6 @@ content_stream:
     refresh: 'Osveži tok'
     new_content: 'Na voljo so nove vsebine. Osvežite tok, ko boste pripravljeni.'
     error: 'Toka ni bilo mogoče naložiti. Poskusite znova z gumbom Osveži tok.'
-    editorial_pending: 'Podatki o publikacijah in zbirkah tu še niso na voljo ali morda niso posodobljeni. Druga razpoložljiva dela so prikazana spodaj.'
     empty_title: 'Vsebin še ni'
     empty_description: 'V tem toku še ni razpoložljivih vsebin. Vrnite se po sinhronizaciji.'
     context_title: 'Ohranite kontekst pri roki'

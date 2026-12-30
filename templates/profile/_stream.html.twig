@@ -4,9 +4,6 @@
             <template>{% include 'profile/_featured.html.twig' %}</template>
         </turbo-stream>
     {% endif %}
-    {% if editorialPending|default(false) %}
-        <p class="stream-pending" role="status">{{ 'content_stream.editorial_pending'|trans }}</p>
-    {% endif %}
     {% include 'content_stream/_items.html.twig' %}
     {% include 'content_stream/_pagination.html.twig' with {
         route: routePrefix ~ 'profile-tab',

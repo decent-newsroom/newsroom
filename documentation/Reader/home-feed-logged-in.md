@@ -124,7 +124,7 @@ Nothing is fetched from relays while rendering these shortcuts.
   happen only after the authenticated identity matches the profile owner.
 - Editorial profile relationships remain worker-built. A cold overview cache
   does not synchronously scan publications and does not prevent other work from
-  appearing. A visible pending message distinguishes that state from absence.
+  appearing.
 - `content--stream` uses one multi-topic Mercure connection on a profile.
   New content reveals a notice; it does not replace the reader's position
   automatically. Refresh is explicit, and disconnect closes the connection.
