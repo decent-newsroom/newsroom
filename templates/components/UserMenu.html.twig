@@ -19,7 +19,6 @@
             {% endif %}
             {% if is_granted('ROLE_ADMIN') %}
                 <li><a href="{{ path('updates_index') }}">{{ 'updates.pageTitle'|trans }}</a></li>
-                <li><a href="{{ path('profile_stats') }}">{{ 'nav.myStats'|trans }}</a></li>
             {% endif %}
             <li>
                 <a href="/logout"
