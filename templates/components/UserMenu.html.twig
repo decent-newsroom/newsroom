@@ -10,7 +10,6 @@
         {% if is_granted('ROLE_ADMIN') %}
         <ul class="user-nav">
             <li><a href="{{ path('admin_dashboard') }}"><strong>{{ 'auth.adminDashboard'|trans }}</strong></a></li>
-            <li><a href="{{ path('admin_magazines') }}">{{ 'auth.magazines'|trans }}</a></li>
             <li><a href="{{ path('admin_analytics') }}">{{ 'auth.visitAnalytics'|trans }}</a></li>
         </ul>
         {% endif %}

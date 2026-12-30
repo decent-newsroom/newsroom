@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Removed] Retire the admin magazines list and its associated editing, visibility, and index-deletion controls.
 - [Removed] Retire RSS and Atom article imports, their administration, and RSS manager permissions.
 - [Fix] Fetch missing events from their authors' stored write relays, discovering absent relay lists through profiles.nostr1.com.
 - [Removed] Retire kind 24 feedback submission and its administration page.
