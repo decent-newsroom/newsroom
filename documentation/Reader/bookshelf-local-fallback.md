@@ -41,7 +41,7 @@ and per-reference match counting are retained.
 
 When a reader opens a book, the continuous reader obtains its exact kind
 `30040` source from the exact-event cache, PostgreSQL, or the Books index. The
-reader displays direct kind `30040` and `30041` references in
+reader displays direct kind `30023`, `30040`, and `30041` references in
 signed tag order. The table of contents and collapsed disclosures use each
 nested index's signed title, with its identifier as a fallback when a title is
 unavailable. Opening a disclosure loads the index's outline, introduction, and
@@ -49,7 +49,10 @@ direct chapter bodies together. Each loaded
 index has its own table of contents. Repeated references remain separate
 occurrences. Missing or invalid references stay visible as unavailable;
 version pins resolve by exact event ID and must match the referenced
-coordinate. The root publication index uses the exact-ID cache and local Event
+coordinate. Article references resolve against the local Article repository,
+including projections without an Event row. The article access policy and
+signed revision are checked before Markdown is rendered; unavailable or
+restricted articles retain their original positions. The root publication index uses the exact-ID cache and local Event
 database, with the Books index available for misses. Nested indexes and chapter
 events come from the Books Elasticsearch index. The reader batches exact pins
 by event ID and unpinned references by full address, including empty identifiers.

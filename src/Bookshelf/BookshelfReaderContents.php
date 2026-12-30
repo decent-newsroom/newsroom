@@ -36,6 +36,7 @@ final readonly class BookshelfReaderContents
         private BookshelfIndex $booksIndex,
         #[Autowire(service: 'cache.app')]
         private CacheItemPoolInterface $cache = new NullAdapter(),
+        private ?BookshelfReaderArticles $articles = null,
     ) {}
 
     public function source(string $id): ?object
@@ -152,7 +153,7 @@ final readonly class BookshelfReaderContents
     /** @return array{entries: list<array<string, mixed>>, hasNext: bool, truncated: bool} */
     public function outline(object $source): array
     {
-        $key = 'outline:' . $source->id;
+        $key = 'outline:v2:' . $source->id;
         $cached = $this->cacheRead($key);
         if (is_array($cached)) {
             return $cached;
@@ -290,18 +291,23 @@ final readonly class BookshelfReaderContents
         $blocked = $this->blockedCoordinates(array_column($valid, 'pubkey', 'coordinate'));
         $visible = array_values(array_filter($valid, static fn (array $ref): bool => !isset($blocked[$ref['coordinate']])));
         $targets = array_filter($this->targets($visible), fn (object $event): bool => $this->publicCoordinate($event) !== null);
+        $articles = $this->articles?->resolve($visible) ?? [];
         $entries = [];
         foreach ($selected as $ref) {
             $event = $targets[$ref['key']] ?? null;
+            $article = $articles[$ref['key']] ?? null;
             $tags = is_object($event) && is_array($event->tags ?? null) ? $event->tags : [];
             $entries[] = [
                 'position' => $ref['position'], 'kind' => $ref['kind'],
-                'title' => $event === null ? $ref['identifier'] : ($this->tag($tags, 'title') ?? $ref['identifier']),
-                'summary' => $event === null ? null : $this->tag($tags, 'summary'),
-                'available' => $event !== null, 'invalid' => $ref['invalid'],
-                'content' => $event !== null && $ref['kind'] === 30041 ? (string) ($event->content ?? '') : null,
-                'id' => $event->id ?? null,
+                'title' => $article['title'] ?? ($event === null ? $ref['identifier'] : ($this->tag($tags, 'title') ?? $ref['identifier'])),
+                'summary' => $article['summary'] ?? ($event === null ? null : $this->tag($tags, 'summary')),
+                'available' => $event !== null || $article !== null, 'invalid' => $ref['invalid'],
+                'content' => $article['content'] ?? ($event !== null && $ref['kind'] === 30041 ? (string) ($event->content ?? '') : null),
+                'id' => $article['id'] ?? $event->id ?? null,
             ];
+            if ($article !== null) {
+                $entries[array_key_last($entries)]['html'] = $article['html'];
+            }
         }
         return $entries;
     }
@@ -397,7 +403,7 @@ final readonly class BookshelfReaderContents
     private function references(object $event): array
     {
         $key = is_string($event->id ?? null) && preg_match('/^[0-9a-f]{64}$/iD', $event->id) === 1
-            ? 'references:' . strtolower($event->id) : null;
+            ? 'references:v2:' . strtolower($event->id) : null;
         $cached = $key === null ? null : $this->cacheRead($key);
         if (is_array($cached)) {
             return $cached;
@@ -411,7 +417,7 @@ final readonly class BookshelfReaderContents
                 continue;
             }
             $parts = explode(':', $tag[1], 3);
-            if (!in_array($parts[0], ['30040', '30041'], true)) {
+            if (!in_array($parts[0], ['30023', '30040', '30041'], true)) {
                 continue;
             }
             $validAddress = count($parts) === 3 && preg_match('/^[0-9a-f]{64}$/iD', $parts[1]) === 1;
@@ -440,7 +446,7 @@ final readonly class BookshelfReaderContents
     {
         $addresses = $pinned = [];
         foreach ($refs as $ref) {
-            if ($ref['invalid']) {
+            if ($ref['invalid'] || $ref['kind'] === 30023) {
                 continue;
             }
             if ($ref['pin'] === null) {

@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Fix] Resolve article references in Bookshelf indexes from the Article repository and render their Markdown in the reader.
 - [Fix] Find containing indexes for Bookshelf reader entries available only through Elasticsearch.
 - [Fix] Show containing indexes in the canonical Bookshelf reader.
 - [Fix] Open Bookshelf indexes in the canonical reader and redirect legacy index links to it.

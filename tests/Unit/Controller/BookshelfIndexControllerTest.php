@@ -6,6 +6,9 @@ namespace App\Tests\Unit\Controller;
 
 use App\Bookshelf\BookContainingIndexes;
 use App\Bookshelf\BookshelfIndexSource;
+use App\Bookshelf\BookshelfIndex;
+use App\Bookshelf\BookshelfReaderArticles;
+use App\Bookshelf\BookshelfReaderContents;
 use App\Controller\Bookshelf\IndexController;
 use App\Entity\Article;
 use App\Entity\Event;
@@ -459,6 +462,46 @@ final class BookshelfIndexControllerTest extends TestCase
         ]));
         self::assertSame('Story summary', $this->captured['tocPage']['entries'][0]['target']['summary']);
         self::assertNotNull($this->captured['tocPage']['entries'][0]['chapterPreviewSignature']);
+    }
+
+    public function testReaderResolvesSignedArticleOccurrencesFromArticleRepository(): void
+    {
+        $signer = new NostrSigner(Secp256k1SignatureAdapter::create());
+        $raw = $signer->signWithPrivateKey(30023, [['d', 'story'], ['title', 'Signed story']],
+            '# Article body', str_repeat('0', 63) . '1', 123)->toArray();
+        $article = (new Article())->setEventId($raw['id'])->setPubkey($raw['pubkey'])
+            ->setKind(30023)->setSlug('story')->setCreatedAt(123);
+        $article->setRaw($raw);
+        $metadata = clone $article;
+        $metadata->setRaw(['tags' => $raw['tags']]);
+        $this->articleTargets = [$metadata];
+        $this->articles->method('findOneBy')->willReturn($article);
+        $coordinate = '30023:' . $raw['pubkey'] . ':story';
+        $blocked = false;
+        $this->hidden->method('findHiddenCoordinates')->willReturnCallback(
+            static function (array $coordinates) use (&$blocked): array { return $blocked ? $coordinates : []; },
+        );
+        $source = (object) ['id' => self::ROOT, 'tags' => [
+            ['a', $coordinate], ['a', $coordinate], ['a', $coordinate, '', str_repeat('f', 64)],
+            ['a', $coordinate, '', 'bad-pin'],
+        ]];
+        $books = $this->createMock(BookshelfIndex::class);
+        $books->expects(self::never())->method('getEventsByIds');
+        $books->expects(self::never())->method('getChapterRevisions');
+        $converter = $this->createMock(Converter::class);
+        $converter->method('withLocalRendering')->willReturnCallback(static fn (callable $render): mixed => $render());
+        $converter->expects(self::once())->method('convertToHTML')->with('# Article body', 'markdown', 30023)
+            ->willReturn('<h1>Article body</h1>');
+        $reader = new BookshelfReaderContents($this->events, $this->authors, $this->hidden, new NullLogger(), $books,
+            new \Symfony\Component\Cache\Adapter\ArrayAdapter(), new BookshelfReaderArticles($this->tocArticles(), $converter, new NullLogger()));
+
+        $entries = $reader->level($source)['entries'];
+        self::assertSame([true, true, false, false], array_column($entries, 'available'));
+        self::assertSame([0, 1, 2, 3], array_column($entries, 'position'));
+        self::assertSame(['<h1>Article body</h1>', '<h1>Article body</h1>'], [$entries[0]['html'], $entries[1]['html']]);
+        self::assertTrue($entries[3]['invalid']);
+        $blocked = true;
+        self::assertSame([false, false, false, false], array_column($reader->level($source)['entries'], 'available'));
     }
 
     public function testArticlePreviewLoadsVerifiedProjectionWithoutAnEventRowAndRechecksAccess(): void
