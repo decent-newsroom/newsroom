@@ -761,9 +761,8 @@ class AuthorController extends AbstractController
     /**
      * Tab content endpoint - returns full page with layout or just tab content for Turbo Frames.
      *
-     * Page loads are passive: they render local database rows and existing
-     * profile-tab views, but never rebuild those shared views or queue relay or
-     * profile refreshes. Workers and explicit publish/admin flows own refreshes.
+     * Page loads render local rows and existing profile-tab views. The full
+     * profile page may request missing author metadata separately.
      *
      * @throws Exception
      * @throws InvalidArgumentException
@@ -838,6 +837,7 @@ class AuthorController extends AbstractController
                     ? 'profile/_stream.html.twig' : 'profile/author-tabs.html.twig',
                 array_merge([
                     'author' => $author,
+                    'authorMetadataMissing' => $authorMetadata->isFallback($pubkey),
                     'npub' => $npub,
                     'pubkey' => $pubkey,
                     'isOwner' => $isOwner,

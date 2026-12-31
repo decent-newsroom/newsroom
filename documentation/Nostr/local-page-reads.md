@@ -18,6 +18,8 @@ The chapter fetch worker uses the same Books index after a PostgreSQL miss. It c
 
 Existing worker and scheduled ingestion, signed publishing, and reader-initiated discovery still provide acquisition and delivery paths. In particular, a reader can explicitly fetch a missing event from browser-connected relays where the page offers that action.
 
+Opening a profile with no locally available metadata requests a throttled background refresh for that author. The profile header checks briefly for the result and updates when it arrives. Instance-suppressed authors and authors on the signed-in reader's local mute list are excluded. Other profile content remains a local read; relay failures and profiles without metadata can leave the fallback visible.
+
 - [Bookshelf reader and directory resolution](../Reader/bookshelf-local-fallback.md)
 - [Event fetching and browser index enrichment](../Reader/async-event-fetch.md)
 - [Payment targets](../Business/payment-targets.md)

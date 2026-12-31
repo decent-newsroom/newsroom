@@ -142,7 +142,7 @@ class UpdateProfileProjectionHandler
     {
         // ── 1. Debounce ────────────────────────────────────────────────
         $lastRefresh = $user->getLastMetadataRefresh();
-        if ($lastRefresh !== null) {
+        if ($lastRefresh !== null && ($user->getDisplayName() || ($user->getName() && $user->getName() !== $user->getNpub()))) {
             $age = time() - $lastRefresh->getTimestamp();
             if ($age < self::REFRESH_DEBOUNCE_SECONDS) {
                 $this->logger->debug('Skipping profile refresh — within debounce window', [

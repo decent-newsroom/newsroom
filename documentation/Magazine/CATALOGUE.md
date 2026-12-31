@@ -137,6 +137,7 @@ These are proposals. The status of each record describes the manuscript. The che
 - **Topics** — `decentnewsroom`, `opensource`, `development`, `testing`
 - **Proposed slug** — `engineering-backlog`
 - **Status** — Draft
+- **Release dependency** — The targeted profile metadata fetch described in ENG-14 is in the version under development.
 - **Edition** — Unpublished
 - **Checked** — 2026-12-17
 - **Sources** — [Project roadmap](../../ROADMAP.md) and the implementation references below. The review was static. Timing and concurrency questions require measurement.

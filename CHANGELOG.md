@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Fix] Fetch missing metadata when opening an unmuted profile and update its header when it arrives.
 - [Fix] Exclude admin-muted authors from topic results and topic counts, including cached selections.
 - [Removed] Remove the duplicate comment control and the redundant event metadata block on media posts.
 - [Fix] Restore indexed discussion tag lookups and narrow candidates when traversing replies.

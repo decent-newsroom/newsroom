@@ -97,11 +97,11 @@ class RedisCacheService
 
                 // Handle legacy stdClass format
                 if ($cached instanceof \stdClass) {
-                    return UserMetadata::fromStdClass($cached);
+                    $cached = UserMetadata::fromStdClass($cached);
                 }
 
-                // Handle new UserMetadata format
-                if ($cached instanceof UserMetadata) {
+                // A cached placeholder must not hide a subsequently populated user.
+                if ($cached instanceof UserMetadata && !$cached->isFallback($pubkey)) {
                     return $cached;
                 }
             }

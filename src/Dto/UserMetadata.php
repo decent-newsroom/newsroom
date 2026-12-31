@@ -104,6 +104,15 @@ class UserMetadata
         return new self(name: $defaultName);
     }
 
+    public function isFallback(string $pubkeyHex): bool
+    {
+        $npub = PublicKey::fromHex(strtolower(trim($pubkeyHex)))?->toBech32();
+        return $this == self::createDefault($pubkeyHex)
+            || (empty($this->displayName) && (empty($this->name) || $this->name === $npub)
+                && empty($this->picture) && empty($this->banner) && empty($this->about)
+                && $this->website === [] && $this->lud16 === [] && $this->lud06 === [] && $this->nip05 === []);
+    }
+
     /**
      * Convert to stdClass for backward compatibility with templates.
      */

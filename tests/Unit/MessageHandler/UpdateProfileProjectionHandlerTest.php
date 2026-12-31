@@ -45,6 +45,24 @@ class UpdateProfileProjectionHandlerTest extends TestCase
         self::assertFalse($method->invoke($handler, new User(), $pubkey, $hints));
     }
 
+    public function testRecentlyMissedMetadataCanBeRetried(): void
+    {
+        $pubkey = str_repeat('a', 64);
+        $client = $this->createMock(NostrClient::class);
+        $client->expects(self::once())->method('getPubkeyMetadata')->willThrowException(new \RuntimeException('Not found'));
+        $events = $this->createMock(EventRepository::class);
+        $events->expects(self::once())->method('findLatestByPubkeyAndKind')->willReturn(null);
+        $handler = new UpdateProfileProjectionHandler(
+            $client, $this->createMock(CacheItemPoolInterface::class), $this->createMock(UserEntityRepository::class),
+            $this->createMock(EntityManagerInterface::class), $this->createMock(LoggerInterface::class),
+            $this->createMock(UserRelayListService::class), $this->createMock(GenericEventProjector::class), $events,
+        );
+        $user = new User();
+        $user->setNpub((new \App\Service\Nostr\NostrKeyService())->convertPublicKeyToBech32($pubkey));
+        $user->setLastMetadataRefresh(new \DateTimeImmutable());
+        self::assertFalse((new \ReflectionMethod($handler, 'updateMetadataFacet'))->invoke($handler, $user, $pubkey, []));
+    }
+
     public function testParseUserMetadataCollectsAllWebsiteTags(): void
     {
         $handler = new UpdateProfileProjectionHandler(
