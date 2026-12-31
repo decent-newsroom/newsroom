@@ -55,15 +55,11 @@ class RoleController extends AbstractController
         $featuredWriters = $userRepository->findFeaturedWriters();
         $featuredWritersData = $this->enrichUsersWithMetadata($featuredWriters, $redisCacheService);
 
-        // Get muted users for display
-        $mutedUsers = $userRepository->findMutedUsers();
-        $mutedUsersData = $this->enrichUsersWithMetadata($mutedUsers, $redisCacheService);
-
         return $this->render('admin/roles.html.twig', [
             'form' => $form->createView(),
             'editors' => $editorsData,
             'featuredWriters' => $featuredWritersData,
-            'mutedUsers' => $mutedUsersData,
+            'mutedCount' => $userRepository->countByRole(RolesEnum::MUTED->value),
         ]);
     }
 
@@ -85,6 +81,7 @@ class RoleController extends AbstractController
             return $this->render('admin/roles.html.twig', [
                 'form' => $form->createView(),
                 'featuredWriters' => $featuredWritersData,
+                'mutedCount' => $userRepository->countByRole(RolesEnum::MUTED->value),
             ]);
         }
 
@@ -117,6 +114,7 @@ class RoleController extends AbstractController
         return $this->render('admin/roles.html.twig', [
             'form' => $form->createView(),
             'featuredWriters' => $featuredWritersData,
+            'mutedCount' => $userRepository->countByRole(RolesEnum::MUTED->value),
         ]);
     }
 
@@ -298,13 +296,24 @@ class RoleController extends AbstractController
         return $this->redirectToRoute('admin_roles');
     }
 
-    #[Route('/admin/muted-users/remove/{id}', name: 'admin_muted_users_remove', methods: ['POST'])]
-    public function removeMutedUser(int $id, UserEntityRepository $userRepository, EntityManagerInterface $em, MutedPubkeysService $mutedPubkeysService): Response
+    #[Route('/admin/muted-users/remove', name: 'admin_muted_users_remove', methods: ['POST'])]
+    public function removeMutedUser(Request $request, UserEntityRepository $userRepository, EntityManagerInterface $em, MutedPubkeysService $mutedPubkeysService): Response
     {
-        $user = $userRepository->find($id);
+        $npub = trim((string) $request->request->get('npub', ''));
+        if (!str_starts_with($npub, 'npub1')) {
+            $this->addFlash('error', 'Invalid npub format');
+            return $this->redirectToRoute('admin_roles');
+        }
+
+        $user = $userRepository->findOneBy(['npub' => $npub]);
 
         if (!$user) {
             $this->addFlash('error', 'User not found');
+            return $this->redirectToRoute('admin_roles');
+        }
+
+        if (!$user->isMuted()) {
+            $this->addFlash('warning', 'User is not muted');
             return $this->redirectToRoute('admin_roles');
         }
 

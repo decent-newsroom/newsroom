@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Improvement] Show the muted user count and unmute by npub on the admin roles page instead of listing every muted user.
 - [Fix] Fetch missing metadata when opening an unmuted profile and update its header when it arrives.
 - [Fix] Exclude admin-muted authors from topic results and topic counts, including cached selections.
 - [Removed] Remove the duplicate comment control and the redundant event metadata block on media posts.
