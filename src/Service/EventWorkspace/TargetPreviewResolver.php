@@ -27,10 +27,6 @@ use Symfony\Bundle\SecurityBundle\Security;
  */
 final readonly class TargetPreviewResolver
 {
-    // Articles deliberately excluded until projection/member authorization can
-    // be established safely for every revision, including Event-only records.
-    private const PUBLIC_KINDS = [30040, 30041, 1, 20, 21, 22];
-
     public function __construct(
         private EventRepository $events,
         private DeletedEventRepository $deletions,
@@ -52,7 +48,7 @@ final readonly class TargetPreviewResolver
      */
     public function resolvePage(array $references, array $invalidPinPositions = []): array
     {
-        return $this->observeResolution(fn (): array => $this->resolveForKinds($references, $invalidPinPositions, self::PUBLIC_KINDS, false));
+        return $this->observeResolution(fn (): array => $this->resolveForKinds($references, $invalidPinPositions, [], false));
     }
 
     /**
@@ -124,7 +120,7 @@ final readonly class TargetPreviewResolver
             if ($reference->status !== EventReferenceStatus::Unresolved) {
                 continue;
             }
-            if ($identity->type === EventWorkspaceIdentityType::Address
+            if ($directoriesOnly && $identity->type === EventWorkspaceIdentityType::Address
                 && !in_array($reference->targetKind, $allowedKinds, true)) {
                 $results[$reference->position] = EventWorkspaceResolutionResult::restricted($identity);
                 continue;
@@ -170,14 +166,11 @@ final readonly class TargetPreviewResolver
         $metadata = [];
         $targetCoordinates = [];
         foreach ($events as $event) {
-            // Metadata is constructed only after public-kind and author policy.
-            if (!in_array($event->getKind(), $allowedKinds, true)
+            // Apply moderation and reader filters before constructing metadata.
+            if (($directoriesOnly && !in_array($event->getKind(), $allowedKinds, true))
                 || isset($suppressedIds[strtolower($event->getId())])
                 || isset($suppressedAuthors[strtolower($event->getPubkey())])
                 || isset($muted[strtolower($event->getPubkey())])
-                || ($event->getKind() === 30045
-                    ? EventWorkspaceScopePolicy::isScopedDirectory($event->getTags())
-                    : EventWorkspaceScopePolicy::isScoped($event->getTags()))
                 || ($directoriesOnly
                     && $event->getKind() === 30045
                     && !$this->hasStringDTag($event))) {

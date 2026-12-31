@@ -193,12 +193,10 @@ indexes and chapters. Reading Nook callers retain both checks.
   (newest timestamp, lowest event ID on ties), and exact directory `a[3]` pins.
   A mismatched or absent pin never falls back to latest. Bookmark fourth slots
   are not pins. No current-record graph row or Article projection is required.
-- Target metadata is allowed only for public kinds `30040`, `30041`, `1`, `20`,
-  `21`, and `22`. Author suppression, NIP-09 tombstones, hidden coordinates, and
-  authenticated viewer strict mutes are batch-checked on every fragment.
-  Drafts/private/unknown kinds are restricted. Kind `30023` is deliberately
-  restricted too: Event-only records do not safely establish Article/member
-  entitlement. Broader article authorization is pending, not bypassed.
+- Target metadata can be resolved for any event kind, including articles and
+  events with scope tags. Author suppression, NIP-09 tombstones, hidden
+  coordinates, and authenticated viewer strict mutes are batch-checked on
+  every fragment.
 - Existing identities use `EventWorkspaceResolutionResult`. Missing, restricted,
   invalid-pin, and mismatched-pin states expose no target presentation.
   Malformed raw references retain their existing invalid labels; `p`/`t`

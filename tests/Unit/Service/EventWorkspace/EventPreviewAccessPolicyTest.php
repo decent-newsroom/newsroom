@@ -128,14 +128,24 @@ final class EventPreviewAccessPolicyTest extends TestCase
         self::assertTrue($this->policy(security: $security, mutes: $mutes)->isReadable($this->event()));
     }
 
-    public function testArticleProjectionRequiresCompleteIdentityAndExclusiveEntitlement(): void
+    public function testArticleProjectionRequiresCompleteIdentityButNotExclusiveEntitlement(): void
     {
         $policy = $this->policy();
         $article = $this->article()->setEssayistExclusive(true);
-        self::assertFalse($policy->isArticleReadable($article, self::AUTHOR, 'article-slug'));
+        self::assertTrue($policy->isArticleReadable($article, self::AUTHOR, 'article-slug'));
 
         $incomplete = $this->article()->setEventId('');
         self::assertFalse($policy->isArticleReadable($incomplete, self::AUTHOR, 'article-slug'));
+    }
+
+    public function testUnprojectedArticleScopeTagsDoNotBypassModeration(): void
+    {
+        $event = $this->event(30023, [['d', 'article-slug'], ['-'], ['h', 'members']]);
+        self::assertTrue($this->policy()->canFetchUnprojectedArticle($event, self::AUTHOR, 'article-slug'));
+
+        $deletions = $this->createMock(DeletedEventRepository::class);
+        $deletions->expects(self::once())->method('isSuppressed')->willReturn(true);
+        self::assertFalse($this->policy(deletions: $deletions)->canFetchUnprojectedArticle($event, self::AUTHOR, 'article-slug'));
     }
 
     public function testArticleProjectionAppliesCoordinateAndExactTombstonePolicy(): void

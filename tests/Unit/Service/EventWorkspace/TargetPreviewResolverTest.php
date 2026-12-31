@@ -79,6 +79,20 @@ final class TargetPreviewResolverTest extends TestCase
         }
     }
 
+    public function testArticleAddressAndExactEventResolveDespiteScopeTags(): void
+    {
+        $target = $this->event('c', 30023, [['d', 'article'], ['h', 'members'], ['title', 'Article']]);
+        $coordinate = '30023:' . self::AUTHOR . ':article';
+        $this->events->expects(self::once())->method('findWorkspacePreviewTargets')
+            ->with([$coordinate], [$target->getId()])
+            ->willReturn(['coordinates' => [$coordinate => $target], 'eventIds' => [$target->getId() => $target]]);
+        $entries = $this->page($this->event('f', 10003, [['a', $coordinate], ['e', $target->getId()]]))['entries'];
+        foreach ($entries as $entry) {
+            self::assertSame('available', $entry['targetResolution']->status->value);
+            self::assertSame('Article', $entry['targetResolution']->presentation->title);
+        }
+    }
+
     public function testDirectoryPinsAreExactAndMismatchNeverFallsBackButBookmarkFourthSlotIsNotPin(): void
     {
         $coordinate = '30040:' . self::AUTHOR . ':book';
@@ -130,19 +144,19 @@ final class TargetPreviewResolverTest extends TestCase
         self::assertSame('missing', $page['entries'][1]['targetResolution']->status->value);
     }
 
-    public function testNonPublicAddressesProfilesTopicsAndMalformedReferencesNeverQueryTargets(): void
+    public function testAddressesOfAnyKindAreLookedUpWhileOtherReferencesRemainUnresolved(): void
     {
-        $this->events->expects(self::never())->method('findWorkspacePreviewTargets');
-        $this->mutes->expects(self::never())->method('getMutedPubkeysStrict');
+        $this->events->expects(self::once())->method('findWorkspacePreviewTargets')
+            ->willReturn(['coordinates' => [], 'eventIds' => []]);
         $page = $this->page($this->event('f', 10003, [
             ['a', '30024:' . self::AUTHOR . ':private'],
             ['a', '30023:' . self::AUTHOR . ':article'],
             ['a', '30045:' . self::AUTHOR . ':directory'],
             ['p', self::AUTHOR], ['t', 'topic'], ['e', 'bad-id'],
         ]));
-        self::assertSame('restricted', $page['entries'][0]['targetResolution']->status->value);
-        self::assertSame('restricted', $page['entries'][1]['targetResolution']->status->value);
-        self::assertSame('restricted', $page['entries'][2]['targetResolution']->status->value);
+        self::assertSame('missing', $page['entries'][0]['targetResolution']->status->value);
+        self::assertSame('missing', $page['entries'][1]['targetResolution']->status->value);
+        self::assertSame('missing', $page['entries'][2]['targetResolution']->status->value);
         self::assertNull($page['entries'][3]['targetResolution']);
         self::assertNull($page['entries'][4]['targetResolution']);
         self::assertNull($page['entries'][5]['targetResolution']);
@@ -166,14 +180,13 @@ final class TargetPreviewResolverTest extends TestCase
             $targets,
         ));
         $entries = $this->page($source)['entries'];
-        self::assertSame(['restricted', 'restricted', 'available', 'available'], array_map(
+        self::assertSame(['available', 'available', 'available', 'available'], array_map(
             static fn (array $entry): string => $entry['targetResolution']->status->value,
             $entries,
         ));
-        self::assertNull($entries[0]['targetResolution']->presentation);
-        self::assertNull($entries[1]['targetResolution']->presentation);
+        self::assertSame('Secret index', $entries[0]['targetResolution']->presentation->title);
+        self::assertSame('Secret chapter', $entries[1]['targetResolution']->presentation->title);
         self::assertSame('Public note', $entries[2]['targetResolution']->presentation->title);
-        self::assertStringNotContainsString('Secret', serialize($entries));
     }
 
     /** @dataProvider targetPolicies */
@@ -235,10 +248,6 @@ final class TargetPreviewResolverTest extends TestCase
     /** @return iterable<string, array{string, int, string}> */
     public static function targetPolicies(): iterable
     {
-        yield 'draft' => ['private', 30024, 'restricted'];
-        yield 'private app data' => ['private', 30078, 'restricted'];
-        yield 'encrypted message' => ['private', 4, 'restricted'];
-        yield 'article without safe entitlement' => ['article', 30023, 'restricted'];
         yield 'NIP09' => ['deleted', 30041, 'restricted'];
         yield 'suppressed author' => ['author', 30041, 'restricted'];
         yield 'strict reader mute' => ['mute', 30041, 'restricted'];
@@ -279,7 +288,7 @@ final class TargetPreviewResolverTest extends TestCase
         $this->page($this->event('f', 10003, [['e', str_repeat('c', 64)]]));
     }
 
-    public function testDirectoryTargetLookupIsSeparateAndScopedDirectoriesStayRestricted(): void
+    public function testDirectoryTargetLookupAllowsScopeTags(): void
     {
         $coordinate = '30045:' . self::AUTHOR . ':private-folder';
         $directory = $this->event('c', 30045, [
@@ -302,9 +311,8 @@ final class TargetPreviewResolverTest extends TestCase
 
         $result = $this->resolver->resolveDirectoryPage([$reference]);
 
-        self::assertSame('restricted', $result[$reference->position]->status->value);
-        self::assertNull($result[$reference->position]->presentation);
-        self::assertStringNotContainsString('Must not be exposed', serialize($result));
+        self::assertSame('available', $result[$reference->position]->status->value);
+        self::assertSame('Must not be exposed', $result[$reference->position]->presentation->title);
     }
 
     /**

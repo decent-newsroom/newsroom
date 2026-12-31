@@ -90,16 +90,7 @@ final readonly class EventPreviewAccessPolicy
             return false;
         }
 
-        $tags = $event->getTags();
-        foreach ($tags as $tag) {
-            // Protected longform may require Essayist access. A raw event
-            // alone cannot establish entitlement without its projection.
-            if (($tag[0] ?? null) === '-') {
-                return false;
-            }
-        }
-
-        return !EventWorkspaceScopePolicy::isScoped($tags) && $this->isReadable($event);
+        return $this->isReadable($event);
     }
 
     public function canFetchExactReference(string $eventId, ?string $authorHint, ?int $kindHint): bool
@@ -286,11 +277,7 @@ final readonly class EventPreviewAccessPolicy
             $stage = 'author_suppression';
             $this->authors->assertReadable($pubkey);
 
-            $stage = 'article_exclusive_entitlement';
             $viewer = $this->security->getUser();
-            if ($article->isEssayistExclusive() && !$this->articleAccess->canViewEssayistExclusive($viewer, $article)) {
-                return false;
-            }
 
             return $this->isIdentityReadable(
                 strtolower($eventId),

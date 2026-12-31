@@ -651,7 +651,15 @@ class EventRepository extends ServiceEntityRepository
             throw new \InvalidArgumentException('Workspace target lookup is limited to one page.');
         }
 
-        return $this->findBoundedReferenceTargets($coordinates, $eventIds, [30040, 30041], metadataOnly: true);
+        $kinds = [];
+        foreach ($coordinates as $coordinate) {
+            $kind = explode(':', $coordinate, 2)[0];
+            if (ctype_digit($kind) && (int) $kind <= 65535) {
+                $kinds[] = (int) $kind;
+            }
+        }
+
+        return $this->findBoundedReferenceTargets($coordinates, $eventIds, array_unique($kinds), metadataOnly: true);
     }
 
     /**

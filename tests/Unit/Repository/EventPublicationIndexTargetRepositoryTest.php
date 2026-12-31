@@ -118,7 +118,8 @@ final class EventPublicationIndexTargetRepositoryTest extends TestCase
         $wrongKindPin->setContent('Chapter body');
         $duplicateDTagDecoy = $this->event(str_repeat('f', 64), $author, 'index', 400);
         $duplicateDTagDecoy->setTags([['d', 'other'], ['d', 'index']]);
-        foreach ([$old, $currentTie, $currentHigherId, $wrongKindPin, $duplicateDTagDecoy] as $event) {
+        $article = $this->event(str_repeat('1', 64), $author, 'article', 100, 30023);
+        foreach ([$old, $currentTie, $currentHigherId, $wrongKindPin, $duplicateDTagDecoy, $article] as $event) {
             $entityManager->persist($event);
         }
         $entityManager->flush();
@@ -141,11 +142,12 @@ final class EventPublicationIndexTargetRepositoryTest extends TestCase
 
         $queries = [];
         $workspace = $repository->findWorkspacePreviewTargets(
-            ['30040:' . $author . ':index', '30041:' . $author . ':chapter', '30041:' . $author . ':missing'],
+            ['30040:' . $author . ':index', '30041:' . $author . ':chapter', '30041:' . $author . ':missing', '30023:' . $author . ':article'],
             [str_repeat('b', 64), str_repeat('b', 64)],
         );
         self::assertCount(1, $queries);
-        self::assertCount(2, $workspace['coordinates']);
+        self::assertCount(3, $workspace['coordinates']);
+        self::assertSame(str_repeat('1', 64), $workspace['coordinates']['30023:' . $author . ':article']->getId());
         self::assertSame(str_repeat('c', 64), $workspace['coordinates']['30040:' . $author . ':index']->getId());
         self::assertSame(str_repeat('e', 64), $workspace['coordinates']['30041:' . $author . ':chapter']->getId());
         self::assertSame(str_repeat('b', 64), $workspace['eventIds'][str_repeat('b', 64)]->getId());

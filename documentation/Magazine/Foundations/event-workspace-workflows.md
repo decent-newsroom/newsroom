@@ -10,13 +10,13 @@ A Nostr event is a signed message. A collection can contain an ordered sequence 
 
 The application can look up an early edition once and display the result twice. It can also show that a reference is unavailable while keeping its place in the sequence. A reference to a specific edition must stay tied to that edition, even if a newer one is easier to retrieve.
 
-Access matters too. A reader may be allowed to open a collection while lacking access to one of the works it contains. The preview has to respect that boundary, including when it shows only a title.
+Reader choices and moderation matter too. A preview must respect a reader's mutes, author suppression and deletion records, including when it shows only a title. The shared collection preview does not treat an event's kind or scope tags as proof that a locally stored event is private.
 
 ## Limit the change to one question
 
 Contributors can use an optional workflow in GitHub Copilot CLI to organise a change and its review. One workflow moves an existing page or list onto the shared preview system. Another adds a way to display information, such as a compact view of the titles in a collection. Each run takes one target.
 
-For the four-entry example, a contributor might request a compact display that preserves every position. The reviewer first checks whether the existing code can represent the collection, distinguish the two kinds of reference and enforce access rules. If the evidence is insufficient, the workflow stops and reports the gap.
+For the four-entry example, a contributor might request a compact display that preserves every position. The reviewer first checks whether the existing code can represent the collection, distinguish the two kinds of reference and apply reader and moderation filters. If the evidence is insufficient, the workflow stops and reports the gap.
 
 ## Read the evidence
 
