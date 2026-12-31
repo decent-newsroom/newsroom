@@ -93,6 +93,41 @@ final class DriveMountControllerTest extends TestCase
         self::assertSame([self::DRIVE_ID, self::DIRECTORY_ID], $chapterEntry['openEvent']['path']);
     }
 
+    public function testOwnedDirectoryCanOpenDirectlyAndOpenItsSignedChild(): void
+    {
+        $fixture = $this->fixture();
+        $fixture['directory']->setPubkey(self::READER);
+        $fixture['controller']->mount(self::DIRECTORY_ID, new Request(), $fixture['access'], $fixture['pages']);
+        $page = $fixture['contexts'][0]['mountPage'];
+        self::assertFalse($page['isDrive']);
+        $open = $page['entries'][0]['openEvent'];
+        self::assertSame([self::DIRECTORY_ID], $open['path']);
+        $response = $fixture['controller']->openEvent(
+            self::DIRECTORY_ID, self::CHAPTER_ID,
+            new Request(['path' => $open['path'], 'position' => $open['position'],
+                'occurrenceId' => $open['occurrenceId'], 'signature' => $open['signature']]),
+            $fixture['access'], $fixture['targetAccess'], $fixture['openSigner'],
+            $fixture['presentations'], $fixture['events'],
+        );
+        self::assertSame('rendered', $response->getContent());
+        self::assertSame(self::CHAPTER_ID, $fixture['contexts'][1]['presentation']->eventId);
+    }
+
+    public function testForeignDirectoryCannotBeOpenedAsAnOwnedRoot(): void
+    {
+        $fixture = $this->fixture();
+        $this->expectException(NotFoundHttpException::class);
+        $fixture['controller']->mount(self::DIRECTORY_ID, new Request(), $fixture['access'], $fixture['pages']);
+    }
+
+    public function testHiddenOwnedDirectoryCannotBeOpenedAsRoot(): void
+    {
+        $fixture = $this->fixture(['30045:' . self::READER . ':root']);
+        $fixture['directory']->setPubkey(self::READER);
+        $this->expectException(NotFoundHttpException::class);
+        $fixture['controller']->mount(self::DIRECTORY_ID, new Request(), $fixture['access'], $fixture['pages']);
+    }
+
     public function testZeroPaddedDirectoryKindResolvesAndTraversesConsistently(): void
     {
         $fixture = $this->fixture(driveAddress: '030045:' . self::OWNER . ':root');

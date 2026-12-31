@@ -1742,6 +1742,9 @@ media_gallery:
     empty: 'No gallery images are available.'
     reveal: 'Show gallery'
 reading_nook:
+    recent_collections:
+        available: 'Recent collections were found on your relays.'
+        refresh: 'Refresh to show them'
     shortcuts:
         title: 'Create & organize'
         follow_pack: 'New follow pack'
@@ -1888,7 +1891,7 @@ reading_nook:
         subscriptions: 'Subscriptions'
         my_content: 'My content'
         magazines: 'Magazines'
-        drives: 'Drives'
+        drives: 'Directory'
     timespan:
         all: 'All time'
         7d: 'Last 7 days'

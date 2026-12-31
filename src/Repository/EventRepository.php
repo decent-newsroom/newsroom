@@ -753,9 +753,8 @@ class EventRepository extends ServiceEntityRepository
     }
 
     /**
-     * Resolve only empty-content NKBIP-04 directory targets without selecting
-     * their body or signature. Current-coordinate selection happens before
-     * the empty-content filter so an invalid latest revision never falls back.
+     * Resolve NKBIP-04 directory targets without selecting their body or
+     * signature. Current coordinates use the newest local revision.
      *
      * @param list<string> $coordinates
      * @param list<string> $eventIds
@@ -772,7 +771,6 @@ class EventRepository extends ServiceEntityRepository
             $eventIds,
             [30045],
             metadataOnly: true,
-            requireEmptyContent: true,
         );
     }
 

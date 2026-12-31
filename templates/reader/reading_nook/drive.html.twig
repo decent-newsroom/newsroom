@@ -8,7 +8,7 @@
 {% block body %}
     {% set pageHeading = mountTitle %}
     {% if pageHeading is empty %}
-        {% set pageHeading = (directory is not null ? 'reading_nook.drive.directory' : 'reading_nook.drive.title')|trans %}
+        {% set pageHeading = (directory is not null or drive.kind == 30045 ? 'reading_nook.drive.directory' : 'reading_nook.drive.title')|trans %}
     {% endif %}
     <section class="reading-nook-page">
         <twig:Atoms:PageHeading
@@ -84,7 +84,7 @@
                     <p>{{ 'reading_nook.drive.empty'|trans }}</p>
                 {% endif %}
 
-                {% if mountPage.isDrive %}
+                {% if directory is null %}
                     {% if mountPage.hasPrevious %}
                         <a rel="prev" href="{{ path('reading_nook_drive_mount', {driveId: driveId, page: mountPage.page - 1}) }}">{{ 'reading_nook.toc.previous'|trans }}</a>
                     {% endif %}

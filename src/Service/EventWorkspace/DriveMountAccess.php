@@ -41,6 +41,21 @@ final readonly class DriveMountAccess
             : null;
     }
 
+    /** A directory may be mounted directly only by its owner. */
+    public function readableRoot(string $eventId, string $readerPubkey): ?Event
+    {
+        $drive = $this->readableDrive($eventId, $readerPubkey);
+        if ($drive !== null) {
+            return $drive;
+        }
+        $directory = $this->events->findOneBy(['id' => strtolower($eventId), 'kind' => 30045]);
+
+        return $directory instanceof Event
+            && strtolower($directory->getPubkey()) === strtolower($readerPubkey)
+            && $this->isReadableMountEvent($directory, $readerPubkey)
+            ? $directory : null;
+    }
+
     public function isReadableDrive(Event $event, string $readerPubkey): bool
     {
         return $event->getKind() === 30042 && $this->isReadableMountEvent($event, $readerPubkey);
@@ -54,6 +69,11 @@ final readonly class DriveMountAccess
     public function hasReadableDriveStructure(Event $event): bool
     {
         return $event->getKind() === 30042 && $this->hasReadableMountStructure($event);
+    }
+
+    public function hasReadableDirectoryStructure(Event $event): bool
+    {
+        return $event->getKind() === 30045 && $this->firstDTag($event) !== null;
     }
 
     public function readableDirectory(string $eventId, string $readerPubkey): ?Event
@@ -177,13 +197,12 @@ final readonly class DriveMountAccess
 
     private function hasReadableMountStructure(Event $event): bool
     {
-        $isScoped = $event->getKind() === 30042
-            ? EventWorkspaceScopePolicy::isScopedDriveRoot($event->getTags())
-            : EventWorkspaceScopePolicy::isScopedDirectory($event->getTags());
-
+        if ($event->getKind() === 30045) {
+            return $this->hasReadableDirectoryStructure($event);
+        }
         return $this->firstDTag($event) !== null
             && $event->getContent() === ''
-            && !$isScoped
+            && !EventWorkspaceScopePolicy::isScopedDriveRoot($event->getTags())
             && !\App\Dto\EventWorkspace\EventPresentation::hasSensitiveTagEvidence($event->getTags());
     }
 

@@ -55,7 +55,7 @@ final readonly class TargetPreviewResolver
     }
 
     /**
-     * Resolve only local, empty-content NKBIP-04 directories. Keeping this
+     * Resolve only local NKBIP-04 directories. Keeping this
      * allowlist separate prevents generic previews from widening directory
      * access to arbitrary event kinds.
      *
@@ -188,9 +188,6 @@ final readonly class TargetPreviewResolver
                 continue;
             }
             $preview = $this->presentations->fromAuthorizedTargetMetadata($event);
-            if ($directoriesOnly && $preview->isSensitive) {
-                continue;
-            }
             $metadata[strtolower($event->getId())] = $preview;
             if ($preview->coordinate !== null) {
                 $targetCoordinates[] = $preview->coordinate;

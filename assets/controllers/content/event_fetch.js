@@ -47,6 +47,11 @@ export function decodeTarget(identifier) {
 export function matchesTarget(event, target) {
     if (target.id) return event.id === target.id;
     if (target.relayList) return event.kind === RELAY_LIST_KIND && event.pubkey === target.pubkey;
+    if (target.recentKinds) return Array.isArray(event.tags)
+        && event.tags.every(tag => Array.isArray(tag) && tag.length > 0 && tag.every(value => typeof value === 'string'))
+        && event.pubkey === target.pubkey && target.recentKinds.includes(event.kind)
+        && Number.isSafeInteger(event.created_at) && event.created_at >= target.since
+        && event.created_at <= Math.floor(Date.now() / 1000) + 60;
     return event.kind === target.kind && event.pubkey === target.pubkey
         && event.tags.find(tag => tag[0] === 'd')?.[1] === target.identifier;
 }
@@ -54,6 +59,7 @@ export function matchesTarget(event, target) {
 function requestFilter(target) {
     if (target.id) return { ids: [target.id], limit: 1 };
     if (target.relayList) return { kinds: [RELAY_LIST_KIND], authors: [target.pubkey], limit: 1 };
+    if (target.recentKinds) return { kinds: target.recentKinds, authors: [target.pubkey], since: target.since, limit: MAX_EVENTS };
     return { kinds: [target.kind], authors: [target.pubkey], '#d': [target.identifier], limit: MAX_EVENTS };
 }
 
@@ -69,7 +75,7 @@ function isVerified(event) {
 function relaySearch(relay, target, signal, budget) {
     return new Promise(resolve => {
         let socket, timer, finished = false, authPending = false, waitingForAuth = false;
-        let authId = null, challenge = null, seen = 0, events = [];
+        let authId = null, challenge = null, seen = 0, receivedBytes = 0, events = [];
         const subscription = 'browser-event';
         const filter = requestFilter(target);
         const sendRequest = () => socket.send(JSON.stringify(['REQ', subscription, filter]));
@@ -132,6 +138,7 @@ function relaySearch(relay, target, signal, budget) {
         socket.onclose = () => finish(authPending || waitingForAuth ? 'auth' : 'failed');
         socket.onmessage = async message => {
             if (finished || typeof message.data !== 'string' || message.data.length > 1048576) return;
+            if (target.recentKinds && (receivedBytes += message.data.length) > 2000000) return finish('failed');
             let frame;
             try { frame = JSON.parse(message.data); } catch { return; }
             if (!Array.isArray(frame)) return;
@@ -139,9 +146,13 @@ function relaySearch(relay, target, signal, budget) {
                 if (++seen > MAX_EVENTS) return finish('failed');
                 const event = frame[2];
                 if (isVerified(event) && matchesTarget(event, target)) {
-                    const current = events[0];
-                    if (!current || event.created_at > current.created_at
-                        || (event.created_at === current.created_at && event.id < current.id)) events = [event];
+                    if (target.recentKinds) {
+                        events.push(event);
+                    } else {
+                        const current = events[0];
+                        if (!current || event.created_at > current.created_at
+                            || (event.created_at === current.created_at && event.id < current.id)) events = [event];
+                    }
                 }
                 if (target.id && events.length) finish('ok');
             } else if (frame[0] === 'EOSE' && frame[1] === subscription) {
@@ -194,7 +205,9 @@ async function searchRelays(target, relays, signal, budget) {
     if (signal.aborted) return { status: 'aborted' };
     const events = results.flatMap(result => result.events);
     events.sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    if (events.length) return { status: 'found', event: events[0] };
+    if (events.length) return target.recentKinds
+        ? { status: 'found', events }
+        : { status: 'found', event: events[0] };
     return missResult(results);
 }
 
@@ -216,11 +229,7 @@ function writeRelays(tags, tried) {
     return [...relays];
 }
 
-export async function fetchEvent(identifier, signal, authorPubkey = null) {
-    const target = decodeTarget(identifier);
-    const hints = Array.isArray(target.relays) ? target.relays.map(normalizeRelay).filter(Boolean) : [];
-    const budget = { prompts: 0 };
-    const author = HEX.test(authorPubkey || '') ? authorPubkey : target.pubkey;
+async function authorWriteRelays(author, signal, budget) {
     let authorRelays = null;
     let discovery = null;
     if (author) {
@@ -233,16 +242,50 @@ export async function fetchEvent(identifier, signal, authorPubkey = null) {
                 if (Array.isArray(body.relays)) authorRelays = body.relays.map(normalizeRelay).filter(Boolean);
             }
         } catch (error) {
-            if (signal.aborted) return { status: 'aborted' };
+            if (signal.aborted) return { status: 'aborted', relays: [] };
         }
         if (authorRelays === null) {
             discovery = await searchRelays({ relayList: true, pubkey: author }, [PROFILE_RELAY], signal, budget);
-            if (discovery.status === 'aborted') return discovery;
+            if (discovery.status === 'aborted') return { status: 'aborted', relays: [] };
             authorRelays = discovery.status === 'found' ? writeRelays(discovery.event.tags, []) : [];
         }
     }
-    const relays = [...new Set([...(authorRelays || []), ...hints])].slice(0, MAX_RELAYS);
+    return { relays: authorRelays || [], discovery };
+}
+
+export async function fetchEvent(identifier, signal, authorPubkey = null) {
+    const target = decodeTarget(identifier);
+    const hints = Array.isArray(target.relays) ? target.relays.map(normalizeRelay).filter(Boolean) : [];
+    const budget = { prompts: 0 };
+    const author = HEX.test(authorPubkey || '') ? authorPubkey : target.pubkey;
+    const resolved = await authorWriteRelays(author, signal, budget);
+    if (resolved.status === 'aborted') return { status: 'aborted' };
+    const { discovery } = resolved;
+    const relays = [...new Set([...resolved.relays, ...hints])].slice(0, MAX_RELAYS);
     const result = await searchRelays(target, relays.length ? relays : FALLBACK_RELAYS, signal, budget);
     return result.status === 'empty' && discovery && discovery.status !== 'found'
         ? missResult([result, discovery]) : result;
+}
+
+/** Fetch at most 20 recent signed inventory events without prompting for AUTH. */
+export async function fetchRecentCollections(author, signal, since) {
+    if (!HEX.test(author) || !Number.isSafeInteger(since) || since < 0) throw new Error('Invalid collection request');
+    const budget = { prompts: 2 };
+    const resolved = await authorWriteRelays(author, signal, budget);
+    if (resolved.status === 'aborted') return { status: 'aborted' };
+    const target = { pubkey: author, since, recentKinds: [10003, 10015, 30003, 30004, 30005, 30006, 30015, 30040, 30042, 30045, 39089] };
+    const result = await searchRelays(target, [...new Set(resolved.relays)].slice(0, MAX_RELAYS), signal, budget);
+    if (result.status !== 'found') return result;
+    const seen = new Set();
+    const events = [];
+    for (const event of result.events) {
+        const d = event.kind >= 30000 ? event.tags.find(tag => tag[0] === 'd')?.[1] : '';
+        if (typeof d !== 'string') continue;
+        const key = `${event.kind}:${d}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        events.push(event);
+        if (events.length === 20) break;
+    }
+    return events.length ? { status: 'found', events } : { status: 'empty' };
 }

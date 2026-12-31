@@ -1377,6 +1377,9 @@ media_gallery:
     empty: 'No hay imágenes disponibles en la galería.'
     reveal: 'Mostrar galería'
 reading_nook:
+    recent_collections:
+        available: 'Se han encontrado colecciones recientes en tus relays.'
+        refresh: 'Actualizar para mostrarlas'
     shortcuts:
         title: 'Crear y organizar'
         follow_pack: 'Nuevo paquete de seguidos'
@@ -1522,7 +1525,7 @@ reading_nook:
         subscriptions: 'Subscriptions' # TODO: translate
         my_content: 'My content' # TODO: translate
         magazines: 'Magazines' # TODO: translate
-        drives: 'Unidades'
+        drives: 'Directorio'
     timespan:
         all: 'All time' # TODO: translate
         7d: 'Last 7 days' # TODO: translate

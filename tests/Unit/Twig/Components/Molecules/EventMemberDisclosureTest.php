@@ -449,6 +449,27 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertStringContainsString('The directory could not be loaded', $crawler->text());
     }
 
+    public function testOwnedDirectoryRootHasPaginationLinks(): void
+    {
+        self::bootKernel();
+        $twig = self::getContainer()->get('twig');
+        $twig->setLoader(new ChainLoader([
+            new ArrayLoader(['reading-nook-layout.html.twig' => '{% block body %}{% endblock %}']),
+            $twig->getLoader(),
+        ]));
+        $directory = new Event();
+        $directory->setKind(30045);
+        $html = $twig->render('reader/reading_nook/drive.html.twig', [
+            'drive' => $directory, 'driveId' => self::ID, 'directory' => null,
+            'mountTitle' => 'My directory', 'description' => null,
+            'mountPage' => ['isDrive' => false, 'entries' => [], 'page' => 1,
+                'hasPrevious' => false, 'hasNext' => true],
+        ]);
+        $crawler = new Crawler($html);
+        self::assertStringContainsString('/reading-nook/drives/' . self::ID, $crawler->filter('a[rel="next"]')->attr('href'));
+        self::assertStringContainsString('page=2', $crawler->filter('a[rel="next"]')->attr('href'));
+    }
+
     /** @dataProvider expansionFlags */
     public function testMyBooksOverridePreservesBundleCardsAndActions(bool $enabled): void
     {
@@ -978,6 +999,7 @@ final class EventMemberDisclosureTest extends KernelTestCase
     {
         self::bootKernel();
         $twig = self::getContainer()->get('twig');
+        $twig->addFunction(new TwigFunction('csrf_token', static fn (): string => 'test-token'));
         $twig->setLoader(new ChainLoader([
             new ArrayLoader(['reading-nook-layout.html.twig' => '{% block body %}{% endblock %}']),
             $twig->getLoader(),
@@ -1015,6 +1037,7 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::bootKernel();
         /** @var Environment $twig */
         $twig = self::getContainer()->get('twig');
+        $twig->addFunction(new TwigFunction('csrf_token', static fn (): string => 'test-token'));
         $twig->addGlobal('event_workspace_expansion_enabled', $enabled);
         // Isolate the inventory from the unrelated site shell and icon bundle.
         $twig->setLoader(new ChainLoader([
@@ -1097,17 +1120,17 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertSame(['/open', '/manage'], $row->filter('.reading-nook-menu__panel a')->extract(['href']));
         self::assertSame('Actions for My pack', $row->filter('.reading-nook-menu > summary')->attr('aria-label'));
         self::assertSame(1, $row->filter('details.reading-nook-menu[name="reading-nook-actions"]')->count());
-        self::assertSame($enabled ? 1 : 0, $crawler->filter('.bookshelf-directory-disclosure')->count());
+        self::assertSame(0, $crawler->filter('.bookshelf-directory-disclosure')->count());
+        self::assertSame($enabled ? '3' : '2', trim($crawler->filter('.reading-nook-tabs a[data-section="drives"] strong')->text()));
         if (!$enabled) {
             self::assertSame(0, $crawler->filter('turbo-frame, .event-member-disclosure, .event-toc-disclosure, .event-bookmark-disclosure')->count());
             self::assertCount(9, $crawler->filter('.reading-nook-menu'));
 
             return;
         }
-        self::assertSame('/bookshelf/my-books/references', $crawler->filter('#bookshelf-directory-references')->attr('src'));
         self::assertCount(0, $crawler->filter('.reading-nook-row')->eq(5)->filter('.bookshelf-directory-disclosure'));
         self::assertSame('drives', $crawler->filter('.reading-nook-row')->eq(5)->attr('data-nook-section'));
-        self::assertCount(1, $crawler->filter('.reading-nook-row[data-nook-section="drives"]:not(.reading-nook-row--directory) + .reading-nook-row--directory > .bookshelf-directory-disclosure'));
+        self::assertCount(0, $crawler->filter('.reading-nook-row--directory'));
         self::assertCount(0, $crawler->filter('.reading-nook-content > .bookshelf-directory-disclosure, .reading-nook-menu .bookshelf-directory-disclosure'));
         self::assertSame(1, $row->filter('details.event-member-disclosure')->count());
         self::assertSame(0, $row->filter('.reading-nook-menu .event-member-disclosure, h2 .event-member-disclosure')->count());
@@ -1123,7 +1146,7 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertSame(2, $crawler->filter('.event-bookmark-disclosure')->count());
         self::assertSame(0, $crawler->filter('article')->eq(2)->filter('.event-bookmark-disclosure')->count());
         $ids = $crawler->filter('turbo-frame')->extract(['id']);
-        self::assertCount(5, $ids);
+        self::assertCount(4, $ids);
         self::assertCount(count($ids), array_unique($ids));
     }
 
@@ -1144,6 +1167,7 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::bootKernel();
         /** @var Environment $twig */
         $twig = self::getContainer()->get('twig');
+        $twig->addFunction(new TwigFunction('csrf_token', static fn (): string => 'test-token'));
         $twig->addGlobal('event_workspace_expansion_enabled', $enabled);
         $twig->setLoader(new ChainLoader([
             new ArrayLoader(['reading-nook-layout.html.twig' => '{% block body %}{% endblock %}']),
@@ -1163,12 +1187,18 @@ final class EventMemberDisclosureTest extends KernelTestCase
 
         self::assertCount($expected ? 1 : 0, $crawler->filter('.bookshelf-directory-disclosure'));
         self::assertCount($expected ? 1 : 0, $crawler->filter('.reading-nook-inventory > .reading-nook-row--directory[data-nook-section="drives"] > .bookshelf-directory-disclosure'));
+        self::assertSame('Directory', trim($crawler->filter('.reading-nook-tabs a[data-section="drives"] span')->text()));
+        self::assertSame($enabled ? '1' : '0', trim($crawler->filter('.reading-nook-tabs a[data-section="drives"] strong')->text()));
+        self::assertSame($enabled ? '1' : '0', trim($crawler->filter('.reading-nook-tabs a[data-section="all"] strong')->text()));
+        $counted = $enabled && in_array($section, ['all', 'drives'], true) && $query === '';
+        self::assertSame($counted ? '1 items' : '0 items', trim($crawler->filter('.reading-nook-results > p')->text()));
         if ($expected) {
             $row = $crawler->filter('.reading-nook-row--directory');
             self::assertSame('My Books directory', trim($row->filter('h2')->text()));
             self::assertSame('/bookshelf/my-books', $row->filter('h2 a')->attr('href'));
             self::assertSame('/bookshelf/my-books/references', $row->filter('#bookshelf-directory-references')->attr('src'));
             self::assertCount(0, $row->filter('.reading-nook-menu'));
+            self::assertCount(0, $crawler->filter('.reading-nook-empty'));
         }
     }
 
@@ -1246,6 +1276,7 @@ class EventMemberDisclosureTestKernel extends Kernel
     private function configureRoutes(RoutingConfigurator $routes): void
     {
         $routes->add('reading_nook', '/reading-nook');
+        $routes->add('reading_nook_drive_mount', '/reading-nook/drives/{driveId}');
         $routes->add('follow_pack_setup', '/settings/follow-pack');
         $routes->add('read_wizard_new', '/reading-list/wizard/new');
         $routes->add('mag_wizard_new', '/magazine/wizard/new');

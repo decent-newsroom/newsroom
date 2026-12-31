@@ -2,6 +2,9 @@
 
 ## v0.1.3
 
+- [Feature] Discover recent Reading Nook collections and directories from the signed-in user's relays in the browser after the local inventory loads.
+- [Feature] List owned kind 30045 directories in Reading Nook and open them in the read-only directory viewer.
+- [Fix] Rename the Reading Nook Drives section to Directory and include the My Books directory shortcut in its count.
 - [Fix] Resolve Reading Nook's My Books directory previews through the Books index as well as local storage, preserving pinned versions and reporting index outages.
 - [Fix] Resolve locally stored event previews in Reading Nook and shared article access checks without kind, scope-tag, or article exclusivity restrictions, while retaining moderation filters.
 - [Improvement] Show the muted user count and unmute by npub on the admin roles page instead of listing every muted user.

@@ -48,6 +48,71 @@ async function utilityFixture({ decoded = { type: 'note', data: id }, onSend, si
     return { api: module.namespace, sockets };
 }
 
+test('recent collection discovery verifies author, kind, timestamp, signature and latest revision', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const fixture = await utilityFixture({
+        storedRelays: ['wss://one.example.org'],
+        onSend: (socket, frame) => {
+            assert.deepEqual(frame[2].authors, [author]);
+            assert.ok(frame[2].kinds.includes(30045));
+            assert.ok(frame[2].kinds.includes(30042));
+            assert.equal(frame[2].since, now - 1000);
+            queueMicrotask(() => {
+                for (const event of [
+                    makeEvent({ id: '1'.repeat(64), kind: 30045, created_at: now - 10, tags: [['d', 'books']] }),
+                    makeEvent({ id: '2'.repeat(64), kind: 30045, created_at: now - 5, tags: [['d', 'books']] }),
+                    makeEvent({ id: '3'.repeat(64), kind: 10003, created_at: now - 3 }),
+                    makeEvent({ id: '4'.repeat(64), pubkey: 'e'.repeat(64), kind: 30045, created_at: now, tags: [['d', 'foreign']] }),
+                    makeEvent({ id: '5'.repeat(64), kind: 30024, created_at: now, tags: [['d', 'draft']] }),
+                    makeEvent({ id: '6'.repeat(64), kind: 30045, created_at: now, valid: false, tags: [['d', 'invalid']] }),
+                    makeEvent({ id: '7'.repeat(64), kind: 30045, created_at: now - 1001, tags: [['d', 'old']] }),
+                ]) socket.receive(['EVENT', frame[1], event]);
+                socket.receive(['EOSE', frame[1]]);
+            });
+        },
+    });
+    const result = await fixture.api.fetchRecentCollections(author, new AbortController().signal, now - 1000);
+    assert.equal(result.status, 'found');
+    assert.deepEqual(Array.from(result.events, event => event.id), ['3'.repeat(64), '2'.repeat(64)]);
+    assert.ok(fixture.sockets.every(socket => socket.closed));
+});
+
+test('recent background lookup does not prompt a signer for relay authentication', async () => {
+    let signerCalls = 0;
+    const fixture = await utilityFixture({
+        storedRelays: ['wss://one.example.org'],
+        signer: { getPublicKey: async () => { signerCalls++; return author; } },
+        onSend: (socket, frame) => queueMicrotask(() => {
+            socket.receive(['AUTH', 'challenge']);
+            socket.receive(['CLOSED', frame[1], 'auth-required: sign in']);
+        }),
+    });
+    const result = await fixture.api.fetchRecentCollections(author, new AbortController().signal, 1);
+    assert.equal(result.status, 'auth');
+    assert.equal(signerCalls, 0);
+    assert.ok(fixture.sockets.every(socket => socket.closed));
+});
+
+test('recent collection discovery caps returned identities and uses no unrelated fallback relay', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const fixture = await utilityFixture({
+        storedRelays: ['wss://one.example.org'],
+        onSend: (socket, frame) => queueMicrotask(() => {
+            for (let i = 0; i < 30; i++) socket.receive(['EVENT', frame[1], makeEvent({
+                id: i.toString(16).padStart(64, '0'), kind: 30045,
+                created_at: now - i, tags: [['d', `directory-${i}`]],
+            })]);
+            socket.receive(['EOSE', frame[1]]);
+        }),
+    });
+    const result = await fixture.api.fetchRecentCollections(author, new AbortController().signal, now - 1000);
+    assert.equal(result.events.length, 20);
+    assert.equal(result.events[0].tags[0][1], 'directory-0');
+    const empty = await utilityFixture({ storedRelays: [] });
+    assert.equal((await empty.api.fetchRecentCollections(author, new AbortController().signal, 1)).status, 'empty');
+    assert.equal(empty.sockets.length, 0);
+});
+
 test('rejects private relay hints, deduplicates and bounds fanout', async () => {
     const fixture = await utilityFixture({
         decoded: { type: 'nevent', data: { id, relays: [

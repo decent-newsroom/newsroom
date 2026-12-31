@@ -104,6 +104,7 @@ final class DriveMountPageTest extends TestCase
             ['a', '34550:' . self::OWNER . ':community-child'],
         ]);
         $events = $this->createMock(EventRepository::class);
+        $events->method('findWorkspacePreviewTargets')->willReturn(['coordinates' => [], 'eventIds' => []]);
         $events->expects(self::once())->method('findWorkspaceDirectoryTargets')
             ->with([$coordinate], [])
             ->willReturn(['coordinates' => [$coordinate => $directory], 'eventIds' => []]);
@@ -281,6 +282,7 @@ final class DriveMountPageTest extends TestCase
             ['a', '30023:' . self::OWNER . ':story'],
         ]);
         $events = $this->createMock(EventRepository::class);
+        $events->method('findWorkspacePreviewTargets')->willReturn(['coordinates' => [], 'eventIds' => []]);
         $openAccess = $this->createMock(DriveMountEventAccessInterface::class);
         $openAccess->expects(self::once())->method('readableArticleTargets')
             ->willReturn([1 => $article]);
@@ -306,6 +308,7 @@ final class DriveMountPageTest extends TestCase
         ]);
         foreach (['missing', 'unauthorized'] as $case) {
             $events = $this->createMock(EventRepository::class);
+            $events->method('findWorkspacePreviewTargets')->willReturn(['coordinates' => [], 'eventIds' => []]);
             $openAccess = $this->createMock(DriveMountEventAccessInterface::class);
             $openAccess->method('readableArticleTargets')->willReturn([]);
 

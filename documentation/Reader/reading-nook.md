@@ -1,8 +1,8 @@
 # Reading Nook
 
 The shared lazy disclosure shell also exposes the existing owner-only Bookshelf
-directory references at most once per Reading Nook page, without adding them to inventory
-filters/counts or querying them until opened. `EVENT_WORKSPACE_EXPANSION_ENABLED`
+directory references at most once per Reading Nook page. The shortcut counts as
+one entry and its references are not queried until opened. `EVENT_WORKSPACE_EXPANSION_ENABLED`
 defaults to `true`; setting it to `false` hides workspace disclosures and returns
 404 from their fragment endpoints, including nested TOCs. Ordinary inventory and
 Open/Manage routes remain available. See the [iteration plan](event-workspace-iteration-plan.md#shared-step-2-disclosure-shell-and-rollback)
@@ -21,6 +21,16 @@ closed disclosures wait until reopened, and disconnecting a disclosure cancels
 its pending requests. Explicit TOC discovery has its own four-request limit.
 
 Reading Nook is a personalized workspace for navigating a user's own read-side Nostr collections from a single page. It merges bookmarks, topic lists, follow packs, reading lists, and local subscriptions into one searchable and filterable pool. [Subscriptions](subscriptions.md) are free for all supported sources, with a dedicated change feed and separate source management.
+
+After the local inventory renders, the browser checks up to four of the signed-in
+user's write relays for their recent collection and directory events. The search
+covers the past 30 days and uploads at most 20 verified current candidates via
+the existing enrichment endpoint. When new events are saved, a notice offers a
+refresh to include them in the inventory. The lookup is limited to once every
+15 minutes per account in the browser tab and stops when the page is left.
+It does not prompt for relay authentication; unavailable or authentication-only
+relays can leave results incomplete. This is a bounded recent search, not a
+complete history or proof that no other events exist.
 
 Profile subscriptions resolve their stored hex pubkey or npub through
 the cached kind `0` profile metadata. Subscription rows prefer
@@ -77,10 +87,12 @@ to use the main `/my-interests` editor.
   links and the Open/Manage menu retain their existing behavior.
 - **Saved directory references** (the owner's Bookshelf "My Books" kind
   `30045` directory) appear in their own lazy "My Books directory" entry next
-  to the first drive row on the page, or on unfiltered page 1 of the all/drives
-  views when no drive is shown. This separate entry does not imply the
-  directory is mounted in that drive. It appears at most once per page and is
-  not included in inventory counts or filters.
+  to the first drive row on unfiltered page 1, or on its own when no drive is
+  shown. The section is labelled **Directory** and counts this shortcut once
+  alongside owned directory and drive entries. The All count also includes it. Search, tag and
+  date filters omit the shortcut; it does not represent a fabricated event or
+  imply that the directory is mounted in a drive. The shortcut is additional
+  to the paginated event rows.
 
 Together with [My Content](../Newsroom/my-content-page.md), this inventory is
 the starting point for the [expandable event workspace](event-workspace-iteration-plan.md).
@@ -88,12 +100,16 @@ the starting point for the [expandable event workspace](event-workspace-iteratio
 ### NKBIP-04 drives
 
 Reading Nook inventories the current locally stored kind `30042` revision for
-each owned drive coordinate, subject to access checks, and opens its ordered
-kind `30045` directory references in a read-only mount. A direct exact-ID mount
-can also display a readable drive by another author. Drives and directories by
-others never grant editing or publishing rights. Every drive, directory, and
-target is independently checked for suppression, tombstones, hidden coordinates,
-reader mutes, scope and warning evidence before its metadata is shown.
+each owned drive coordinate and the current kind `30045` revision for each owned
+directory coordinate with a valid signed `d` tag. My Books uses its existing
+shortcut instead of a duplicate inventory row. An owned directory opens directly
+in the read-only mount; a drive opens its ordered directory references there.
+A direct exact-ID mount can also display a readable drive by another author.
+Drives and directories by others never grant editing or publishing rights.
+Each source and target is independently checked for author suppression,
+tombstones, hidden coordinates and reader mutes. Drive and target-specific
+scope and content-warning checks continue where implemented; directory source
+scope tags and nonempty content do not deny access to the directory.
 Viewer-specific mount responses are private and not cached.
 
 The mount preserves raw tag order, positions, duplicate occurrences, exact

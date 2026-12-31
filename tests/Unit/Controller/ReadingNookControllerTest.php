@@ -210,7 +210,7 @@ final class ReadingNookControllerTest extends TestCase
                 ['title', 'Not yet a nook section'],
             ]),
             $this->listEvent(10, KindsEnum::DIRECTORY, $ownerHex, 'directory', $now - 200, [
-                ['title', 'Not yet a nook directory'],
+                ['title', 'Directory'],
             ]),
             $this->listEvent(11, KindsEnum::CURATION_SET, $ownerHex, 'reading', $now - 1500, [
                 ['title', 'Curated queue'],
@@ -237,17 +237,17 @@ final class ReadingNookControllerTest extends TestCase
         );
 
         self::assertSame(
-            ['Saved updates', 'Magazine', 'Reading queue', 'Curated queue', 'Colleagues', 'Topics', 'Bookmarks'],
+            ['Saved updates', 'Directory', 'Magazine', 'Reading queue', 'Curated queue', 'Colleagues', 'Topics', 'Bookmarks'],
             array_column($parameters['items'], 'title'),
         );
-        self::assertSame(7, $parameters['totalCount']);
-        self::assertSame(7, $parameters['filteredCount']);
+        self::assertSame(8, $parameters['totalCount']);
+        self::assertSame(8, $parameters['filteredCount']);
         $counts = [
             'bookmarks' => 1,
             'interests' => 1,
             'reading_lists' => 3,
             'follow_packs' => 1,
-            'drives' => 0,
+            'drives' => 1,
             'subscriptions' => 1,
         ];
         self::assertSame($counts, $parameters['sectionCounts']);
@@ -505,6 +505,41 @@ final class ReadingNookControllerTest extends TestCase
         self::assertSame(['Drive 401', 'Drive 402', 'Drive 403', 'Drive 405'], array_column($page['items'], 'title'));
         self::assertContains('old-drive', $page['allTags']);
         self::assertNotContains('denied', $page['allTags']);
+    }
+
+    public function testOwnedDirectoriesAppearOnceAndMyBooksIsNotDuplicated(): void
+    {
+        $owner = str_repeat('a', 64);
+        $other = str_repeat('b', 64);
+        $now = time();
+        $events = [
+            $this->listEvent(1, KindsEnum::DIRECTORY, $owner, 'notes', $now, [['title', 'Notes'], ['h', 'members']]),
+            $this->listEvent(2, KindsEnum::DIRECTORY, $owner, 'notes', $now - 10, [['title', 'Old notes']]),
+            $this->listEvent(3, KindsEnum::DIRECTORY, $owner, 'my-book-collection', $now, [['title', 'My Books']]),
+            $this->listEvent(4, KindsEnum::DIRECTORY, $other, 'foreign', $now, [['title', 'Foreign']]),
+            $this->listEvent(5, KindsEnum::DIRECTORY, $owner, 'deleted', $now, [['title', 'Deleted']]),
+        ];
+        $result = $this->renderOwnedInventory($this->userFor($owner), $events, ['section' => 'drives'],
+            eventAccess: $this->eventAccess($this->userFor($owner), [sprintf('%064x', 5)]));
+        self::assertSame(['Notes'], array_column($result['items'], 'title'));
+        self::assertSame(1, $result['sectionCounts']['drives']);
+        self::assertStringContainsString('reading_nook_drive_mount', $result['items'][0]['url']);
+        self::assertStringContainsString(sprintf('%064x', 1), $result['items'][0]['url']);
+    }
+
+    public function testHiddenAndMutedDirectoriesDoNotContributeToInventory(): void
+    {
+        $owner = str_repeat('a', 64);
+        $user = $this->userFor($owner);
+        $directory = $this->listEvent(1, KindsEnum::DIRECTORY, $owner, 'notes', time(), [['title', 'Notes']]);
+        foreach ([
+            $this->eventAccess($user, hidden: ['30045:' . $owner . ':notes']),
+            $this->eventAccess($user, muted: [$owner]),
+        ] as $access) {
+            $result = $this->renderOwnedInventory($user, [$directory], eventAccess: $access);
+            self::assertSame(0, $result['sectionCounts']['drives']);
+            self::assertSame([], $result['items']);
+        }
     }
 
     public function testScopedListsDoNotContributeRowsCountsFacetsOrSubscriptionTitles(): void

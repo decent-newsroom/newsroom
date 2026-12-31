@@ -38,6 +38,18 @@ providing the lookup identity. Exact pins must also match their source coordinat
 before preview or enrichment. Page loads and collection expansion remain local;
 successful enrichment can be used by later local reads without an automatic reload.
 
+Separately, after the Reading Nook inventory renders, the browser searches the
+signed-in author's write relays for collection, drive and directory kinds from
+the last 30 days. It contacts at most four relays, accepts at most 50 events per
+relay, verifies authors and signatures, and submits at most 20 newest distinct
+collection identities to the enrichment endpoint. The lookup runs at most once
+per account per tab every 15 minutes, does not prompt for relay AUTH, and is
+cancelled when the page is left. A successful new save displays a refresh action;
+duplicate, suppressed and failed uploads do not change the inventory by themselves.
+These bounds and unavailable relays mean the search can miss older or additional
+collections. If no stored relay list exists, the normal profile-relay discovery
+is used; if no write relays are found, no collection relay request is made.
+
 ## Browser discovery and opportunistic enrichment
 
 The browser verifies the signed relay event and its requested identity before

@@ -63,7 +63,7 @@ final class EventPublicationIndexTargetRepositoryTest extends TestCase
             [str_repeat('b', 64), str_repeat('d', 64)],
         );
         self::assertSame(str_repeat('c', 64), $directoryResults['coordinates']['30045:' . $author . ':valid']->getId());
-        self::assertArrayNotHasKey('30045:' . $author . ':invalid', $directoryResults['coordinates']);
+        self::assertSame(str_repeat('e', 64), $directoryResults['coordinates']['30045:' . $author . ':invalid']->getId());
         self::assertSame(str_repeat('b', 64), $directoryResults['eventIds'][str_repeat('b', 64)]->getId());
         self::assertSame(str_repeat('d', 64), $directoryResults['eventIds'][str_repeat('d', 64)]->getId());
 

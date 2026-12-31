@@ -18,20 +18,27 @@
     timespan: filters.timespan,
     tag: filters.tag,
 } %}
+{% set directoryShortcutCount = event_workspace_expansion_enabled ? 1 : 0 %}
 
 {% block body %}
 <section
     class="reading-nook-page"
-    data-controller="ui--event-workspace-state content--reading-nook-tabs"
+    data-controller="ui--event-workspace-state content--reading-nook-tabs content--recent-collections"
     data-content--reading-nook-tabs-section-value="{{ filters.section }}"
     data-content--reading-nook-tabs-page-value="{{ page }}"
     data-ui--event-workspace-state-user-value="{{ workspacePubkey|default('') }}"
     data-ui--event-workspace-state-context-value="reading-nook"
+    data-content--recent-collections-pubkey-value="{{ workspacePubkey|default('') }}"
+    data-content--recent-collections-token-value="{{ csrf_token('browser_event_enrichment') }}"
 >
     <header class="reading-nook-heading">
         <h1>{{ 'reading_nook.title'|trans }}</h1>
         <p>{{ 'reading_nook.subtitle'|trans }}</p>
     </header>
+    <p hidden data-content--recent-collections-target="notice" role="status">
+        {{ 'reading_nook.recent_collections.available'|trans }}
+        <button type="button" class="btn btn-sm" data-action="content--recent-collections#refresh">{{ 'reading_nook.recent_collections.refresh'|trans }}</button>
+    </p>
 
     <nav class="reading-nook-actions" aria-label="{{ 'reading_nook.shortcuts.title'|trans }}">
         <h2>{{ 'reading_nook.shortcuts.title'|trans }}</h2>
@@ -69,7 +76,7 @@
                     {% if filters.section == 'all' %}aria-current="page"{% endif %}
                 >
                     <span>{{ 'reading_nook.section.all'|trans }}</span>
-                    <strong>{{ totalCount }}</strong>
+                    <strong>{{ totalCount + directoryShortcutCount }}</strong>
                 </a>
                 {% for section in sectionKeys %}
                     <a
@@ -81,7 +88,7 @@
                         {% if filters.section == section %}aria-current="page"{% endif %}
                     >
                         <span>{{ sectionLabels[section]|trans }}</span>
-                        <strong>{{ sectionCounts[section] }}</strong>
+                        <strong>{{ sectionCounts[section] + (section == 'drives' ? directoryShortcutCount : 0) }}</strong>
                     </a>
                 {% endfor %}
             </nav>
@@ -150,8 +157,10 @@
             {% set activeFilterCount = (filters.section != 'all' ? 1 : 0)
                 + (filters.q is not empty ? 1 : 0) + (filters.tag is not empty ? 1 : 0)
                 + (filters.timespan != 'all' ? 1 : 0) %}
+            {% set includeDirectoryInResults = directoryShortcutCount and filters.section in ['all', 'drives']
+                and filters.q is empty and filters.tag is empty and filters.timespan == 'all' %}
             <div class="reading-nook-results">
-                <p>{{ 'reading_nook.results_count'|trans({'%count%': filteredCount}) }}</p>
+                <p>{{ 'reading_nook.results_count'|trans({'%count%': filteredCount + (includeDirectoryInResults ? 1 : 0)}) }}</p>
 
                 {% if activeFilterCount > 0 %}
                     <div class="reading-nook-results__filters">
@@ -173,7 +182,7 @@
 
             {% set directoryDriveIndex = null %}
             {% for item in items %}
-                {% if directoryDriveIndex is null and item.section == 'drives' %}
+                {% if includeDirectoryInResults and page == 1 and directoryDriveIndex is null and item.section == 'drives' %}
                     {% set directoryDriveIndex = loop.index0 %}
                 {% endif %}
             {% endfor %}
@@ -335,6 +344,7 @@
                         {{ directoryEntry }}
                     {% endif %}
                 {% else %}
+                    {% if not showStandaloneDirectory %}
                     <div class="reading-nook-empty">
                         {{ ux_icon('iconoir:search', {class: 'icon'}) }}
                         <p>{{ 'reading_nook.empty'|trans }}</p>
@@ -342,6 +352,7 @@
                             <a class="btn btn-secondary btn-sm" href="{{ path('reading_nook') }}">{{ 'reading_nook.filters.reset'|trans }}</a>
                         {% endif %}
                     </div>
+                    {% endif %}
                 {% endfor %}
             </div>
             {% if totalPages > 1 %}

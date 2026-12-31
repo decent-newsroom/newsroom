@@ -989,6 +989,9 @@ media_gallery:
     empty: 'Nessuna immagine disponibile nella galleria.'
     reveal: 'Mostra galleria'
 reading_nook:
+    recent_collections:
+        available: 'Sono state trovate raccolte recenti sui tuoi relay.'
+        refresh: 'Aggiorna per mostrarle'
     shortcuts:
         title: 'Crea e organizza'
         follow_pack: 'Nuovo pacchetto di profili'
@@ -1084,7 +1087,7 @@ reading_nook:
         reading_lists: 'Liste di lettura'
         follow_packs: 'Follow pack'
     section:
-        drives: 'Drive'
+        drives: 'Directory'
     title: 'Reading Nook'
     subtitle: 'Le tue raccolte salvate e i tuoi abbonamenti.'
     empty: 'Nessun elemento corrisponde ai filtri correnti.'

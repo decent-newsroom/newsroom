@@ -1377,6 +1377,9 @@ media_gallery:
     empty: 'V galeriji ni slik.'
     reveal: 'Prikaži galerijo'
 reading_nook:
+    recent_collections:
+        available: 'Na vaših relejih so bile najdene nedavne zbirke.'
+        refresh: 'Osveži za prikaz'
     shortcuts:
         title: 'Ustvari in organiziraj'
         follow_pack: 'Nov paket sledenja'
@@ -1522,7 +1525,7 @@ reading_nook:
         subscriptions: 'Subscriptions' # TODO: translate
         my_content: 'My content' # TODO: translate
         magazines: 'Magazines' # TODO: translate
-        drives: 'Pogoni'
+        drives: 'Imenik'
     timespan:
         all: 'All time' # TODO: translate
         7d: 'Last 7 days' # TODO: translate

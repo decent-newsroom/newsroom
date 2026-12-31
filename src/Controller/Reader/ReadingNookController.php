@@ -80,6 +80,7 @@ final class ReadingNookController extends AbstractController
         KindsEnum::INTERESTS->value,
         KindsEnum::INTEREST_SETS->value,
         KindsEnum::FOLLOW_PACK->value,
+        KindsEnum::DIRECTORY->value,
         KindsEnum::PUBLICATION_INDEX->value,
         KindsEnum::CURATION_SET->value,
         KindsEnum::CURATION_VIDEOS->value,
@@ -120,9 +121,15 @@ final class ReadingNookController extends AbstractController
             $eventItems = (function () use ($eventRepository, $pubkeyHex, $driveAccess, $eventAccess, $muted): \Generator {
                 $batch = [];
                 foreach ($eventRepository->iterateReadingNookEvents($pubkeyHex, self::OWNED_LIST_KINDS, $this->expansionEnabled) as $event) {
+                    if ($event->getKind() === KindsEnum::DIRECTORY->value
+                        && (!$this->expansionEnabled || $this->inventorySlug($event->getTags()) === 'my-book-collection')) {
+                        continue;
+                    }
                     if ($event->getKind() === KindsEnum::DRIVE->value
                         ? !$driveAccess->hasReadableDriveStructure($event)
-                        : !$this->isSafeInventoryEvent($event)) {
+                        : ($event->getKind() === KindsEnum::DIRECTORY->value
+                            ? !$driveAccess->hasReadableDirectoryStructure($event)
+                            : !$this->isSafeInventoryEvent($event))) {
                         continue;
                     }
                     $batch[] = $event;
@@ -1023,7 +1030,7 @@ final class ReadingNookController extends AbstractController
             KindsEnum::BOOKMARKS->value, KindsEnum::BOOKMARK_SETS->value => self::SECTION_BOOKMARKS,
             KindsEnum::INTERESTS->value, KindsEnum::INTEREST_SETS->value => self::SECTION_INTERESTS,
             KindsEnum::FOLLOW_PACK->value => self::SECTION_FOLLOW_PACKS,
-            KindsEnum::DRIVE->value => self::SECTION_DRIVES,
+            KindsEnum::DRIVE->value, KindsEnum::DIRECTORY->value => self::SECTION_DRIVES,
             KindsEnum::PUBLICATION_INDEX->value,
             KindsEnum::CURATION_SET->value,
             KindsEnum::CURATION_VIDEOS->value,
@@ -1059,7 +1066,7 @@ final class ReadingNookController extends AbstractController
 
     private function buildEventUrl(string $section, int $kind, string $pubkey, ?string $slug, string $eventId): ?string
     {
-        if ($kind === KindsEnum::DRIVE->value) {
+        if (in_array($kind, [KindsEnum::DRIVE->value, KindsEnum::DIRECTORY->value], true)) {
             return $this->generateUrl('reading_nook_drive_mount', ['driveId' => strtolower($eventId)]);
         }
         if ($slug === null || $slug === '') {

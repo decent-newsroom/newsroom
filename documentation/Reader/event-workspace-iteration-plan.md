@@ -227,9 +227,9 @@ indexes and chapters. Reading Nook callers retain both checks.
   read, edit, publish, and removal routes are not gated.
 - Reading Nook mounts the existing Bookshelf directory disclosure once, outside
   inventory rows and action menus, using the unchanged owner-only endpoint and
-  `bookshelf-directory-references` frame ID. It adds no inventory copy, count,
-  eager query, network call, or resolver. My Books also mounts it once on its
-  separate page, so IDs remain unique within each page.
+  `bookshelf-directory-references` frame ID. The shortcut contributes one to
+  the displayed Directory and All counts; it does not duplicate the signed My
+  Books event as an inventory row. My Books also mounts it on its separate page.
 - Step 3+ general shared resolution, selectable Book/Magazine/profile viewers, generic
   recursive `a`/`e` expansion, browser concurrency controls, and broader
   Event-only inventories remain intentionally deferred. Existing bounded local
@@ -980,8 +980,10 @@ media should not autoplay or load merely because a folder was expanded.
   behavior also remain application-specific. Extracting now would risk moving
   those policies into a generic package or duplicating them.
 - NKBIP-04 drive mounting is local-only and read-only. Reading Nook inventories
-  the current revision for each owned drive coordinate after its access checks;
-  a direct exact-ID mount can also show an independently authorized drive by
+  the current revision for each owned drive and directory coordinate after its
+  access checks. An owned directory can be opened as a root; My Books keeps its
+  existing shortcut and is excluded from duplicate inventory rows.
+  A direct exact-ID mount can also show an independently authorized drive by
   another author. Each directory, target, and signed traversal edge is checked
   independently, and missing and unauthorized targets share an unavailable
   presentation. Ordered occurrences, version pins, and path-local cycle checks

@@ -46,7 +46,7 @@ final class DriveMountController extends AbstractController
         }
         $reader = $this->readerPubkey();
         $page = $this->pageNumber($request);
-        $drive = $access->readableDrive($driveId, $reader);
+        $drive = $access->readableRoot($driveId, $reader);
         if (!$drive instanceof Event) {
             throw $this->createNotFoundException();
         }
@@ -92,7 +92,7 @@ final class DriveMountController extends AbstractController
         $page = $this->pageNumber($request);
         $driveId = strtolower($driveId);
         $directoryId = strtolower($directoryId);
-        $drive = $access->readableDrive($driveId, $reader);
+        $drive = $access->readableRoot($driveId, $reader);
         $rawPath = $request->query->all('path');
         $path = is_array($rawPath) ? array_values($rawPath) : [];
         $occurrenceId = $request->query->get('occurrenceId');
@@ -183,7 +183,7 @@ final class DriveMountController extends AbstractController
         $reader = $this->readerPubkey();
         $driveId = strtolower($driveId);
         $targetId = strtolower($targetId);
-        $drive = $access->readableDrive($driveId, $reader);
+        $drive = $access->readableRoot($driveId, $reader);
         $rawPath = $request->query->all('path');
         $path = is_array($rawPath) ? array_values($rawPath) : [];
         $position = filter_var($request->query->get('position'), FILTER_VALIDATE_INT, [
@@ -192,7 +192,8 @@ final class DriveMountController extends AbstractController
         $occurrenceId = $request->query->get('occurrenceId');
         $signature = $request->query->get('signature');
         if (!$drive instanceof Event
-            || count($path) < 2
+            || count($path) < 1
+            || (count($path) === 1 && $drive->getKind() !== KindsEnum::DIRECTORY->value)
             || count($path) > DriveMountPage::MAX_EXPANSION_DEPTH + 1
             || strtolower((string) ($path[0] ?? '')) !== $driveId
             || array_filter($path, static fn (mixed $id): bool => !is_string($id)
