@@ -6,6 +6,7 @@ namespace App\Controller\Bookshelf;
 
 use App\Bookshelf\BookshelfBookPresentation;
 use App\Bookshelf\BookContainingIndexes;
+use App\Bookshelf\BookshelfMagazineLinks;
 use App\Bookshelf\BookshelfReaderContents;
 use App\Bookshelf\BookshelfReaderTraversalSigner;
 use App\Util\CommonMark\Converter;
@@ -60,7 +61,7 @@ final class BookshelfReadController extends AbstractController
     }
 
     #[Route('/bookshelf/{id}/containing-indexes', name: 'bookshelf_reader_containing_indexes', requirements: ['id' => '[a-fA-F0-9]{64}'], methods: ['GET'])]
-    public function containingIndexes(string $id, BookshelfReaderContents $readerContents, BookContainingIndexes $containingIndexes): Response
+    public function containingIndexes(string $id, BookshelfReaderContents $readerContents, BookContainingIndexes $containingIndexes, ?BookshelfMagazineLinks $magazines = null): Response
     {
         $id = strtolower($id);
         $source = $readerContents->source($id);
@@ -72,9 +73,11 @@ final class BookshelfReadController extends AbstractController
             throw $this->createNotFoundException();
         }
 
+        $parents = $containingIndexes->forIndex($coordinate, $id);
         return $this->render('bookshelf/_containing_indexes.html.twig', [
             'eventId' => $id,
-            'containingIndexes' => $containingIndexes->forIndex($coordinate, $id),
+            'containingIndexes' => $parents,
+            'magazineLinks' => $magazines?->find($coordinate, $parents) ?? [],
         ], new Response(headers: ['Cache-Control' => 'private, no-store']));
     }
 

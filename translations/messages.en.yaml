@@ -519,6 +519,7 @@ newsstand:
     createMagazine: 'Create magazine'
 
 # ── Bookshelf page ────────────────────────────────────────────────
+bookshelf.read_as_magazine: 'Read as magazine'
 bookshelf:
     reader_load_index: 'Load index'
     reader_load_chapter: 'Load chapter'

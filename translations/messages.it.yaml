@@ -414,6 +414,7 @@ newsstand:
     createMagazine: 'Crea rivista'
 
 # ── Bookshelf page ────────────────────────────────────────────────
+bookshelf.read_as_magazine: 'Leggi come rivista'
 bookshelf:
     reader_load_index: 'Carica indice'
     reader_load_chapter: 'Carica capitolo'

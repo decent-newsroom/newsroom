@@ -1,5 +1,10 @@
 # Bookshelf Reader and Directory Resolution
 
+The reader offers a “Read as magazine” link when its index or a locally known
+containing index resolves to the same publication in the magazine reader.
+Containing indexes are discovered locally; a magazine that has not been stored
+locally may therefore be absent. The magazine route opens the latest revision.
+
 The separate directory-reference disclosure uses the shared native lazy shell in
 My Books and, at most once per page beside drives, Reading Nook. Both use the same local-only owner
 endpoint. `EVENT_WORKSPACE_EXPANSION_ENABLED` defaults to `true`; setting it to

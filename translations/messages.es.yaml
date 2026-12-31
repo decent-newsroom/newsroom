@@ -498,6 +498,7 @@ newsstand:
     createMagazine: 'Crear revista'
 
 # TODO: translate Mercury bookshelf strings
+bookshelf.read_as_magazine: 'Leer como revista'
 bookshelf:
     reader_load_index: 'Cargar índice'
     reader_load_chapter: 'Cargar capítulo'

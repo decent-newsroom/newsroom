@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Feature] Link from Bookshelf publications to matching magazines in the newsstand.
 - [Feature] Discover recent Reading Nook collections and directories from the signed-in user's relays in the browser after the local inventory loads.
 - [Feature] List owned kind 30045 directories in Reading Nook and open them in the read-only directory viewer.
 - [Fix] Rename the Reading Nook Drives section to Directory and include the My Books directory shortcut in its count.

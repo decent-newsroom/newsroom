@@ -498,6 +498,7 @@ newsstand:
     createMagazine: 'Ustvari revijo'
 
 # TODO: translate Mercury bookshelf strings
+bookshelf.read_as_magazine: 'Beri kot revijo'
 bookshelf:
     reader_load_index: 'Naloži kazalo'
     reader_load_chapter: 'Naloži poglavje'
