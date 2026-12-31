@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Fix] Resolve Reading Nook's My Books directory previews through the Books index as well as local storage, preserving pinned versions and reporting index outages.
 - [Fix] Resolve locally stored event previews in Reading Nook and shared article access checks without kind, scope-tag, or article exclusivity restrictions, while retaining moderation filters.
 - [Improvement] Show the muted user count and unmute by npub on the admin roles page instead of listing every muted user.
 - [Fix] Fetch missing metadata when opening an unmuted profile and update its header when it arrives.

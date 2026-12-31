@@ -242,8 +242,8 @@ My Books also has a separate native disclosure for the raw signed directory's
 Open/Remove actions, directory editing, or the page's normal refresh and
 resolution behavior.
 
-The lazy frame loads `/bookshelf/my-books/references` from the local database
-only. Its first request selects the current owner's latest locally stored kind
+The lazy frame loads `/bookshelf/my-books/references`. Its first request selects
+the current owner's latest locally stored kind
 `30045` event with `d=my-book-collection` (newest timestamp, lowest event ID on
 ties). Pagination carries that exact source event ID and displays at most 50
 ordered occurrences, preserving source positions, duplicates, malformed entries,
@@ -253,27 +253,30 @@ an `e` tag is not interpreted as a version pin.
 Each fragment requires `ROLE_USER`, rechecks the owner, source kind and signed
 directory identifier, author suppression, hidden coordinate, and NIP-09 deletion,
 and returns `Cache-Control: private, no-store`. Without a local signed directory
-the disclosure shows an empty state; no synthetic event is created.
+the disclosure shows an empty state; no synthetic event is created. If the
+directory or its target checks fail, the response retains the Turbo frame and
+shows a retry message; the server logs the underlying error.
 
 This view uses `BookshelfReferencePage`, `EventWorkspaceSourceAdapter`, and the
 shared presentation factory. It never uses the bundle's normalized/deduplicated
 editable tags as the ordered source. Visible targets now use the same
 `TargetPreviewResolver` and escaped, non-clickable metadata partial as
 [Reading Nook bookmarks](reading-nook.md#shared-local-target-previews).
-The DB-only target query is bounded to this page, preserves exact `e` IDs and
-directory `a[3]` pins, and selects latest unpinned `a` revisions with a lowest-ID
-tie-break. Missing or mismatched pins never fall back to latest.
+The target query is bounded to this page, preserves exact `e` IDs and directory
+`a[3]` pins, and selects latest unpinned `a` revisions with a lowest-ID tie-break.
+For kind `30040` books it also queries the Books index for exact event IDs and
+current coordinates, comparing indexed and local revisions. Missing or
+mismatched pins never fall back to latest.
 
 Target author suppression, NIP-09 deletion, hidden coordinates, and strict
-reader mutes are batch-checked. Only public kinds `30040`, `30041`, `1`, `20`,
-`21`, and `22` may expose kind and a bounded title; sensitive titles are hidden.
-Drafts, private kinds, and kind `30023` articles without safely established
-Article/member authorization stay restricted, with no target metadata.
-Missing and restricted states are explicit. No Article projection is required
-for supported kinds, and no body/signature columns or media are loaded.
+reader mutes are batch-checked for local and indexed books. Any event kind can
+expose kind and a bounded title; sensitive titles are hidden. Missing,
+restricted, and failed index lookups have distinct states. No Article projection
+is required, and no body or media is included in the preview.
 
-No Books API, Mercury, relay, body conversion, persistence, or async work is
-triggered by the fragment. The Load link also works without JavaScript.
+The fragment uses the Books API's index services and falls back to local hits
+when the index is unavailable. It does not fetch from relays, convert bodies,
+persist events, or dispatch async work. The Load link also works without JavaScript.
 Nested-directory traversal and book-content rendering remain out of scope.
 
 ## Configuration

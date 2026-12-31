@@ -216,6 +216,7 @@ event_workspace:
         untitled: "Evento sin título"
         sensitive: "Título sensible oculto"
         missing: "Destino no almacenado localmente"
+        failed: "La búsqueda del libro no está disponible temporalmente"
         restricted: "Vista previa del destino restringida"
         unavailable: "El destino no coincide con la referencia"
         invalid: "Referencia de destino no válida"
@@ -544,6 +545,7 @@ bookshelf:
     contained_in_index: 'Incluido en el índice'
     open_index: 'Abrir en la biblioteca'
     references:
+        failed: 'No se pudo cargar el directorio. Inténtalo de nuevo.'
         disclosure: 'Referencias del directorio guardado'
         load: 'Cargar referencias del directorio'
         empty: 'No hay referencias del directorio en esta página.'

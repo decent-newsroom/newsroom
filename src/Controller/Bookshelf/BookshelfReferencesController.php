@@ -18,15 +18,18 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
+use Psr\Log\LoggerInterface;
 
 final class BookshelfReferencesController extends AbstractController
 {
     public function __construct(
         #[Autowire('%event_workspace_expansion_enabled%')]
         private readonly bool $expansionEnabled = true,
+        private readonly ?LoggerInterface $logger = null,
     ) {}
 
     #[Route('/bookshelf/my-books/references', name: 'bookshelf_directory_references', methods: ['GET'])]
@@ -60,17 +63,27 @@ final class BookshelfReferencesController extends AbstractController
 
         $pubkey = PublicKey::fromBech32($user->getUserIdentifier())?->toHex()
             ?? throw $this->createAccessDeniedException();
-        $authorAccess->assertReadable($pubkey);
         $identifier = BookshelfDirectoryService::IDENTIFIER;
-        if ($hiddenCoordinates->isHidden('30045:' . $pubkey . ':' . $identifier)) {
-            throw $this->createNotFoundException();
+        try {
+            $authorAccess->assertReadable($pubkey);
+            if ($hiddenCoordinates->isHidden('30045:' . $pubkey . ':' . $identifier)) {
+                throw $this->createNotFoundException();
+            }
+        } catch (HttpExceptionInterface $exception) {
+            throw $exception;
+        } catch (\Throwable $exception) {
+            return $this->lookupFailed($exception);
         }
 
         $criteria = ['pubkey' => $pubkey, 'kind' => KindsEnum::DIRECTORY->value, 'dTag' => $identifier];
         if ($eventId !== null) {
             $criteria['id'] = $eventId;
         }
-        $event = $events->findOneBy($criteria, ['created_at' => 'DESC', 'id' => 'ASC']);
+        try {
+            $event = $events->findOneBy($criteria, ['created_at' => 'DESC', 'id' => 'ASC']);
+        } catch (\Throwable $exception) {
+            return $this->lookupFailed($exception);
+        }
         if ($event === null && $eventId !== null) {
             throw $this->createNotFoundException();
         }
@@ -82,20 +95,36 @@ final class BookshelfReferencesController extends AbstractController
                     break;
                 }
             }
-            if ($signedIdentifier !== $identifier || $deletions->isSuppressed(
-                $event->getId(),
-                $event->getKind(),
-                $event->getPubkey(),
-                $identifier,
-                $event->getCreatedAt(),
-            )) {
+            try {
+                $suppressed = $deletions->isSuppressed(
+                    $event->getId(), $event->getKind(), $event->getPubkey(), $identifier, $event->getCreatedAt(),
+                );
+            } catch (\Throwable $exception) {
+                return $this->lookupFailed($exception);
+            }
+            if ($signedIdentifier !== $identifier || $suppressed) {
                 throw $this->createNotFoundException();
             }
         }
 
+        try {
+            $directoryPage = $event === null ? null : $pages->fromAuthorizedEvent($event, $page);
+        } catch (\Throwable $exception) {
+            return $this->lookupFailed($exception);
+        }
+        $response = $this->render('bookshelf/_directory_references.html.twig', ['directoryPage' => $directoryPage]);
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
+    }
+
+    private function lookupFailed(\Throwable $exception): Response
+    {
+        $this->logger?->error('My Books directory lookup failed.', ['exception' => $exception]);
         $response = $this->render('bookshelf/_directory_references.html.twig', [
-            'directoryPage' => $event === null ? null : $pages->fromAuthorizedEvent($event, $page),
-        ]);
+            'directoryPage' => null,
+            'lookupFailed' => true,
+        ], new Response(status: Response::HTTP_SERVICE_UNAVAILABLE));
         $response->headers->set('Cache-Control', 'private, no-store');
 
         return $response;

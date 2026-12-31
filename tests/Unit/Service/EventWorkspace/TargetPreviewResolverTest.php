@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Service\EventWorkspace;
 
 use App\Entity\Event;
+use App\Bookshelf\BookshelfIndex;
 use App\Entity\User;
 use App\Repository\DeletedEventRepository;
 use App\Repository\EventRepository;
@@ -22,6 +23,8 @@ use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Bundle\SecurityBundle\Security;
+use DecentNewsroom\BookshelfBundle\Service\Mercury\Model\MercuryEvent;
+use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryUnavailableException;
 
 final class TargetPreviewResolverTest extends TestCase
 {
@@ -91,6 +94,78 @@ final class TargetPreviewResolverTest extends TestCase
             self::assertSame('available', $entry['targetResolution']->status->value);
             self::assertSame('Article', $entry['targetResolution']->presentation->title);
         }
+    }
+
+    public function testMyBooksResolvesIndexedBooksAndKeepsPinsAndDuplicates(): void
+    {
+        $coordinate = '30040:' . self::AUTHOR . ':book';
+        $old = new MercuryEvent(str_repeat('c', 64), self::AUTHOR, 30040, 100, '', '', [['d', 'book'], ['title', 'Old']]);
+        $new = new MercuryEvent(str_repeat('d', 64), self::AUTHOR, 30040, 200, '', '', [['d', 'book'], ['title', 'New']]);
+        $index = $this->createMock(BookshelfIndex::class);
+        $index->expects(self::once())->method('getPublicationEventsByIds')->with([$old->id])->willReturn([$old]);
+        $index->expects(self::once())->method('getPublicationRevisions')
+            ->with([['pubkey' => self::AUTHOR, 'identifier' => 'book']])->willReturn([$new]);
+        $this->events->method('findWorkspacePreviewTargets')->willReturn(['coordinates' => [], 'eventIds' => []]);
+        $security = $this->createMock(Security::class);
+        $user = new User();
+        $user->setNpub(PublicKey::fromHex(self::READER)->toBech32());
+        $security->method('getUser')->willReturn($user);
+        $this->resolver = new TargetPreviewResolver(
+            $this->events, $this->deletions, $this->hidden, $this->authors,
+            $this->factory, $security, $this->mutes, null, $index,
+        );
+        $entries = $this->page($this->event('f', 30045, [
+            ['a', $coordinate], ['a', $coordinate, '', $old->id], ['a', $coordinate],
+        ]))['entries'];
+        self::assertSame(['New', 'Old', 'New'], array_map(
+            static fn (array $entry): ?string => $entry['targetResolution']->presentation?->title, $entries,
+        ));
+    }
+
+    public function testMyBooksIndexFailureStillRendersLocalResults(): void
+    {
+        $coordinate = '30040:' . self::AUTHOR . ':book';
+        $local = $this->event('c', 30040, [['d', 'book'], ['title', 'Local']]);
+        $index = $this->createMock(BookshelfIndex::class);
+        $index->method('getPublicationRevisions')->willThrowException(new MercuryUnavailableException('offline'));
+        $this->events->method('findWorkspacePreviewTargets')->willReturn(['coordinates' => [$coordinate => $local], 'eventIds' => []]);
+        $security = $this->createMock(Security::class);
+        $user = new User();
+        $user->setNpub(PublicKey::fromHex(self::READER)->toBech32());
+        $security->method('getUser')->willReturn($user);
+        $this->resolver = new TargetPreviewResolver(
+            $this->events, $this->deletions, $this->hidden, $this->authors,
+            $this->factory, $security, $this->mutes, null, $index,
+        );
+        $entry = $this->page($this->event('f', 30045, [['a', $coordinate]]))['entries'][0];
+        self::assertSame('Local', $entry['targetResolution']->presentation->title);
+    }
+
+    public function testIndexedBookStillHonoursDeletionAndIndexFailureIsNotMissing(): void
+    {
+        $coordinate = '30040:' . self::AUTHOR . ':book';
+        $missing = '30040:' . self::AUTHOR . ':missing';
+        $pin = str_repeat('c', 64);
+        $book = new MercuryEvent($pin, self::AUTHOR, 30040, 100, '', '', [['d', 'book'], ['title', 'Deleted']]);
+        $index = $this->createMock(BookshelfIndex::class);
+        $index->method('getPublicationEventsByIds')->willReturn([$book]);
+        $index->method('getPublicationRevisions')->willThrowException(new MercuryUnavailableException('offline'));
+        $this->events->method('findWorkspacePreviewTargets')->willReturn(['coordinates' => [], 'eventIds' => []]);
+        $this->deletions->expects(self::once())->method('findSuppressedEventIds')->willReturn([$pin]);
+        $security = $this->createMock(Security::class);
+        $user = new User();
+        $user->setNpub(PublicKey::fromHex(self::READER)->toBech32());
+        $security->method('getUser')->willReturn($user);
+        $this->resolver = new TargetPreviewResolver(
+            $this->events, $this->deletions, $this->hidden, $this->authors,
+            $this->factory, $security, $this->mutes, null, $index,
+        );
+        $entries = $this->page($this->event('f', 30045, [
+            ['a', $coordinate, '', $pin], ['a', $missing],
+        ]))['entries'];
+        self::assertSame('restricted', $entries[0]['targetResolution']->status->value);
+        self::assertSame('failed', $entries[1]['targetResolution']->status->value);
+        self::assertStringNotContainsString('Deleted', serialize($entries));
     }
 
     public function testDirectoryPinsAreExactAndMismatchNeverFallsBackButBookmarkFourthSlotIsNotPin(): void

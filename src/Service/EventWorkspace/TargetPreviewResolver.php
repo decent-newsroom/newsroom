@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service\EventWorkspace;
 
+use App\Bookshelf\BookshelfIndex;
 use App\Dto\EventWorkspace\EventReference;
 use App\Dto\EventWorkspace\EventReferenceStatus;
 use App\Dto\EventWorkspace\EventReferenceType;
@@ -20,6 +21,7 @@ use App\Service\UserMuteListService;
 use App\Service\EventWorkspace\Metrics\WorkspaceMetrics;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
 use Symfony\Bundle\SecurityBundle\Security;
+use DecentNewsroom\BookshelfBundle\Service\Mercury\Exception\MercuryApiException;
 
 /**
  * One DB-only page of target previews, not a general graph traversal.
@@ -36,6 +38,7 @@ final readonly class TargetPreviewResolver
         private Security $security,
         private UserMuteListService $mutes,
         private ?WorkspaceMetrics $metrics = null,
+        private ?BookshelfIndex $booksIndex = null,
     ) {}
 
     /**
@@ -46,9 +49,9 @@ final readonly class TargetPreviewResolver
      * @param list<int> $invalidPinPositions
      * @return array<int, EventWorkspaceResolutionResult>
      */
-    public function resolvePage(array $references, array $invalidPinPositions = []): array
+    public function resolvePage(array $references, array $invalidPinPositions = [], bool $includeBooksIndex = false): array
     {
-        return $this->observeResolution(fn (): array => $this->resolveForKinds($references, $invalidPinPositions, [], false));
+        return $this->observeResolution(fn (): array => $this->resolveForKinds($references, $invalidPinPositions, [], false, $includeBooksIndex));
     }
 
     /**
@@ -65,7 +68,10 @@ final readonly class TargetPreviewResolver
         return $this->observeResolution(fn (): array => $this->resolveForKinds($references, $invalidPinPositions, [30045], true));
     }
 
-    /** @param callable(): array<int, EventWorkspaceResolutionResult> $resolve @return array<int, EventWorkspaceResolutionResult> */
+    /**
+     * @param callable(): array<int, EventWorkspaceResolutionResult> $resolve
+     * @return array<int, EventWorkspaceResolutionResult>
+     */
     private function observeResolution(callable $resolve): array
     {
         try {
@@ -92,6 +98,7 @@ final readonly class TargetPreviewResolver
         array $invalidPinPositions,
         array $allowedKinds,
         bool $directoriesOnly,
+        bool $includeBooksIndex = false,
     ): array
     {
         if (count($references) > 50) {
@@ -154,6 +161,10 @@ final readonly class TargetPreviewResolver
             : $this->events->findWorkspacePreviewTargets(
                 array_values(array_unique($coordinates)), array_values(array_unique($ids)),
             );
+        $booksIndexFailed = false;
+        if ($includeBooksIndex && $this->booksIndex !== null) {
+            $targets = $this->includeIndexedBooks($targets, $coordinates, $ids, $booksIndexFailed);
+        }
         $byId = $targets['eventIds'];
         foreach ($targets['coordinates'] as $event) {
             $byId[strtolower($event->getId())] = $event;
@@ -191,7 +202,11 @@ final readonly class TargetPreviewResolver
                 ? ($targets['coordinates'][$identity->value] ?? null)
                 : ($targets['eventIds'][$identity->versionEventId ?? $identity->value] ?? null);
             if ($event === null) {
-                $results[$position] = EventWorkspaceResolutionResult::missing($identity);
+                $isBookLookup = $identity->type === EventWorkspaceIdentityType::EventId
+                    || str_starts_with($identity->value, '30040:');
+                $results[$position] = $booksIndexFailed && $isBookLookup
+                    ? EventWorkspaceResolutionResult::failed($identity)
+                    : EventWorkspaceResolutionResult::missing($identity);
                 continue;
             }
             $preview = $metadata[strtolower($event->getId())] ?? null;
@@ -209,13 +224,78 @@ final readonly class TargetPreviewResolver
         return $results;
     }
 
+    /** @param array{coordinates: array<string, Event>, eventIds: array<string, Event>} $targets
+     *  @param list<string> $coordinates
+     *  @param list<string> $ids
+     *  @return array{coordinates: array<string, Event>, eventIds: array<string, Event>}
+     */
+    private function includeIndexedBooks(array $targets, array $coordinates, array $ids, bool &$failed): array
+    {
+        $requested = [];
+        foreach (array_unique($coordinates) as $coordinate) {
+            $parts = explode(':', $coordinate, 3);
+            if (count($parts) === 3 && $parts[0] === '30040') {
+                $requested[$coordinate] = ['pubkey' => $parts[1], 'identifier' => $parts[2]];
+            }
+        }
+        $books = [];
+        try {
+            if ($ids !== []) {
+                $books = $this->booksIndex->getPublicationEventsByIds(array_values(array_unique($ids)));
+            }
+        } catch (MercuryApiException) {
+            $failed = true;
+        }
+        try {
+            if ($requested !== []) {
+                array_push($books, ...$this->booksIndex->getPublicationRevisions(array_values($requested)));
+            }
+        } catch (MercuryApiException) {
+            $failed = true;
+        }
+
+        foreach ($books as $book) {
+            if ($book->kind !== 30040) {
+                continue;
+            }
+            $event = new Event();
+            $event->setId(strtolower($book->id));
+            $event->setKind($book->kind);
+            $event->setPubkey(strtolower($book->pubkey));
+            $event->setCreatedAt($book->createdAt);
+            $event->setTags($book->tags);
+            if (in_array($event->getId(), $ids, true)) {
+                $targets['eventIds'][$event->getId()] ??= $event;
+            }
+            foreach ($book->tags as $tag) {
+                if (($tag[0] ?? null) !== 'd') {
+                    continue;
+                }
+                if (is_string($tag[1] ?? null)) {
+                    $coordinate = '30040:' . $event->getPubkey() . ':' . $tag[1];
+                    $local = $targets['coordinates'][$coordinate] ?? null;
+                    if (isset($requested[$coordinate]) && ($local === null
+                        || $event->getCreatedAt() > $local->getCreatedAt()
+                        || ($event->getCreatedAt() === $local->getCreatedAt() && strcmp($event->getId(), $local->getId()) < 0))) {
+                        $targets['coordinates'][$coordinate] = $event;
+                    }
+                }
+                break;
+            }
+        }
+
+        return $targets;
+    }
+
     /**
      * Directory targets use the first raw d tag as their replaceable identity.
      * An explicit empty string is valid; absent and malformed values are not.
      */
     private function hasStringDTag(Event $event): bool
     {
-        foreach ($event->getTags() as $tag) {
+        /** @var array<array-key, mixed> $tags */
+        $tags = $event->getTags();
+        foreach ($tags as $tag) {
             if (!is_array($tag) || ($tag[0] ?? null) !== 'd') {
                 continue;
             }

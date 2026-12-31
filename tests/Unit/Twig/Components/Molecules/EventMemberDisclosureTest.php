@@ -437,6 +437,18 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertSame(0, $crawler->filter('li, nav, a')->count());
     }
 
+    public function testBookshelfFailedLookupReturnsTheExpectedFrame(): void
+    {
+        self::bootKernel();
+        $html = self::getContainer()->get('twig')->render('bookshelf/_directory_references.html.twig', [
+            'directoryPage' => null,
+            'lookupFailed' => true,
+        ]);
+        $crawler = new Crawler($html);
+        self::assertSame('bookshelf-directory-references', $crawler->filter('turbo-frame')->attr('id'));
+        self::assertStringContainsString('The directory could not be loaded', $crawler->text());
+    }
+
     /** @dataProvider expansionFlags */
     public function testMyBooksOverridePreservesBundleCardsAndActions(bool $enabled): void
     {

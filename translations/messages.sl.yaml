@@ -216,6 +216,7 @@ event_workspace:
         untitled: "Dogodek brez naslova"
         sensitive: "Občutljiv naslov je skrit"
         missing: "Cilj ni shranjen lokalno"
+        failed: "Iskanje knjige začasno ni na voljo"
         restricted: "Predogled cilja je omejen"
         unavailable: "Cilj se ne ujema s sklicem"
         invalid: "Neveljaven sklic na cilj"
@@ -544,6 +545,7 @@ bookshelf:
     contained_in_index: 'Vključeno v kazalo'
     open_index: 'Odpri na knjižni polici'
     references:
+        failed: 'Imenika ni bilo mogoče naložiti. Poskusite znova.'
         disclosure: 'Shranjeni sklici imenika'
         load: 'Naloži sklice imenika'
         empty: 'Na tej strani ni sklicev imenika.'

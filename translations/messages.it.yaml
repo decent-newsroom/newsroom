@@ -131,6 +131,7 @@ event_workspace:
         untitled: "Evento senza titolo"
         sensitive: "Titolo sensibile nascosto"
         missing: "Destinazione non archiviata localmente"
+        failed: "Ricerca del libro temporaneamente non disponibile"
         restricted: "Anteprima della destinazione limitata"
         unavailable: "La destinazione non corrisponde al riferimento"
         invalid: "Riferimento alla destinazione non valido"
@@ -460,6 +461,7 @@ bookshelf:
     contained_in_index: 'Contenuto nell’indice'
     open_index: 'Apri nella libreria'
     references:
+        failed: 'Impossibile caricare la directory. Riprova.'
         disclosure: 'Riferimenti della directory salvata'
         load: 'Carica i riferimenti della directory'
         empty: 'Nessun riferimento della directory in questa pagina.'

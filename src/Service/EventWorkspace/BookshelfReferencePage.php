@@ -69,6 +69,7 @@ final readonly class BookshelfReferencePage
                 static fn (array $entry): int => $entry['reference']->position,
                 array_filter($result['entries'], static fn (array $entry): bool => $entry['invalidVersionPin']),
             )),
+            includeBooksIndex: true,
         );
         foreach ($result['entries'] as &$entry) {
             $entry['targetResolution'] = $resolutions[$entry['reference']->position] ?? null;

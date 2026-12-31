@@ -216,6 +216,7 @@ event_workspace:
         untitled: "Événement sans titre"
         sensitive: "Titre sensible masqué"
         missing: "Cible non stockée localement"
+        failed: "La recherche du livre est temporairement indisponible"
         restricted: "Aperçu de la cible restreint"
         unavailable: "La cible ne correspond pas à la référence"
         invalid: "Référence de cible invalide"
@@ -544,6 +545,7 @@ bookshelf:
     contained_in_index: 'Inclus dans l’index'
     open_index: 'Ouvrir dans la bibliothèque'
     references:
+        failed: 'Le répertoire n’a pas pu être chargé. Veuillez réessayer.'
         disclosure: 'Références du répertoire enregistré'
         load: 'Charger les références du répertoire'
         empty: 'Aucune référence du répertoire sur cette page.'

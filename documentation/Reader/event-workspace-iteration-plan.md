@@ -206,8 +206,10 @@ indexes and chapters. Reading Nook callers retain both checks.
   column is selected, and snapshots expose no raw tags, outgoing references,
   descriptions, images, or body text. The escaped shared partial is non-clickable
   and never loads media. Strict mute or DB failures fail the request closed.
-- No recursive expansion, network/relay/API lookup, persistence, async work,
-  body conversion, or changes to the normal Bookshelf resolution pipeline.
+- The My Books directory also uses the Books API index services for publication
+  targets, with local results retained if the index is unavailable. Other shared
+  target previews remain DB-only. No recursive expansion, relay lookup,
+  persistence, async work, or body conversion is performed by this fragment.
 
 ### Shared Step 2 disclosure shell and rollback
 

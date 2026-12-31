@@ -234,6 +234,7 @@ event_workspace:
         untitled: "Untitled event"
         sensitive: "Sensitive title hidden"
         missing: "Target not stored locally"
+        failed: "Book lookup temporarily unavailable"
         restricted: "Target preview restricted"
         unavailable: "Target does not match the reference"
         invalid: "Invalid target reference"
@@ -566,6 +567,7 @@ bookshelf:
     open_index: 'Open in Bookshelf'
     references:
         disclosure: 'Saved directory references'
+        failed: 'The directory could not be loaded. Please try again.'
         load: 'Load directory references'
         empty: 'No directory references on this page.'
         pagination: 'Directory reference pages'

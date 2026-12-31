@@ -216,6 +216,7 @@ event_workspace:
         untitled: "Ereignis ohne Titel"
         sensitive: "Sensibler Titel ausgeblendet"
         missing: "Ziel nicht lokal gespeichert"
+        failed: "Buchsuche vorübergehend nicht verfügbar"
         restricted: "Zielvorschau eingeschränkt"
         unavailable: "Ziel stimmt nicht mit der Referenz überein"
         invalid: "Ungültige Zielreferenz"
@@ -544,6 +545,7 @@ bookshelf:
     contained_in_index: 'Enthalten im Index'
     open_index: 'Im Bücherregal öffnen'
     references:
+        failed: 'Das Verzeichnis konnte nicht geladen werden. Bitte versuche es erneut.'
         disclosure: 'Gespeicherte Verzeichnisverweise'
         load: 'Verzeichnisverweise laden'
         empty: 'Keine Verzeichnisverweise auf dieser Seite.'

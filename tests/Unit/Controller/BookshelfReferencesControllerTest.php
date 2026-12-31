@@ -241,6 +241,23 @@ final class BookshelfReferencesControllerTest extends TestCase
         );
     }
 
+    public function testDirectoryLookupFailureReturnsAFrameResponse(): void
+    {
+        $events = $this->createMock(EventRepository::class);
+        $events->method('findOneBy')->willThrowException(new \RuntimeException('database unavailable'));
+        $captured = null;
+        $response = $this->controller($captured)->references(
+            new Request(), $events, $this->pages(),
+            $this->createStub(DeletedEventRepository::class),
+            $this->createStub(ContentAuthorAccessPolicy::class),
+            $this->createStub(HiddenCoordinateRepository::class),
+        );
+        self::assertSame(503, $response->getStatusCode());
+        self::assertTrue($captured['lookupFailed']);
+        self::assertNull($captured['directoryPage']);
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+    }
+
     /** @param array<string, mixed>|null $captured */
     private function controller(?array &$captured, bool $authenticated = true, bool $renders = true): BookshelfReferencesController
     {

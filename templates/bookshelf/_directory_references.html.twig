@@ -1,5 +1,7 @@
 <turbo-frame id="bookshelf-directory-references">
-    {% if directoryPage is not null and directoryPage.entries is not empty %}
+    {% if lookupFailed|default(false) %}
+        <p>{{ 'bookshelf.references.failed'|trans }}</p>
+    {% elseif directoryPage is not null and directoryPage.entries is not empty %}
         <ol class="event-member-list" start="{{ directoryPage.start }}">
             {% for entry in directoryPage.entries %}
                 {% set reference = entry.reference %}

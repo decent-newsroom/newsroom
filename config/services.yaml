@@ -557,3 +557,7 @@ services:
         arguments:
             $client: '@fos_elastica.client.default'
             $booksElasticsearchIndex: '%books.elasticsearch_index%'
+
+    App\Service\EventWorkspace\TargetPreviewResolver:
+        arguments:
+            $booksIndex: '@App\Bookshelf\BookshelfIndex'
