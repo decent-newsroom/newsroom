@@ -76,9 +76,6 @@
                 <p class="eyebrow">{{ heroSummary }}</p>
             {% endif %}
             {% if not preview|default(false) and magazine is defined and magazine %}
-                {% if app.user %}
-                    <twig:Molecules:SubscribeButton identifier="{{ magazine.kind }}:{{ magazine.pubkey }}:{{ magazine.slug ?? mag }}" />
-                {% endif %}
                 <div>by
                     {% set displayAuthor = this.displayAuthor %}
                     {% if displayAuthor %}
@@ -87,6 +84,9 @@
                         <twig:Molecules:UserFromNpub :ident="magazine.pubkey" />
                     {% endif %}
                 </div>
+                {% if app.user %}
+                    <twig:Molecules:SubscribeButton identifier="{{ magazine.kind }}:{{ magazine.pubkey }}:{{ magazine.slug ?? mag }}" />
+                {% endif %}
             {% endif %}
 
             {# Action buttons #}
