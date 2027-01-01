@@ -31,10 +31,16 @@ class PaidRoom
     #[ORM\Column(type: Types::TEXT)]
     private string $admissionTerms;
 
+    #[ORM\Column(length: 255)]
+    private string $title;
+
+    #[ORM\Column(type: Types::TEXT)]
+    private string $description = '';
+
     #[ORM\Column]
     private bool $active = true;
 
-    public function __construct(string $ownerPubkey, string $listingCoordinate, string $groupReference, int $priceSats, string $admissionTerms)
+    public function __construct(string $ownerPubkey, string $listingCoordinate, string $groupReference, int $priceSats, string $admissionTerms, ?string $title = null, string $description = '')
     {
         if (!preg_match('/\A[0-9a-f]{64}\z/', $ownerPubkey)) {
             throw new \InvalidArgumentException('Invalid owner public key.');
@@ -44,6 +50,9 @@ class PaidRoom
         $this->setGroupReference($groupReference);
         $this->setPriceSats($priceSats);
         $this->admissionTerms = $admissionTerms;
+        $identifier = explode(':', $listingCoordinate, 3)[2] ?? 'room';
+        $this->title = trim($title ?? '') !== '' ? trim($title) : $identifier;
+        $this->description = $description;
     }
 
     public function getId(): ?int { return $this->id; }
@@ -52,9 +61,26 @@ class PaidRoom
     public function getGroupReference(): string { return $this->groupReference; }
     public function getPriceSats(): int { return $this->priceSats; }
     public function getAdmissionTerms(): string { return $this->admissionTerms; }
+    public function getTitle(): string { return $this->title; }
+    public function getDescription(): string { return $this->description; }
     public function isActive(): bool { return $this->active; }
     public function setActive(bool $active): void { $this->active = $active; }
     public function setAdmissionTerms(string $terms): void { $this->admissionTerms = $terms; }
+    public function setTitle(string $title): void
+    {
+        $title = trim($title);
+        if ($title === '' || strlen($title) > 255) {
+            throw new \InvalidArgumentException('Invalid room title.');
+        }
+        $this->title = $title;
+    }
+    public function setDescription(string $description): void
+    {
+        if (strlen($description) > 10000) {
+            throw new \InvalidArgumentException('Invalid room description.');
+        }
+        $this->description = $description;
+    }
     public function setListingCoordinate(string $coordinate): void
     {
         if ($coordinate === '' || strlen($coordinate) > 512 || !str_starts_with($coordinate, '30402:' . $this->ownerPubkey . ':') || strlen($coordinate) <= 71) {

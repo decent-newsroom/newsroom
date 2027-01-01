@@ -16,4 +16,10 @@ final class PaidRoomRepository extends ServiceEntityRepository
     {
         return $this->findOneBy(['listingCoordinate' => $coordinate]);
     }
+
+    /** @return list<PaidRoom> */
+    public function findMarketplaceListings(): array
+    {
+        return $this->findBy(['active' => true], ['id' => 'DESC']);
+    }
 }

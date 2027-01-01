@@ -105,7 +105,7 @@ final class PaidRoomsController extends AbstractController
         }
         $identifier = $this->uniqueIdentifier($owner, $title);
         $coordinate = '30402:' . $owner . ':' . $identifier;
-        $room = new PaidRoom($owner, $coordinate, $reference, (int) $rawPrice, $terms);
+        $room = new PaidRoom($owner, $coordinate, $reference, (int) $rawPrice, $terms, $title);
         $this->em->persist($room);
         $this->em->flush();
         return $this->redirectToRoute('paid_rooms_listing', ['id' => $room->getId()]);
@@ -170,6 +170,9 @@ final class PaidRoomsController extends AbstractController
                 $this->flash('paid_rooms.listing_invalid');
             } else {
                 try {
+                    $room->setTitle($title);
+                    $room->setDescription($description);
+                    $this->em->flush();
                     $draft = $builder->build($this->identifier($room), $title, $description, $room->getPriceSats(), $this->checkoutUrl($request, $room, $id), $room->getPriceSats() === 0 ? $room->getGroupReference() : null);
                 } catch (\InvalidArgumentException) {
                     $this->flash('paid_rooms.listing_https_required');
