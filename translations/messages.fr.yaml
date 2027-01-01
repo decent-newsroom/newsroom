@@ -1974,6 +1974,8 @@ paid_rooms:
     no_rooms: "No rooms have been created."
     sats: "sats"
     create_listing: "Create listing"
+    published_status: "Publié"
+    draft_status: "Brouillon — non publié"
     new_room: "Add a room"
     room_title: "Room title"
     group_reference: "Private Cordn group reference"

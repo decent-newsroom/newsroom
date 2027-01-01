@@ -66,6 +66,7 @@ class EventRepository extends ServiceEntityRepository
         return $signed;
     }
 
+
     /** @return list<Event> Limit article candidates before checking the exact NIP-22 root in PHP. */
     public function findRecentArticleComments(int $since, int $until, int $limit): array
     {

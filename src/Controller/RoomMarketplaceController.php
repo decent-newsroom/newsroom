@@ -15,16 +15,17 @@ final class RoomMarketplaceController extends AbstractController
     #[Route('/chatrooms', name: 'room_marketplace', methods: ['GET'])]
     public function index(PaidRoomRepository $rooms, EventRepository $events): Response
     {
-        $marketplaceRooms = $rooms->findMarketplaceListings();
+        $listings = $rooms->findMarketplaceListings();
         $signedCoordinates = $events->findSignedRoomCoordinates(
-            array_map(static fn ($room) => $room->getListingCoordinate(), $marketplaceRooms)
+            array_map(static fn ($room) => $room->getListingCoordinate(), $listings)
         );
-        $marketplaceRooms = array_values(array_filter(
-            $marketplaceRooms,
-            static fn ($room) => isset($signedCoordinates[$room->getListingCoordinate()])
+        $listings = array_values(array_filter(
+            $listings,
+            static fn ($room) => $room->getPublishedAt() !== null
+                || isset($signedCoordinates[$room->getListingCoordinate()])
         ));
         $response = $this->render('room_marketplace/index.html.twig', [
-            'rooms' => $marketplaceRooms,
+            'rooms' => $listings,
         ]);
         $response->headers->set('Cache-Control', 'private, no-store');
         return $response;

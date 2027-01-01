@@ -6,6 +6,11 @@
     <h1>{{ 'paid_rooms.listing_heading'|trans }}</h1>
     <p>{{ 'paid_rooms.listing_intro'|trans }}</p>
     <p>{{ room.listingCoordinate }} — {{ room.priceSats }} {{ 'paid_rooms.sats'|trans }}</p>
+    {% if room.publishedAt %}
+        <p><strong>{{ 'paid_rooms.published_status'|trans }}</strong></p>
+    {% else %}
+        <p>{{ 'paid_rooms.draft_status'|trans }}</p>
+    {% endif %}
     {% for message in app.flashes('notice') %}<p role="status">{{ message }}</p>{% endfor %}
     <form method="post" action="{{ path('paid_rooms_listing', {id: room.id}) }}" data-turbo="false">
         <input type="hidden" name="_token" value="{{ csrf_token('paid_rooms_listing_' ~ room.id) }}">

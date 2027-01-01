@@ -40,6 +40,9 @@ class PaidRoom
     #[ORM\Column]
     private bool $active = true;
 
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?\DateTimeImmutable $publishedAt = null;
+
     public function __construct(string $ownerPubkey, string $listingCoordinate, string $groupReference, int $priceSats, string $admissionTerms, ?string $title = null, string $description = '')
     {
         if (!preg_match('/\A[0-9a-f]{64}\z/', $ownerPubkey)) {
@@ -65,6 +68,11 @@ class PaidRoom
     public function getDescription(): string { return $this->description; }
     public function isActive(): bool { return $this->active; }
     public function setActive(bool $active): void { $this->active = $active; }
+    public function getPublishedAt(): ?\DateTimeImmutable { return $this->publishedAt; }
+    public function markPublished(?\DateTimeImmutable $publishedAt = null): void
+    {
+        $this->publishedAt = $publishedAt ?? new \DateTimeImmutable();
+    }
     public function setAdmissionTerms(string $terms): void { $this->admissionTerms = $terms; }
     public function setTitle(string $title): void
     {

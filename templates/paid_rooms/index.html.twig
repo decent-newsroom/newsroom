@@ -27,6 +27,11 @@
     <ul>
     {% for room in rooms %}
         <li>{{ room.listingCoordinate }} — {{ room.priceSats }} {{ 'paid_rooms.sats'|trans }}
+            {% if room.publishedAt %}
+                <strong>{{ 'paid_rooms.published_status'|trans }}</strong>
+            {% else %}
+                <span>{{ 'paid_rooms.draft_status'|trans }}</span>
+            {% endif %}
             <a href="{{ path('paid_rooms_listing', {id: room.id}) }}">{{ 'paid_rooms.create_listing'|trans }}</a>
         </li>
     {% endfor %}

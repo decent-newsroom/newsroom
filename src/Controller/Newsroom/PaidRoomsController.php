@@ -9,6 +9,7 @@ use App\Entity\PaidRoom;
 use App\Entity\RoomAdmission;
 use App\Helper\NavigationBuilderTrait;
 use App\Repository\RoomAdmissionRepository;
+use App\Repository\EventRepository;
 use App\Service\Commerce\NwcClient;
 use App\Service\Commerce\NwcCredentialCipher;
 use App\Service\Commerce\PaidRoomListingBuilder;
@@ -37,11 +38,24 @@ final class PaidRoomsController extends AbstractController
     ) {}
 
     #[Route('', name: 'index', methods: ['GET'])]
-    public function index(): Response
+    public function index(EventRepository $events): Response
     {
         $owner = $this->owner();
         $wallet = $this->em->getRepository(MerchantWallet::class)->findOneBy(['ownerPubkey' => $owner]);
         $rooms = $this->em->getRepository(PaidRoom::class)->findBy(['ownerPubkey' => $owner], ['id' => 'DESC']);
+        $signedCoordinates = $events->findSignedRoomCoordinates(
+            array_map(static fn (PaidRoom $room) => $room->getListingCoordinate(), $rooms)
+        );
+        $changed = false;
+        foreach ($rooms as $room) {
+            if ($room->getPublishedAt() === null && isset($signedCoordinates[$room->getListingCoordinate()])) {
+                $room->markPublished();
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            $this->em->flush();
+        }
         /** @var RoomAdmissionRepository $admissions */
         $admissions = $this->em->getRepository(RoomAdmission::class);
         $applicants = $admissions->findPaidByOwner($owner);
@@ -154,11 +168,16 @@ final class PaidRoomsController extends AbstractController
     }
 
     #[Route('/{id}/listing', name: 'listing', requirements: ['id' => '\\d+'], methods: ['GET', 'POST'])]
-    public function listing(int $id, Request $request, PaidRoomListingBuilder $builder): Response
+    public function listing(int $id, Request $request, PaidRoomListingBuilder $builder, EventRepository $events): Response
     {
         $room = $this->ownedRoom($id);
         if (!$room->isActive()) {
             throw $this->createNotFoundException();
+        }
+        $signedCoordinates = $events->findSignedRoomCoordinates([$room->getListingCoordinate()]);
+        if ($room->getPublishedAt() === null && isset($signedCoordinates[$room->getListingCoordinate()])) {
+            $room->markPublished();
+            $this->em->flush();
         }
         $draft = null;
         if ($request->isMethod('POST')) {
@@ -219,6 +238,10 @@ final class PaidRoomsController extends AbstractController
             }
             $results = $client->publishEvent($event, $relays->getRelaysForPublishing($room->getOwnerPubkey()), 10);
             $success = count(array_filter($results, static fn ($result) => RelayPublishResult::isSuccessful($result))) > 0;
+            if ($success) {
+                $room->markPublished();
+                $this->em->flush();
+            }
             return new JsonResponse(
                 ['success' => $success, 'error' => $success ? null : 'No relay accepted the listing'],
                 $success ? 200 : 502,
