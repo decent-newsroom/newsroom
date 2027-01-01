@@ -214,31 +214,53 @@ blockquote > * {
 }
 
 .tag {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
     padding: var(--spacing-1) var(--spacing-3);
     background-color: var(--color-primary);
     color: var(--color-text-contrast);
-    border-radius: 4px;
+    border: 1px solid var(--color-primary);
+    border-radius: 0;
     font-size: var(--font-size-sm);
+    line-height: 1.25;
     font-weight: 500;
     text-decoration: none;
-    transition: background-color var(--transition-base), transform var(--transition-base);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
 
-.tag:hover {
-    background-color: var(--color-secondary);
-    transform: translateY(-1px);
+.tag:hover,
+.tag:focus-visible,
+.topic-button:hover,
+.topic-button:focus-visible {
+    background-color: var(--color-primary-light);
+    border-color: var(--color-primary-light);
+    color: var(--color-text-contrast);
     text-decoration: none;
+}
+
+.tag:focus-visible,
+.topic-button:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: 2px;
+}
+
+.topic-button.active {
+    background-color: var(--color-primary-light);
+    border-color: var(--color-primary-light);
+    color: var(--color-text-contrast);
 }
 
 /* Hashtag styling (for inline hashtags in content) */
 .hashtag {
-    color: var(--color-secondary);
+    color: var(--color-primary-link);
     font-weight: 500;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.15em;
 }
 
-.hashtag:hover {
-    color: var(--color-primary);
+.hashtag:hover,
+.hashtag:focus-visible {
+    color: var(--color-text);
     text-decoration: underline;
 }
 

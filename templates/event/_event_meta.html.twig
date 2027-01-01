@@ -84,7 +84,7 @@
         <div class="event-meta-topics">
             <small class="event-meta-label">{{ 'nav.topics'|trans }}:</small>
             {% for t in metaTopics|slice(0, 20) %}
-                <a href="{{ path('topics', {'tag': t}) }}" class="badge bg-secondary">#{{ t }}</a>
+                <a href="{{ path('topics', {'tag': t}) }}" class="tag">#{{ t }}</a>
             {% endfor %}
         </div>
     {% endif %}

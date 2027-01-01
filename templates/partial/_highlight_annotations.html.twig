@@ -15,7 +15,9 @@
                     {% if tag.namespace is not empty %}<span>{{ tag.namespace }}</span> · {% endif %}{{ tag.value }}
                 </li>
             {% elseif tag.type == 'topic' %}
-                <li class="highlight-annotations__label">#{{ tag.value }}</li>
+                <li>
+                    <a class="highlight-annotations__label" href="{{ path('topics', {'tag': tag.value}) }}">#{{ tag.value }}</a>
+                </li>
             {% endif %}
         {% endfor %}
     </ul>

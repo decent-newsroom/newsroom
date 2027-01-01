@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## v0.1.4
+
+- [Improvement] Redesign hashtag chips and hover states consistently across articles, topics, highlights, and generic event pages.
+
 ## v0.1.3
 
 - [Fix] Restore the Reading Nook sidebar so drives, nested directories and their events open without a rendering error.

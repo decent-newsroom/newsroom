@@ -56,8 +56,8 @@
     <summary class="topics-disclosure__summary">{{ 'topics.selectTopic'|trans }}</summary>
     <div class="topics-list">
         {% for key, topic in topics %}
-            <a href="{{ path('topics', {'topic': key}) }}" class="btn btn-secodary topic-button {{ selectedTopic == key ? 'active' : '' }}">
-                {{ topic.name }}
+            <a href="{{ path('topics', {'topic': key}) }}" class="tag topic-button {{ selectedTopic == key ? 'active' : '' }}">
+                #{{ topic.name }}
             </a>
         {% endfor %}
     </div>
