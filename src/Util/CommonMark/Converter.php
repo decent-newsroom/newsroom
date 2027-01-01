@@ -888,6 +888,11 @@ class Converter implements MarkdownConverterInterface
             ],
         ];
 
+        if (!$renderMedia) {
+            $config['html_input'] = 'escape';
+            $config['allow_unsafe_links'] = false;
+        }
+
         $env = new Environment($config);
         $env->addExtension(new CommonMarkCoreExtension());
         $env->addExtension(new FootnoteExtension());
@@ -901,7 +906,6 @@ class Converter implements MarkdownConverterInterface
             }
             $env->addExtension(new RawImageLinkExtension());
         } else {
-            $env->mergeConfig(['html_input' => 'escape', 'allow_unsafe_links' => false]);
             $env->addEventListener(DocumentParsedEvent::class, static function (DocumentParsedEvent $event): void {
                 $images = [];
                 $walker = $event->getDocument()->walker();

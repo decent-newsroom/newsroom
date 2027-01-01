@@ -2,6 +2,7 @@
 
 ## v0.1.3
 
+- [Fix] Avoid a CommonMark configuration deprecation when rendering content without media.
 - [Fix] Show links, text references, mentions, labels and Nostr previews on highlights in place of the context panel. Guests can read highlights with an `r` reference even without a local Nostr source.
 - [Feature] Link from Bookshelf publications to matching magazines in the newsstand.
 - [Feature] Discover recent Reading Nook collections and directories from the signed-in user's relays in the browser after the local inventory loads.
