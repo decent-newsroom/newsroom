@@ -25,6 +25,11 @@ final readonly class PaidRoomReceiptFactory
         private ?string $receiptSigningKey,
     ) {}
 
+    public function isConfigured(): bool
+    {
+        return $this->receiptSigningKey !== null && $this->receiptSigningKey !== '';
+    }
+
     public function create(RoomAdmission $admission): Event
     {
         if ($admission->getId() === null || $admission->getSettledAt() === null || $admission->getPaymentHash() === null || $this->receiptSigningKey === null || $this->receiptSigningKey === '') {

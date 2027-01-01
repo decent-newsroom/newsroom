@@ -29,7 +29,7 @@ Payment statuses are `creating`, `pending`, `expired`, `failed`, `settled` and `
 
 Only a wallet-reported `expired` state permits a replacement invoice. Wallets that continue reporting `pending` after expiry require investigation before retrying. If the invoice-creation response is lost, the attempt remains `creating`: the required NWC methods do not provide an idempotency key or a way to recover an unknown invoice hash. The system does not automatically issue a second invoice in this ambiguous state. Operator and merchant investigation is required. Likewise, an invoice already delivered to a buyer cannot be recalled by these NWC methods; a late settlement and a previously issued replacement can both be paid. No automatic refund is performed.
 
-The paid admission queues a signed receipt wrapped with NIP-59. The encrypted wrapper is stored before delivery and retried through Messenger using the buyer's discovered read relays. Delivery remains pending when no recipient relay list or receipt signing key is available. The receipt contains no group reference.
+The paid admission queues a signed receipt wrapped with NIP-59. The encrypted wrapper is stored before delivery and retried through Messenger using the buyer's discovered read relays. When no receipt signing key is available, receipt delivery is deferred without blocking the paid admission or Cordn API reveal; delivery remains pending when only recipient relay resolution is unavailable. The receipt contains no group reference.
 
 ## Configuration and deployment
 
@@ -38,7 +38,7 @@ Configure the same values for the web and cron services, and the signing key for
 | Variable | Purpose |
 | --- | --- |
 | `NWC_CREDENTIAL_KEY` | Base64-encoded random 32-byte encryption key. Back it up securely; changing it makes stored wallet connections unreadable. |
-| `APP_PAID_ROOM_RECEIPT_SIGNING_KEY` | Stable Newsroom Nostr private key, hex or nsec, used by the worker to sign private receipts. |
+| `APP_PAID_ROOM_RECEIPT_SIGNING_KEY` | Optional stable Newsroom Nostr private key, hex or nsec, used by the worker to sign private receipts. Admission access through `/api/admissions` and `/api/rooms/<id>/cordn` does not depend on this key. When omitted, receipt delivery is marked deferred and may be enabled later. |
 
 Wallet connections require a valid credential key and one `wss` relay hostname per connection. Newsroom resolves the relay hostname for each connection, rejects private or special-use addresses, connects to the validated addresses with TLS hostname verification, and does not follow redirects. NWC relay NIP-42 authentication is not supported. Wallets must advertise the two methods, support NIP-44 or NIP-04, and return a future invoice expiration. Newsroom checks the signed NWC response's amount and hash but does not independently decode the BOLT11 invoice; the connected wallet is trusted to provide a matching invoice. Configure trusted proxies and hosts so NIP-98 verifies the external URL correctly. Apply the reviewed Doctrine migration during deployment, then restart the cron and Messenger services. The reconciliation and receipt dispatch jobs run once per minute; receipt retries are leased for five minutes.
 

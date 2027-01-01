@@ -59,4 +59,13 @@ final class RoomAdmissionTest extends TestCase
         $this->expectException(\LogicException::class);
         $admission->prepareReceipt('another-event');
     }
+
+    public function testReceiptCanBeDeferred(): void
+    {
+        $admission = $this->admission();
+        $admission->attachInvoice('lnbc-invoice', str_repeat('c', 64), new \DateTimeImmutable('+1 hour'));
+        $admission->markSettled(new \DateTimeImmutable());
+        $admission->deferReceipt();
+        self::assertSame('deferred', $admission->getReceiptStatus());
+    }
 }

@@ -115,6 +115,14 @@ class RoomAdmission
         $this->receiptStatus = 'sent';
     }
 
+    public function deferReceipt(): void
+    {
+        if ($this->receiptStatus !== 'pending') {
+            throw new \LogicException('Only a pending receipt can be deferred.');
+        }
+        $this->receiptStatus = 'deferred';
+    }
+
     public function attachInvoice(string $invoice, string $paymentHash, \DateTimeImmutable $expiresAt): void
     {
         if ($this->paymentStatus !== 'creating' || $invoice === '' || !preg_match('/\A[0-9a-f]{64}\z/', $paymentHash)) {

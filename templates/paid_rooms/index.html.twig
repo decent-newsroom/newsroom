@@ -31,6 +31,34 @@
         </li>
     {% endfor %}
     </ul>
+
+    <h2>{{ 'paid_rooms.api_test_heading'|trans }}</h2>
+    <p>{{ 'paid_rooms.api_test_intro'|trans }}</p>
+    {% for room in rooms %}
+        {% if room.active %}
+        <article
+            data-controller="nostr--paid-room-api"
+            data-nostr--paid-room-api-room-id-value="{{ room.id }}"
+            data-nostr--paid-room-api-price-value="{{ room.priceSats }}"
+            data-nostr--paid-room-api-start-value="{{ 'paid_rooms.api_test_start'|trans }}"
+            data-nostr--paid-room-api-pending-value="{{ 'paid_rooms.api_test_pending'|trans }}"
+            data-nostr--paid-room-api-settled-value="{{ 'paid_rooms.api_test_settled'|trans }}"
+            data-nostr--paid-room-api-failed-value="{{ 'paid_rooms.api_test_failed'|trans }}"
+            data-nostr--paid-room-api-signing-value="{{ 'paid_rooms.api_test_signing_failed'|trans }}"
+            data-nostr--paid-room-api-free-value="{{ 'paid_rooms.api_test_free_reference'|trans }}"
+            data-nostr--paid-room-api-invoice-value="{{ 'paid_rooms.api_test_invoice'|trans }}"
+            data-nostr--paid-room-api-reference-value="{{ 'paid_rooms.api_test_reference'|trans }}"
+        >
+            <h3>{{ room.listingCoordinate }}</h3>
+            <button type="button" class="btn" data-action="nostr--paid-room-api#start" data-nostr--paid-room-api-target="button">
+                {{ 'paid_rooms.api_test_start'|trans }}
+            </button>
+            <p role="status" data-nostr--paid-room-api-target="status"></p>
+            <pre data-nostr--paid-room-api-target="invoice" hidden></pre>
+            <pre data-nostr--paid-room-api-target="reference" hidden></pre>
+        </article>
+        {% endif %}
+    {% endfor %}
         <h3>{{ 'paid_rooms.new_room'|trans }}</h3>
         <form action="{{ path('paid_rooms_create') }}" method="post" autocomplete="off">
             <input type="hidden" name="_token" value="{{ csrf_token('paid_rooms_create') }}">

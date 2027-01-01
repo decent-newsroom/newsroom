@@ -23,6 +23,16 @@ final readonly class PaidRoomReceiptDelivery
 
     public function deliver(int $admissionId): void
     {
+        if (!$this->factory->isConfigured()) {
+            $this->em->wrapInTransaction(function () use ($admissionId): void {
+                $admission = $this->em->find(RoomAdmission::class, $admissionId, LockMode::PESSIMISTIC_WRITE);
+                if ($admission !== null && $admission->getReceiptStatus() === 'pending') {
+                    $admission->deferReceipt();
+                }
+            });
+            return;
+        }
+
         // Persist the encrypted wrapper before sending. Concurrent retries reuse
         // the same event, so relays can deduplicate it by Nostr event ID.
         $payload = $this->em->wrapInTransaction(function () use ($admissionId): ?array {
