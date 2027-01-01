@@ -19,6 +19,7 @@ use App\Service\VanityNameService;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\Reader\ContentStreamBuilder;
 use App\Service\Reader\HighlightSourceVisibility;
+use App\Service\Reader\HighlightTags;
 use App\Service\Reader\PublicationIndexStream;
 use App\Service\Reader\ProfileFeaturedContent;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
@@ -1827,11 +1828,9 @@ class AuthorController extends AbstractController
         $highlights = [];
         foreach ($events as $event) {
             $context = null;
-            $sourceUrl = null;
             $articleRef = null;
             $articleTitle = null;
             $articleAuthor = null;
-            $url = null;
             $eventRef = null;
             $relayHints = [];
 
@@ -1844,14 +1843,6 @@ class AuthorController extends AbstractController
                 switch ($tag[0]) {
                     case 'context':
                         $context = $tag[1] ?? null;
-                        break;
-                    case 'r': // URL reference
-                        if (!$sourceUrl) {
-                            $sourceUrl = $tag[1] ?? null;
-                        }
-                        if (!$url) {
-                            $url = $tag[1] ?? null;
-                        }
                         break;
                     case 'e': // Event reference
                     case 'E':
@@ -1884,13 +1875,12 @@ class AuthorController extends AbstractController
                 'event_ref' => $eventRef,
                 'content' => $event->getContent(),
                 'context' => $context,
-                'sourceUrl' => $sourceUrl,
+                'refs' => HighlightTags::parse($event->getTags()),
                 'createdAt' => $event->getCreatedAt(),
                 'article_ref' => $articleRef,
                 'article_title' => $articleTitle,
                 'article_author' => $articleAuthor,
                 'relayHints' => array_values(array_unique($relayHints)),
-                'url' => $url,
                 'naddr' => null,
                 'preview' => null,
             ];

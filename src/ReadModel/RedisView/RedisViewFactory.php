@@ -7,6 +7,7 @@ use App\Entity\Event;
 use App\Entity\Highlight;
 use App\Enum\KindsEnum;
 use App\Service\Cache\RedisCacheService;
+use App\Service\Reader\HighlightTags;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 
@@ -105,26 +106,12 @@ class RedisViewFactory
             ? $createdAt
             : new \DateTimeImmutable('@' . $createdAt);
 
-        // Extract event_ref from 'e' tags in raw event
-        $eventRef = null;
-        if ($highlight->getRawEvent()) {
-            $eventRef = $this->extractEventRef($highlight->getRawEvent());
-        }
-
         return new RedisHighlightView(
             eventId: $highlight->getEventId() ?? '',
             pubkey: $highlight->getPubkey() ?? '',
             createdAt: $createdAtDt,
             content: $highlight->getContent(),
-            context: $highlight->getContext(),
-            refs: [
-                'article_coordinate' => $highlight->getArticleCoordinate(),
-                'event_ref' => $eventRef,
-                'relay_hints' => $this->extractHighlightRelayHints(
-                    $highlight->getRawEvent(),
-                    $highlight->getArticleCoordinate(),
-                ),
-            ],
+            refs: HighlightTags::fromHighlight($highlight),
         );
     }
 
@@ -372,7 +359,6 @@ class RedisViewFactory
             'pubkey' => $view->pubkey,
             'createdAt' => $view->createdAt->format(\DateTimeInterface::ATOM),
             'content' => $view->content,
-            'context' => $view->context,
             'refs' => $view->refs,
         ];
     }
@@ -384,38 +370,8 @@ class RedisViewFactory
             pubkey: $data['pubkey'],
             createdAt: new \DateTimeImmutable($data['createdAt']),
             content: $data['content'] ?? null,
-            context: $data['context'] ?? null,
             refs: $data['refs'] ?? [],
         );
-    }
-
-    /**
-     * @return string[]
-     */
-    private function extractHighlightRelayHints(?array $rawEvent, ?string $coordinate): array
-    {
-        if ($coordinate === null || !is_array($rawEvent) || !isset($rawEvent['tags']) || !is_array($rawEvent['tags'])) {
-            return [];
-        }
-
-        $relayHints = [];
-        foreach ($rawEvent['tags'] as $tag) {
-            if (!is_array($tag) || count($tag) < 3 || !in_array($tag[0] ?? null, ['a', 'A'], true) || ($tag[1] ?? null) !== $coordinate) {
-                continue;
-            }
-
-            $relay = $tag[2];
-            if (!is_string($relay) || !preg_match('#^wss?://#i', $relay)) {
-                continue;
-            }
-
-            $relay = rtrim(trim($relay), '/');
-            if ($relay !== '' && !in_array($relay, $relayHints, true)) {
-                $relayHints[] = $relay;
-            }
-        }
-
-        return $relayHints;
     }
 
     /**
@@ -474,27 +430,5 @@ class RedisViewFactory
             );
         }
         return $readingLists;
-    }
-
-    /**
-     * Extract event reference from raw event 'e' tags
-     */
-    private function extractEventRef(?array $rawEvent): ?string
-    {
-        if (!$rawEvent || !isset($rawEvent['tags'])) {
-            return null;
-        }
-
-        foreach ($rawEvent['tags'] as $tag) {
-            if (is_array($tag)
-                && count($tag) >= 2
-                && ($tag[0] ?? null) === 'e'
-                && is_string($tag[1] ?? null)
-                && preg_match('/^[0-9a-f]{64}$/i', $tag[1])) {
-                return strtolower($tag[1]);
-            }
-        }
-
-        return null;
     }
 }

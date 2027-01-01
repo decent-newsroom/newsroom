@@ -6,9 +6,14 @@ namespace App\Tests\Controller;
 
 use App\Dto\UserMetadata;
 use App\Entity\Article;
+use App\Entity\Event;
 use App\Entity\User;
+use App\Repository\DeletedEventRepository;
 use App\Repository\EventRepository;
+use App\Service\Cache\RedisCacheService;
 use App\Service\Nostr\NostrNip19Service;
+use App\Service\Reader\ContentAuthorAccessPolicy;
+use App\Service\Reader\HighlightTags;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\HttpFoundation\Request;
@@ -59,8 +64,21 @@ final class StandaloneHighlightTemplateTest extends KernelTestCase
         $source = str_repeat('c', 64);
         $pubkey = str_repeat('a', 64);
         $events = $this->createMock(EventRepository::class);
+        $note = new Event();
+        $note->setId($source);
+        $note->setKind(1);
+        $note->setPubkey(str_repeat('d', 64));
+        $note->setCreatedAt(1200);
+        $note->setContent('The original note.');
+        $note->setTags([]);
+        $events->expects(self::once())->method('findById')->with($source)->willReturn($note);
         $events->expects(self::never())->method('findCommentsByCoordinate');
         $container->set(EventRepository::class, $events);
+        $container->set(DeletedEventRepository::class, $this->createMock(DeletedEventRepository::class));
+        $container->set(ContentAuthorAccessPolicy::class, $this->createMock(ContentAuthorAccessPolicy::class));
+        $metadata = $this->createMock(RedisCacheService::class);
+        $metadata->method('getMetadata')->willReturn(new UserMetadata(name: 'Note author'));
+        $container->set(RedisCacheService::class, $metadata);
         $request = new Request();
         $request->setSession(new Session(new MockArraySessionStorage()));
         $container->get(RequestStack::class)->push($request);
@@ -76,18 +94,27 @@ final class StandaloneHighlightTemplateTest extends KernelTestCase
             ],
             'author' => new UserMetadata(name: 'Local writer', lud16: ['writer@example.test']),
             'source' => ['event_ref' => $source],
-            'context' => 'Before. A <script>quoted passage</script> After.',
-            'comment' => 'Worth reading.',
-            'warning' => null,
+            'refs' => HighlightTags::parse([
+                ['context', 'Obsolete context'],
+                ['comment', 'Worth reading.'],
+                ['r', 'https://example.test/article', 'source'],
+                ['L', 'topic'],
+                ['l', 'History', 'topic'],
+                ['r', 'https://example.test/citation', 'mention'],
+            ]),
             'sensitive' => false,
             'interactive' => true,
             'relayHint' => 'wss://relay.example.test',
         ]));
 
         self::assertSame('A <script>quoted passage</script>', $crawler->filter('blockquote')->text());
-        self::assertSame('A <script>quoted passage</script>', $crawler->filter('.highlight-page__context mark')->text());
+        self::assertSame('Worth reading.', $crawler->filter('.highlight-page__comment')->text());
+        self::assertStringNotContainsString('Obsolete context', $crawler->text());
+        self::assertSame(['https://example.test/article', 'https://example.test/citation'], $crawler->filter('.highlight-annotations a')->extract(['href']));
+        self::assertSame('topic · History', $crawler->filter('.highlight-annotations__label')->text());
         self::assertCount(0, $crawler->filter('script'));
-        self::assertSame('/e/' . (new NostrNip19Service())->encodeNote($source), $crawler->filter('.highlight-page__source')->attr('href'));
+        self::assertSame('The original note.', $crawler->filter('.highlight-page__source .event-preview__description')->text());
+        self::assertSame('/e/' . (new NostrNip19Service())->encodeNote($source), $crawler->filter('.highlight-page__source .view-full')->attr('href'));
         $toolbar = $crawler->filter('nav.article-social-actions.highlight-page__actions');
         self::assertSame($id, $toolbar->attr('data-ui--article-social-actions-event-id-value'));
         self::assertNull($toolbar->attr('data-ui--article-social-actions-coordinate-value'));

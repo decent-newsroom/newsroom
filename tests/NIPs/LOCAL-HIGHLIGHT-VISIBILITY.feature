@@ -1,14 +1,26 @@
 Feature: Guest visibility of highlight sources
-  Anonymous readers should only see a highlight when its referenced source is
-  available for preview from the local database.
+  Guests can read a public highlight with a nonblank r reference or a locally
+  readable Nostr source.
+
+  Scenario: Guests see text citations and web links without a Nostr source
+    Given a highlight has r tags "Book, page 17" and "https://example.test/book"
+    And the highlight has no Nostr event reference
+    When a guest opens the highlight from the feed
+    Then the page shows "Book, page 17" as text and the web address as a link
+    And the page shows no Nostr preview
+
+  Scenario: A text reference survives a missing Nostr source
+    Given a highlight has an r tag "Print edition" and references a missing event
+    When a guest opens the highlights feed
+    Then the highlight shows "Print edition" without a Nostr preview
 
   Scenario: A guest sees a highlight with a locally readable source
     Given a highlight references a locally stored readable event
     When an anonymous reader opens a highlight feed
     Then the highlight is displayed with its source
 
-  Scenario: A guest does not see a highlight with a missing source
-    Given a highlight references an event missing from the local database
+  Scenario: A missing event alone does not qualify a highlight for guests
+    Given a highlight references only an event missing from the local database
     When an anonymous reader opens a highlight feed
     Then the highlight is omitted
 
@@ -18,8 +30,8 @@ Feature: Guest visibility of highlight sources
     When an anonymous reader opens a highlight feed
     Then the highlight is omitted
 
-  Scenario: A guest cannot open a highlight whose source is missing
-    Given a highlight references an event missing from the local database
+  Scenario: A guest cannot open a highlight whose only source is missing
+    Given a highlight references only an event missing from the local database
     When an anonymous reader opens the highlight event page
     Then the response is not found
 

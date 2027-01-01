@@ -15,6 +15,7 @@ Highlights are Nostr kind 9802 events (NIP-84) — user-selected excerpts from a
 | Fetch command | `src/Command/FetchHighlightsCommand.php` |
 | Cache command | `src/Command/CacheLatestHighlightsCommand.php` |
 | Feed controller | `src/Controller/Reader/HighlightsController.php` |
+| Display tags | `src/Service/Reader/HighlightTags.php` |
 | Publish controller | `src/Controller/Newsroom/HighlightController.php` |
 | Stimulus controller | `assets/controllers/nostr/nostr_highlight_controller.js` |
 | Toggle controller | `assets/controllers/ui/highlights_toggle_controller.js` |
@@ -24,11 +25,21 @@ Highlights are Nostr kind 9802 events (NIP-84) — user-selected excerpts from a
 
 - **Article page bottom**: Highlights shown after comments, styled similarly to the comment section
 - **Inline highlighting**: Existing highlights are marked inline in the article text (toggled via button)
-- **Highlights feed**: `/highlights` page shows latest highlights from Redis view store
+- **Highlights feed**: `/highlights` reads the latest highlights from Redis or PostgreSQL. Both paths include highlights without an article coordinate.
 - **Standalone highlight**: Open a highlight from the feed, article, or home sidebar to see
-  the full quote, reader attribution, date, any accompanying note, and the
-  available surrounding passage. Its `/e/{note-or-nevent}` permalink resolves
+  the full quote, reader attribution, date, and any accompanying note. Its
+  `/e/{note-or-nevent}` permalink resolves
   the exact locally stored event, with a signed Highlight projection as a fallback.
+
+The feed and standalone page show the signed excerpt and optional `comment`.
+They omit the surrounding `context` passage. Each nonblank `r` value appears in
+order, including repeated references. Newsroom links valid HTTP(S) URLs and
+displays other strings as escaped text, such as a book title and page number.
+A `mention` marker distinguishes a reference in the comment from a source.
+Labels (`l`) show their namespace when supplied, and
+`t` tags appear as hashtags. These annotations remain visible alongside a
+readable Nostr source preview. An exact `e` reference takes precedence over
+an address (`a` or `A`). See [NIP-84](../NIP/84.md) and [NIP-32](../NIP/32.md).
 
 ### Standalone interactions
 
@@ -41,7 +52,7 @@ content warning, the page offers comments and replies, likes, reposts,
 bookmarks, sharing, and payment controls where the highlighter has configured
 them. Comments (NIP-22), likes (NIP-25), reposts (NIP-18), bookmarks (NIP-51),
 and Lightning zaps (NIP-57) reference the highlight's exact event ID. The
-separate source link retains the original event ID or address from the highlight.
+source preview links to the original event ID or address from the highlight.
 The like and repost counts use local events. Signed likes and reposts are
 persisted and queued for relay delivery through the existing interaction worker.
 Bookmarks preserve the existing public tags and encrypted list content.
@@ -53,12 +64,15 @@ Turbo snapshots.
 
 ### Guest source availability
 
-Anonymous readers see highlights only when their referenced source can be
-resolved from the local database. This applies to the home and profile streams,
+Guests can read a public highlight with a nonblank string in an `r` tag even
+when it has no Nostr source or the referenced event is unavailable. The quote
+and references remain visible. A Nostr preview and interaction controls still
+require a readable local source. Without an `r` reference, guests need a
+locally readable source to see the highlight. This applies to the home and profile streams,
 profile highlights, `/highlights`, article highlight frames, direct highlight
-pages, reply root cards, and highlights embedded in other content. Direct pages
-return not found when the source is unavailable; a reply remains visible
-without its unavailable highlight root. Signed-in readers retain the existing
+pages, reply root cards, and highlights embedded in other content. If neither
+condition holds, a direct page returns 404 and replies remain visible
+without their unavailable highlight root. Signed-in readers retain the existing
 deferred and external-source behavior.
 
 The check uses the highlight's persisted tags, not an article-shaped Redis
@@ -69,8 +83,8 @@ author, and case-sensitive identifier against the local source selected by the
 existing preview loader. A local longform Event also needs its matching readable
 Article projection; an Article-only fallback must have a verified signed event.
 Existing source access, scope, and sensitive-content protections still apply.
-URL-only, malformed, restricted, and unresolvable sources are hidden from
-guests. These checks do not fetch from relays or the Books API, and do not
+Guests never receive a preview of a restricted or unresolved Nostr source.
+These checks do not fetch from relays or the Books API, and do not
 mutate the shared highlight caches. Source availability is checked again on
 each request, before counts and pagination. Viewer-dependent highlight pages
 and article frames also avoid shared HTTP caching and Turbo snapshots, so a
@@ -88,7 +102,7 @@ check.
 
 ### Kind 30041 source chapters
 
-When a highlight references a kind `30041` chapter, the feed keeps the highlight's own coordinate even if an Article with the same author and slug appears in the Redis view. For signed-in readers, the chapter card reads the local `event` table first, then queries the Books API by author and `d` tag. An exact API result is hydrated into a temporary `Event` for rendering and cached briefly; no local database row is created. If neither source has the chapter, the existing fetch action searches relays asynchronously. Guests see the highlight only when the chapter is locally stored. The standalone and magazine chapter views use the same read-only Books API lookup before their relay-loading fallback. Other source kinds keep their existing lookup path.
+When a highlight references a kind `30041` chapter, the feed keeps the highlight's own coordinate even if an Article with the same author and slug appears in the Redis view. For signed-in readers, the chapter card reads the local `event` table first, then queries the Books API by author and `d` tag. An exact API result is hydrated into a temporary `Event` for rendering and cached briefly; no local database row is created. If neither source has the chapter, the existing fetch action searches relays asynchronously. Guests see the chapter preview only when the chapter is locally stored. The standalone and magazine chapter views use the same read-only Books API lookup before their relay-loading fallback. Other source kinds keep their existing lookup path.
 
 ## Creating Highlights
 

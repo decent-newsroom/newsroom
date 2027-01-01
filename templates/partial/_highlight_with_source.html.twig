@@ -1,5 +1,5 @@
 <blockquote>
-    {% if highlight.context %}
+    {% if highlight.context|default(null) and highlight.refs is not defined %}
         {% set htmlContext = highlight.context|markdown_to_html %}
         {% if highlight.content in highlight.context %}
             {% set wrapper = '<span class="highlight-mark">' ~ highlight.content ~ '</span>' %}
@@ -17,6 +17,7 @@
         <p><span class="highlight-mark">{{ highlight.content }}</span></p>
     {% endif %}
 
+    {% include 'partial/_highlight_annotations.html.twig' with {annotations: highlight.refs.annotations|default([])} only %}
     {% set sourceParts = highlight.article_ref|default(null) ? highlight.article_ref|split(':', 3) : [] %}
     {% set sourceKind = sourceParts|length == 3 ? sourceParts[0] : null %}
 
@@ -47,7 +48,7 @@
                 View original article
             {% endif %}
         </a>
-    {% elseif highlight.article_ref %}
+    {% elseif highlight.article_ref|default(null) %}
         {% set refParts = sourceParts %}
         {% set refNpub = refParts|length == 3 ? refParts[1]|hex_to_npub : '' %}
         {% if refNpub and refParts|length == 3 %}
@@ -69,19 +70,12 @@
                 {% endif %}
             </span>
         {% endif %}
-    {% elseif highlight.sourceUrl %}
-        <a href="{{ highlight.sourceUrl }}" class="source-link" target="_blank" rel="noopener" data-turbo-frame="_top">
-            Source: {{ highlight.sourceUrl|replace({'https://': '', 'http://': ''})|split('/')[0] }}
-            {{ ux_icon('iconoir:open-new-window', {width: 14, height: 14}) }}
-        </a>
-    {% elseif highlight.url %}
-        <a href="{{ highlight.url }}"
-           class="article-reference"
-           target="_blank"
-           rel="noopener noreferrer"
-           data-turbo-frame="_top">
-            View source
-            {{ ux_icon('iconoir:open-new-window', {width: 14, height: 14}) }}
-        </a>
+    {% elseif highlight.sourceUrl|default(null) or highlight.url|default(null) %}
+        {% set reference = highlight.sourceUrl|default(highlight.url|default('')) %}
+        {% if reference matches '#^https?://#i' %}
+            <a href="{{ reference }}" class="source-link" rel="noopener noreferrer" data-turbo="false">{{ reference }}</a>
+        {% else %}
+            {{ reference }}
+        {% endif %}
     {% endif %}
 </blockquote>

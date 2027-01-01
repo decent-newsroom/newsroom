@@ -156,6 +156,30 @@ final class HomePageTest extends WebTestCase
         self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('no-store'));
     }
 
+    public function testRecentActivityShowsTextReferenceWithoutANostrSourceLink(): void
+    {
+        self::bootKernel();
+        $container = static::getContainer();
+        $metadata = $this->createMock(RedisCacheService::class);
+        $metadata->method('getMetadata')->willReturn(new UserMetadata(name: 'Local reader'));
+        $container->set(RedisCacheService::class, $metadata);
+
+        $crawler = new Crawler($container->get(Environment::class)->render('home/_recent_activity.html.twig', [
+            'recentHighlight' => [
+                'id' => str_repeat('b', 64),
+                'pubkey' => str_repeat('a', 64),
+                'content' => 'A quoted passage',
+                'created_at' => 1300,
+                'refs' => \App\Service\Reader\HighlightTags::parse([['r', 'Print edition']]),
+            ],
+            'recentComment' => null,
+        ]));
+
+        self::assertStringContainsString('Print edition', $crawler->filter('.highlight-annotations')->text());
+        self::assertCount(0, $crawler->filter('.recent-activity__source, .highlight-annotations a'));
+        self::assertCount(1, $crawler->filter('.recent-activity__permalink'));
+    }
+
     /** @dataProvider recentActivitySources */
     public function testRecentActivityRendersExcerptsAndLinksToTheirSources(string $slug, bool $exactSource): void
     {

@@ -184,8 +184,7 @@ class HomeFeedController extends AbstractController
 
         $recentHighlight = null;
         try {
-            // Read the latest projections directly. The archive cache can lag a refresh
-            // and omits highlights that identify their source only by exact event ID.
+            // Read the latest projections directly. The archive cache can lag a refresh.
             $highlights = [];
             foreach ($highlightRepository->findRecent($now - HomeActivity::MAX_AGE, $now, self::ACTIVITY_CANDIDATES) as $item) {
                 $pubkey = strtolower((string) $item->getPubkey());

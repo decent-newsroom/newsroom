@@ -23,6 +23,7 @@ use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\Reader\ExactInteractionTarget;
 use App\Service\Reader\HighlightPage;
 use App\Service\Reader\HighlightSourceVisibility;
+use App\Service\Reader\HighlightTags;
 use App\Util\Nip10TagParser;
 use App\Util\CommonMark\Converter;
 use Innis\Nostr\Core\Domain\ValueObject\Identity\PublicKey;
@@ -557,30 +558,12 @@ class EventController extends AbstractController
 
         $tags = $event->getTags();
         $source = $sources->readableEventSource($tags);
-        if ($source === null && $sources->isAnonymous()) {
+        if ($source === null && $sources->isAnonymous() && !$sources->hasPublicReference($tags)) {
             throw $this->createNotFoundException();
         }
 
-        $context = $comment = $warning = $externalUrl = null;
-        $hasNostrSource = false;
-        foreach ($tags as $tag) {
-            if (!is_array($tag) || !is_string($tag[1] ?? null) || trim($tag[1]) === '') {
-                continue;
-            }
-            match ($tag[0] ?? null) {
-                'context' => $context ??= $tag[1],
-                'comment' => $comment ??= $tag[1],
-                'content-warning' => $warning ??= $tag[1],
-                'a', 'A', 'e' => $hasNostrSource = true,
-                'r' => ($tag[2] ?? null) !== 'mention' && filter_var($tag[1], FILTER_VALIDATE_URL) !== false
-                    && in_array(strtolower((string) parse_url($tag[1], PHP_URL_SCHEME)), ['http', 'https'], true)
-                    ? $externalUrl ??= $tag[1]
-                    : null,
-                default => null,
-            };
-        }
-
-        $sensitive = EventPresentation::hasSensitiveTagEvidence($tags);
+        $refs = HighlightTags::parse($tags);
+        $sensitive = $refs['sensitive'];
         $interactive = $source !== null && !$sensitive;
         $loadDiscussion = $request->query->get('discussion') === '1';
         if ($loadDiscussion && $request->headers->get('Turbo-Frame') === 'event-discussion') {
@@ -593,10 +576,7 @@ class EventController extends AbstractController
             'event' => $this->entityToObject($event),
             'author' => $metadata->getMetadata($event->getPubkey(), false),
             'source' => $source,
-            'externalUrl' => $hasNostrSource ? null : $externalUrl,
-            'context' => $source !== null ? $context : null,
-            'comment' => $comment,
-            'warning' => $warning,
+            'refs' => $refs,
             'sensitive' => $sensitive,
             'interactive' => $interactive,
             'loadDiscussion' => $loadDiscussion,

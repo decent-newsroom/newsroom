@@ -38,9 +38,10 @@ projections directly so new highlights, including exact event references,
 can appear before the next archive cache refresh. No relay requests run on
 the page load.
 
-The sidebar checks up to 30 highlights against locally readable sources and
+The sidebar checks up to 30 highlights for a nonblank `r` reference or a locally readable source and
 up to 30 kind-1111 comments against public long-form article roots. The cards show an
-excerpt, author, and date. The highlight links to its verified source, preserving
+excerpt, author, and date. The highlight shows web links and text references.
+It links to a readable Nostr source when available, preserving
 an exact event reference when present. The comment shows the source article's
 title and opens its discussion. The activity response is private and marked
 `no-store`.

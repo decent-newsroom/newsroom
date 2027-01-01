@@ -16,105 +16,79 @@
         </div>
     </div>
 
-    <div class="highlight-content" data-controller="utility--show-more">
-        {% if highlight.context %}
-            {% set htmlContext = highlight.context|markdown_to_html %}
-            {% if highlight.content in highlight.context %}
-                {% set wrapper = '<span class="highlight-mark">' ~ highlight.content ~ '</span>' %}
-                {% set rendered = htmlContext|replace({ (highlight.content): wrapper }) %}
-                <div data-utility--show-more-target="preview" class="content-preview">
-                    {{ rendered|raw }}
-                </div>
-                <div data-utility--show-more-target="full" class="content-full" style="display: none;">
-                    {{ rendered|raw }}
-                </div>
-            {% else %}
-                <div data-utility--show-more-target="preview" class="content-preview">
-                    <div class="context-text">{{ htmlContext|raw }}</div>
-                    <div><span class="highlight-mark">{{ highlight.content }}</span></div>
-                </div>
-                <div data-utility--show-more-target="full" class="content-full" style="display: none;">
-                    <div class="context-text">{{ htmlContext|raw }}</div>
-                    <div><span class="highlight-mark">{{ highlight.content }}</span></div>
-                </div>
-            {% endif %}
-            <button data-utility--show-more-target="button"
-                    data-action="click->utility--show-more#toggle"
-                    class="show-more-button">
-                {{ 'text.showMore'|trans }}
-            </button>
-        {% else %}
-            <span class="highlight-mark">{{ highlight.content }}</span>
+    {% set refs = highlight.refs|default({}) %}
+    {% set passage %}
+        {% if refs.comment is defined and refs.comment is not null %}
+            <p class="highlight-page__comment">{{ refs.comment }}</p>
         {% endif %}
-    </div>
-
-    <div class="highlight-footer">
-        {% if highlight.id|default('') matches '/^[0-9a-f]{64}$/iD' %}
-            <a class="article-reference" href="{{ path('nevent', {nevent: highlight.id|nEncode}) }}" data-turbo-frame="_top">
-                {{ 'highlights.open_highlight'|trans }}
-            </a>
+        {% if highlight.content is not empty %}
+            <div class="highlight-content">
+                <span class="highlight-mark">{{ highlight.content }}</span>
+            </div>
         {% endif %}
-        {% set sourceParts = highlight.article_ref|default(null) ? highlight.article_ref|split(':', 3) : [] %}
-        {% set sourceKind = sourceParts|length == 3 ? sourceParts[0] : null %}
+        {% include 'partial/_highlight_annotations.html.twig' with {annotations: refs.annotations|default([])} only %}
 
-        {% if highlight.event_ref is defined and highlight.event_ref %}
-            <twig:Molecules:NostrEmbed :bech="highlight.event_ref|nEncode" type="note" />
-        {% elseif highlight.article_ref|default(null) and sourceKind == '30041' %}
-            <div class="article-preview">
-                <twig:Organisms:ChapterFromCoordinate
-                    :coordinate="highlight.article_ref"
-                    :relayHints="highlight.relayHints|default([])"
-                />
-            </div>
-        {% elseif highlight.article_ref|default(null) and sourceKind in ['30023', '30040', '30818'] and highlight.naddr|default(null) %}
-            <div class="article-preview">
-                <twig:Molecules:NostrEmbed :bech="highlight.naddr" type="naddr" />
-            </div>
-        {% elseif highlight.preview is defined and highlight.preview %}
-            <div class="article-preview">
-                <twig:Molecules:NostrPreview :preview="highlight.preview" />
-            </div>
-        {% elseif highlight.naddr is defined and highlight.naddr %}
-            <a href="{{ path('article-naddr', {naddr: highlight.naddr}) }}"
-               class="article-reference"
-               data-turbo-frame="_top">
-                {% if highlight.article_title %}
-                    {{ highlight.article_title }}
-                {% else %}
-                    {{ 'text.viewOriginalArticle'|trans }}
-                {% endif %}
-            </a>
-        {% elseif highlight.article_ref %}
-            {% set refParts = sourceParts %}
-            {% set refNpub = refParts|length == 3 ? refParts[1]|hex_to_npub : '' %}
-            {% if refNpub and refParts|length == 3 %}
-                <a href="{{ path('author-article-slug', {npub: refNpub, slug: refParts[2]}) }}"
-                   class="article-reference"
-                   data-turbo-frame="_top">
-                    {% if highlight.article_title %}
-                        {{ highlight.article_title }}
-                    {% else %}
-                        {{ 'text.viewOriginalArticle'|trans }}
-                    {% endif %}
+        <div class="highlight-footer">
+            {% if highlight.id|default('') matches '/^[0-9a-f]{64}$/iD' %}
+                <a class="article-reference" href="{{ path('nevent', {nevent: highlight.id|nEncode}) }}" data-turbo-frame="_top">
+                    {{ 'highlights.open_highlight'|trans }}
                 </a>
-            {% else %}
-                <span class="article-reference" style="opacity: 0.6; cursor: default;">
-                    {% if highlight.article_title %}
-                        {{ highlight.article_title }}
-                    {% else %}
-                        {{ 'text.articleReference'|trans }}: {{ highlight.article_ref }}
-                    {% endif %}
-                </span>
             {% endif %}
-        {% elseif highlight.url %}
-            <a href="{{ highlight.url }}"
-               class="article-reference"
-               target="_blank"
-               rel="noopener noreferrer"
-               data-turbo-frame="_top">
-                {{ ux_icon('iconoir:open-new-window', {width: 14, height: 14}) }}
-                Source: {{ highlight.url|replace({'https://': '', 'http://': ''})|split('/')[0] }}
-            </a>
-        {% endif %}
-    </div>
+            {% set sourceParts = highlight.article_ref|default(null) ? highlight.article_ref|split(':', 3) : [] %}
+            {% set sourceKind = sourceParts|length == 3 ? sourceParts[0] : null %}
+
+            {% if highlight.event_ref is defined and highlight.event_ref %}
+                <twig:Molecules:NostrEmbed :bech="highlight.event_ref|nEncode" type="note" />
+            {% elseif highlight.article_ref|default(null) and sourceKind == '30041' %}
+                <div class="article-preview">
+                    <twig:Organisms:ChapterFromCoordinate
+                        :coordinate="highlight.article_ref"
+                        :relayHints="highlight.relayHints|default([])"
+                    />
+                </div>
+            {% elseif highlight.naddr|default(null) %}
+                <div class="article-preview">
+                    <twig:Molecules:NostrEmbed :bech="highlight.naddr" type="naddr" />
+                </div>
+            {% elseif highlight.preview is defined and highlight.preview %}
+                <div class="article-preview">
+                    <twig:Molecules:NostrPreview :preview="highlight.preview" />
+                </div>
+            {% elseif highlight.article_ref|default(null) %}
+                {% set refParts = sourceParts %}
+                {% set refNpub = refParts|length == 3 ? refParts[1]|hex_to_npub : '' %}
+                {% if refNpub and refParts|length == 3 %}
+                    <a href="{{ path('author-article-slug', {npub: refNpub, slug: refParts[2]}) }}"
+                       class="article-reference"
+                       data-turbo-frame="_top">
+                        {% if highlight.article_title %}
+                            {{ highlight.article_title }}
+                        {% else %}
+                            {{ 'text.viewOriginalArticle'|trans }}
+                        {% endif %}
+                    </a>
+                {% else %}
+                    <span class="article-reference" style="opacity: 0.6; cursor: default;">
+                        {% if highlight.article_title %}
+                            {{ highlight.article_title }}
+                        {% else %}
+                            {{ 'text.articleReference'|trans }}: {{ highlight.article_ref }}
+                        {% endif %}
+                    </span>
+                {% endif %}
+            {% elseif highlight.url|default('') matches '#^https?://#i' %}
+                <a href="{{ highlight.url }}" class="article-reference" rel="noopener noreferrer" data-turbo="false">
+                    {{ highlight.url }}
+                </a>
+            {% endif %}
+        </div>
+    {% endset %}
+    {% if refs.sensitive|default(false) %}
+        <details class="highlight-page__warning">
+            <summary>{{ 'event.contentWarning'|trans }}{% if refs.warning %} · {{ refs.warning }}{% endif %}</summary>
+            {{ passage }}
+        </details>
+    {% else %}
+        {{ passage }}
+    {% endif %}
 </div>

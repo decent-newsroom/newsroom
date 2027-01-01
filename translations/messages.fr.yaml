@@ -620,7 +620,8 @@ search:
 # ── Points forts ───────────────────────────────────────────────────
 highlights:
     open_highlight: 'Ouvrir le passage surligné'
-    read_context: 'Lire en contexte'
+    source: 'Source'
+    mention: 'Mention'
     discussion: 'Discussion'
     actions: 'Actions du passage surligné'
     share_failed: 'Impossible de partager ce passage'

@@ -22,9 +22,11 @@ use App\Service\Nostr\NostrSigner;
 use App\Service\Reader\ArticleAccessService;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\Reader\HighlightSourceVisibility;
+use App\Service\Reader\HighlightTags;
 use App\Service\UserMuteListService;
 use App\Tests\Unit\Support\HighlightSourceVisibilityFactory;
 use App\Twig\Components\Molecules\NostrEmbed;
+use App\Twig\Components\Molecules\UserFromNpub;
 use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19DecoderInterface;
 use DecentNewsroom\NostrKernelBundle\Contract\Nip19\Nip19EncoderInterface;
 use Innis\Nostr\Core\Domain\Service\SignatureServiceInterface;
@@ -56,6 +58,62 @@ final class HighlightReferenceTemplateTest extends KernelTestCase
     private const IDENTIFIER = 'source:edition';
     private const COORDINATE = '30040:' . self::AUTHOR . ':' . self::IDENTIFIER;
     private const RELAY = 'wss://highlights.example.test';
+
+    public function testFeedShowsOrderedReferencesAndEscapedLabelsAlongsideThePreview(): void
+    {
+        $events = $this->createMock(EventRepository::class);
+        $events->expects(self::once())->method('findById')->with(self::ID)
+            ->willReturn($this->event(self::ID, 'Exact revision title'));
+        $url = 'https://example.test/source?x=1&y=2';
+        $html = $this->renderHighlight('partial/_highlight_feed_card.html.twig', [
+            'event_ref' => self::ID,
+            'context' => 'Unused context',
+            'refs' => HighlightTags::parse([
+                ['r', $url, 'source'], ['l', '<script>test</script>', 'topic'],
+                ['r', 'https://example.test/mentioned', 'mention'], ['r', $url],
+                ['r', 'javascript:alert(1)'], ['r', []], ['l'], ['t', 'news'], null,
+            ]),
+        ], $events);
+
+        self::assertStringContainsString('Exact revision title', $html);
+        self::assertStringNotContainsString('Unused context', $html);
+        self::assertStringContainsString('javascript:alert(1)', $html);
+        self::assertStringNotContainsString('href="javascript:', $html);
+        self::assertStringNotContainsString('<script>', $html);
+        self::assertStringContainsString('#news', $html);
+        self::assertSame(2, substr_count($html, 'href="https://example.test/source?x=1&amp;y=2"'));
+        self::assertMatchesRegularExpression('~Source.*&lt;script&gt;test&lt;/script&gt;.*Mention.*example.test/mentioned.*Source~s', $html);
+    }
+
+    public static function referenceTemplates(): iterable
+    {
+        foreach (self::templates() as $name => $template) {
+            yield $name => [$template];
+        }
+    }
+
+    /** @dataProvider referenceTemplates */
+    public function testReferencesWithoutAnArticleRenderTextAndLinksSeparately(string $template): void
+    {
+        $events = $this->createMock(EventRepository::class);
+        $events->expects(self::never())->method('findById');
+        $events->expects(self::never())->method('findByNaddr');
+        $html = $this->renderHighlight($template, [
+            'article_ref' => null,
+            'naddr' => null,
+            'refs' => HighlightTags::parse([
+                ['context', 'Unused context'], ['r', 'https://example.test/only'], ['l', 'science'],
+                ['r', 'Book <volume 2>'], ['r', '0'],
+            ]),
+        ], $events);
+        self::assertStringContainsString('href="https://example.test/only"', $html);
+        self::assertStringContainsString('science', $html);
+        self::assertStringContainsString('Book &lt;volume 2&gt;', $html);
+        self::assertStringNotContainsString('href="Book', $html);
+        self::assertSame(1, substr_count($html, '<a '));
+        self::assertStringNotContainsString('Unused context', $html);
+        self::assertStringNotContainsString('nostr--deferred-embed', $html);
+    }
 
     /** @dataProvider exactReferenceCases */
     public function testExactEventWinsOverCoordinateEvenWhenNotStoredLocally(string $template, bool $local): void
@@ -175,7 +233,9 @@ final class HighlightReferenceTemplateTest extends KernelTestCase
         $articles->expects(self::never())->method('findOneBy');
         $container->set(ArticleRepository::class, $articles);
         $container->set(HighlightSourceVisibility::class, $this->makeHighlightVisibility($events, articles: $articles));
-        $container->set(RedisCacheService::class, $this->createMock(RedisCacheService::class));
+        $metadata = $this->createMock(RedisCacheService::class);
+        $metadata->method('getMetadata')->willReturn(new \App\Dto\UserMetadata(name: 'Local author'));
+        $container->set(RedisCacheService::class, $metadata);
         $container->set(EventPreviewAccessPolicy::class, new EventPreviewAccessPolicy(
             $this->createMock(ContentAuthorAccessPolicy::class),
             $this->createMock(DeletedEventRepository::class),
@@ -251,11 +311,13 @@ final class HighlightReferenceTestKernel extends Kernel
         }
         $services->set(AuthoredArticlePreview::class)->autowire();
         $services->set(NostrEmbed::class)->autowire()->autoconfigure();
+        $services->set(UserFromNpub::class)->autowire()->autoconfigure();
         $services->set(HighlightReferenceTemplateExtension::class)->autowire()->autoconfigure();
     }
 
     private function configureRoutes(RoutingConfigurator $routes): void
     {
+        $routes->add('author-profile', '/p/{npub}');
     }
 
     public function getCacheDir(): string
@@ -269,7 +331,7 @@ final class HighlightReferenceTestKernel extends Kernel
     }
 }
 
-/** Compile unrelated body/source-URL branches; these tests render neither. */
+/** The isolated kernel renders public previews without the security bundle. */
 final class HighlightReferenceTemplateExtension extends AbstractExtension
 {
     public function getFilters(): array
@@ -279,6 +341,9 @@ final class HighlightReferenceTemplateExtension extends AbstractExtension
 
     public function getFunctions(): array
     {
-        return [new TwigFunction('ux_icon', static fn (): string => '', ['is_safe' => ['html']])];
+        return [
+            new TwigFunction('ux_icon', static fn (): string => '', ['is_safe' => ['html']]),
+            new TwigFunction('is_granted', static fn (): bool => false),
+        ];
     }
 }

@@ -1,0 +1,22 @@
+{% if annotations %}
+    <ul class="highlight-annotations">
+        {% for tag in annotations %}
+            {% if tag.type in ['source', 'mention'] %}
+                <li class="highlight-annotations__link">
+                    <span>{{ (tag.type == 'mention' ? 'highlights.mention' : 'highlights.source')|trans }}</span>
+                    {% if tag.isLink %}
+                        <a href="{{ tag.value }}" rel="noopener noreferrer" data-turbo="false">{{ tag.value }}</a>
+                    {% else %}
+                        {{ tag.value }}
+                    {% endif %}
+                </li>
+            {% elseif tag.type == 'label' %}
+                <li class="highlight-annotations__label">
+                    {% if tag.namespace is not empty %}<span>{{ tag.namespace }}</span> · {% endif %}{{ tag.value }}
+                </li>
+            {% elseif tag.type == 'topic' %}
+                <li class="highlight-annotations__label">#{{ tag.value }}</li>
+            {% endif %}
+        {% endfor %}
+    </ul>
+{% endif %}

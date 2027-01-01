@@ -9,6 +9,7 @@ use App\Repository\HighlightRepository;
 use App\Service\Cache\RedisCacheService;
 use App\Service\Cache\RedisViewStore;
 use App\Service\Nostr\NostrLinkParser;
+use App\Service\Reader\HighlightTags;
 use nostriphant\NIP19\Bech32;
 
 class HighlightFeedService
@@ -59,7 +60,7 @@ class HighlightFeedService
                         ? strtotime($baseObject['highlight']['createdAt'])
                         : time(),
                     'pubkey' => $baseObject['highlight']['pubkey'] ?? null,
-                    'context' => $baseObject['highlight']['context'] ?? null,
+                    'refs' => $baseObject['highlight']['refs'] ?? [],
                     'article_ref' => $articleCoordinate,
                     'article_title' => ($article && !empty($article['title'])) ? $article['title'] : null,
                     'article_author' => $article['pubkey'] ?? null,
@@ -118,38 +119,34 @@ class HighlightFeedService
         foreach ($rows as $item) {
             $highlightEntity = $item['highlight'];
             $articleEntity = $item['article'];
-            $articleCoordinate = $highlightEntity->getArticleCoordinate();
-
-            if (!$articleCoordinate) {
-                continue;
-            }
+            $refs = HighlightTags::fromHighlight($highlightEntity);
+            $articleCoordinate = $refs['article_coordinate'];
 
             $articleKind = null;
             $articlePubkey = $articleEntity?->getPubkey();
             $articleSlug = $articleEntity?->getSlug();
 
-            if (!$articleEntity) {
+            if (!$articleEntity && $articleCoordinate !== null) {
                 $parts = explode(':', $articleCoordinate, 3);
                 if (count($parts) === 3) {
                     $articleKind = (int) $parts[0];
                     $articlePubkey = $articlePubkey ?: $parts[1];
                     $articleSlug = $articleSlug ?: $parts[2];
                 }
-            } else {
+            } elseif ($articleEntity) {
                 $articleKind = $articleEntity->getKind()->value;
             }
 
-            $relayHints = $this->extractRelayHints($highlightEntity->getRawEvent(), $articleCoordinate);
-            $naddr = $this->generateNaddr($articleCoordinate, $relayHints);
-            $eventRef = $this->extractEventRef($highlightEntity->getRawEvent());
+            $relayHints = $refs['relay_hints'];
+            $naddr = $articleCoordinate ? $this->generateNaddr($articleCoordinate, $relayHints) : null;
 
             $highlights[] = [
                 'id' => $highlightEntity->getEventId(),
-                'event_ref' => $eventRef,
+                'event_ref' => $refs['event_ref'],
                 'content' => $highlightEntity->getContent() ?? '',
                 'created_at' => $highlightEntity->getCreatedAt() ?? time(),
                 'pubkey' => $highlightEntity->getPubkey(),
-                'context' => $highlightEntity->getContext(),
+                'refs' => $refs,
                 'article_ref' => $articleCoordinate,
                 'article_title' => $articleEntity?->getTitle(),
                 'article_author' => $articlePubkey,
@@ -243,29 +240,6 @@ class HighlightFeedService
         }
     }
 
-    /**
-     * Extract event reference from raw event 'e' tags
-     */
-    private function extractEventRef(?array $rawEvent): ?string
-    {
-        if (!$rawEvent || !isset($rawEvent['tags'])) {
-            return null;
-        }
-
-        foreach ($rawEvent['tags'] as $tag) {
-            if (is_array($tag)
-                && count($tag) >= 2
-                && ($tag[0] ?? null) === 'e') {
-                $eventRef = $this->normalizeEventRef($tag[1] ?? null);
-                if ($eventRef !== null) {
-                    return $eventRef;
-                }
-            }
-        }
-
-        return null;
-    }
-
     private function normalizeEventRef(mixed $eventRef): ?string
     {
         if (!is_string($eventRef) || !preg_match('/^[0-9a-f]{64}$/i', $eventRef)) {
@@ -273,36 +247,5 @@ class HighlightFeedService
         }
 
         return strtolower($eventRef);
-    }
-
-    /**
-     * Extract relay hints attached to addressable references in a highlight.
-     *
-     * @return string[]
-     */
-    private function extractRelayHints(?array $rawEvent, string $coordinate): array
-    {
-        if (!is_array($rawEvent) || !isset($rawEvent['tags']) || !is_array($rawEvent['tags'])) {
-            return [];
-        }
-
-        $relayHints = [];
-        foreach ($rawEvent['tags'] as $tag) {
-            if (!is_array($tag) || count($tag) < 3 || !in_array($tag[0] ?? null, ['a', 'A'], true) || ($tag[1] ?? null) !== $coordinate) {
-                continue;
-            }
-
-            $relay = $tag[2];
-            if (!is_string($relay) || !preg_match('#^wss?://#i', $relay)) {
-                continue;
-            }
-
-            $relay = trim($relay);
-            if ($relay !== '' && !in_array($relay, $relayHints, true)) {
-                $relayHints[] = $relay;
-            }
-        }
-
-        return $relayHints;
     }
 }

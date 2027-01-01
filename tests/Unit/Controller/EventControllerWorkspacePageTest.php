@@ -316,6 +316,20 @@ final class EventControllerWorkspacePageTest extends TestCase
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
     }
 
+    public function testGuestCanOpenHighlightWithOnlyTextAndUrlReferences(): void
+    {
+        $sources = $this->createMock(EventRepository::class);
+        $sources->expects(self::never())->method('findHighlightSourceTargets');
+        [$controller] = $this->request($this->event(KindsEnum::HIGHLIGHTS->value, [
+            ['r', 'Print edition, p. 12'], ['r', 'https://example.test/edition'],
+        ]), $this->policy(), highlightSources: $this->highlightSources($sources, true));
+
+        self::assertSame('pages/highlight.html.twig', $controller->view);
+        self::assertNull($controller->parameters['source']);
+        self::assertFalse($controller->parameters['interactive']);
+        self::assertSame([false, true], array_column($controller->parameters['refs']['annotations'], 'isLink'));
+    }
+
     public function testGuestHighlightPageRejectsMissingExactSourceEvenWhenAnAddressIsPresent(): void
     {
         $exactId = str_repeat('d', 64);

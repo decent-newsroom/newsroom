@@ -28,7 +28,7 @@ final class HighlightSourceVisibilityTest extends TestCase
 
     private const AUTHOR = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
-    public function testGuestsSeeOnlyLocallyResolvableSourcesAndCachedReferencesAreReconstructed(): void
+    public function testGuestsSeeLocalAndExternalReferencesReconstructedFromPersistedTags(): void
     {
         $chapter = '30041:' . self::AUTHOR . ':Part:One';
         $article = '30023:' . self::AUTHOR . ':Essay:One';
@@ -97,19 +97,42 @@ final class HighlightSourceVisibilityTest extends TestCase
 
         $result = $visibility->filter($items);
         self::assertSame(
-            [self::id(1), self::id(3), self::id(4), self::id(7), self::id(9)],
+            [self::id(1), self::id(3), self::id(4), self::id(6), self::id(7), self::id(9)],
             array_map(static fn (array|object $item): string => ((array) $item)['id'], $result),
         );
         self::assertSame($exact, $result[0]['event_ref']);
         self::assertSame($chapter, $result[1]['article_ref']);
-        self::assertInstanceOf(\stdClass::class, $result[3]);
-        self::assertSame($chapter, $result[3]->article_ref);
-        self::assertNull($result[3]->event_ref);
-        $address = new Bech32($result[3]->naddr);
+        self::assertSame('https://example.test/article', $result[3]['refs']['annotations'][0]['value']);
+        self::assertInstanceOf(\stdClass::class, $result[4]);
+        self::assertSame($chapter, $result[4]->article_ref);
+        self::assertNull($result[4]->event_ref);
+        $address = new Bech32($result[4]->naddr);
         self::assertSame(30041, $address->data->kind);
         self::assertSame('Part:One', $address->data->identifier);
         self::assertSame([$relay], $address->data->relays);
-        self::assertSame($exact, $result[4]['event_ref']);
+        self::assertSame($exact, $result[5]['event_ref']);
+    }
+
+    public function testGuestTextReferenceSurvivesAMissingExactEventWithoutRestoringACachedPreview(): void
+    {
+        $id = self::id(1);
+        $exact = self::id(2);
+        $tags = [['r', 'Book, page 17'], ['e', $exact], ['r', 'Second citation', 'mention']];
+        $events = $this->createMock(EventRepository::class);
+        $events->method('findByIds')->willReturn([$this->event($id, 9802, $tags)]);
+        $events->expects(self::once())->method('findHighlightSourceTargets')->with([], [$exact])
+            ->willReturn(['eventIds' => [], 'coordinates' => []]);
+        $cached = (object) [
+            'id' => $id, 'event_ref' => $exact, 'naddr' => 'stale',
+            'article_ref' => '30023:' . self::AUTHOR . ':old', 'preview' => ['title' => 'Stale'],
+        ];
+        [$item] = $this->visibility($events)->filter([$cached]);
+        self::assertSame(['Book, page 17', 'Second citation'], array_column($item->refs['annotations'], 'value'));
+        self::assertNull($item->event_ref);
+        self::assertNull($item->article_ref);
+        self::assertNull($item->naddr);
+        self::assertNull($item->preview);
+        self::assertSame('stale', $cached->naddr);
     }
 
     public function testSignedInReadersKeepAllItemsWithoutSourceLookups(): void
@@ -140,7 +163,10 @@ final class HighlightSourceVisibilityTest extends TestCase
             ['a', 'invalid'],
             ['a', '30040:' . self::AUTHOR . ':valid'],
         ]));
-        self::assertFalse($visibility->isSourceAvailable([['r', 'https://example.test/']]));
+        self::assertTrue($visibility->isSourceAvailable([['r', 'https://example.test/']]));
+        self::assertTrue($visibility->isSourceAvailable([['r', 'Print edition']]));
+        self::assertFalse($visibility->isSourceAvailable([['r', ' '], ['r', []], ['r']]));
+        self::assertFalse($visibility->isSourceAvailable([['r', 'Private'], ['h', 'community']]));
         self::assertFalse($visibility->isSourceAvailable([['E', self::id(100)]]));
     }
 

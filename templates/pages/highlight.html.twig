@@ -34,44 +34,30 @@
             </header>
 
             {% set passage %}
-                {% if comment %}
-                    <p class="highlight-page__comment">{{ comment }}</p>
+                {% if refs.comment is not null %}
+                    <p class="highlight-page__comment">{{ refs.comment }}</p>
                 {% endif %}
                 {% if event.content is not empty %}
                     <blockquote class="highlight-page__quote"><p>{{ event.content }}</p></blockquote>
                 {% endif %}
-                {% if context and context != event.content %}
-                    <details class="highlight-page__context">
-                        <summary>{{ 'highlights.read_context'|trans }}</summary>
-                        {% if event.content is not empty and event.content in context %}
-                            {% set surrounding = context|split(event.content, 2) %}
-                            <p>{{ surrounding[0] }}<mark>{{ event.content }}</mark>{{ surrounding[1] }}</p>
+                {% include 'partial/_highlight_annotations.html.twig' with {annotations: refs.annotations} only %}
+                {% if source %}
+                    <div class="highlight-page__source">
+                        {% if source.event_ref %}
+                            <twig:Molecules:NostrEmbed :bech="source.event_ref|nEncode" type="note" />
                         {% else %}
-                            <p>{{ context }}</p>
+                            <twig:Molecules:NostrEmbed :bech="source.naddr" type="naddr" />
                         {% endif %}
-                    </details>
+                    </div>
                 {% endif %}
             {% endset %}
             {% if sensitive %}
                 <details class="highlight-page__warning">
-                    <summary>{{ 'event.contentWarning'|trans }}{% if warning %} · {{ warning }}{% endif %}</summary>
+                    <summary>{{ 'event.contentWarning'|trans }}{% if refs.warning %} · {{ refs.warning }}{% endif %}</summary>
                     {{ passage }}
                 </details>
             {% else %}
                 {{ passage }}
-            {% endif %}
-
-            {% if source %}
-                {% set sourceRef = source.event_ref ? source.event_ref|nEncode : source.naddr %}
-                <a class="highlight-page__source" href="{{ path('nevent', {nevent: sourceRef}) }}">
-                    {{ 'content_stream.view_highlight_source'|trans }}
-                    {{ ux_icon('iconoir:open-new-window', {class: 'icon', 'aria-hidden': 'true'}) }}
-                </a>
-            {% elseif externalUrl %}
-                <a class="highlight-page__source" href="{{ externalUrl }}" rel="noreferrer noopener" data-turbo="false">
-                    {{ 'content_stream.view_highlight_source'|trans }}
-                    {{ ux_icon('iconoir:open-new-window', {class: 'icon', 'aria-hidden': 'true'}) }}
-                </a>
             {% endif %}
 
             {% if interactive %}

@@ -8,7 +8,7 @@ namespace App\ReadModel\RedisView;
  *
  * This is the top-level structure stored in Redis as JSON for:
  * - view:articles:latest:v2
- * - view:highlights:latest
+ * - view:highlights:latest:v3
  * - view:user:articles:<pubkey>
  */
 final readonly class RedisBaseObject

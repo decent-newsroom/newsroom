@@ -19,8 +19,7 @@
     margin-block: var(--spacing-3) var(--spacing-1);
 }
 
-.highlight-page__back,
-.highlight-page__source {
+.highlight-page__back {
     display: inline-flex;
     align-items: center;
     gap: var(--spacing-2);
@@ -47,21 +46,40 @@
 }
 
 .highlight-page__comment,
-.highlight-page__context,
+.highlight-page__source,
 .highlight-page__warning {
     margin-block: var(--spacing-4);
 }
 
 .highlight-page__comment,
-.highlight-page__context p {
+.highlight-content .highlight-mark {
     white-space: pre-wrap;
 }
 
-.highlight-page__context p {
-    margin-top: var(--spacing-2);
+.highlight-annotations {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-2);
+    list-style: none;
+    padding: 0;
+    margin-block: var(--spacing-3);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
 }
 
-.highlight-page__context summary,
+.highlight-annotations__link {
+    flex-basis: 100%;
+}
+
+.highlight-annotations span {
+    color: var(--color-text-muted);
+}
+
+.highlight-annotations__label {
+    padding: 0.1em 0.5em;
+    border: 1px solid var(--color-border);
+}
+
 .highlight-page__warning summary {
     cursor: pointer;
     color: var(--color-primary-link);

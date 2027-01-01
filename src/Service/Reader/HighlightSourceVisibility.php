@@ -21,7 +21,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
 
 /**
- * Resolves highlights against currently readable local sources.
+ * Checks highlight references independently of access to a Nostr preview.
  */
 final readonly class HighlightSourceVisibility
 {
@@ -103,27 +103,48 @@ final readonly class HighlightSourceVisibility
             if ($id === null || !isset($tagsById[$id])) {
                 continue;
             }
-            $reference = $this->sourceReference($tagsById[$id], $data['article_ref'] ?? null);
-            if ($reference !== null) {
-                $candidates[] = ['item' => $item, 'reference' => $reference];
+            $tags = $tagsById[$id];
+            $reference = $this->sourceReference($tags, $data['article_ref'] ?? null);
+            if ($this->hasPublicReference($tags)) {
+                // Discard cached source fields. Only a readable local target can restore the preview.
+                $data['refs'] = HighlightTags::parse($tags);
+                $data['url'] = $data['sourceUrl'] = null;
+                $data['event_ref'] = $data['article_ref'] = $data['article_title'] = null;
+                $data['preview'] = $data['naddr'] = null;
+                $data['relayHints'] = [];
+                $fallback = is_array($item) ? $data : (object) $data;
+            } else {
+                $fallback = null;
             }
+            $candidates[] = ['item' => $fallback ?? $item, 'reference' => $reference, 'fallback' => $fallback];
         }
 
-        $available = $this->availableReferences(array_column($candidates, 'reference'));
+        $available = $this->availableReferences(array_values(array_filter(array_column($candidates, 'reference'))));
         $result = [];
         foreach ($candidates as $candidate) {
             $reference = $candidate['reference'];
-            if (!isset($available[$reference['type'] . ':' . $reference['value']])) {
-                continue;
+            $item = $candidate['fallback'];
+            if ($reference !== null && isset($available[$reference['type'] . ':' . $reference['value']])) {
+                $item = $this->withSourceReference($candidate['item'], $reference) ?? $item;
             }
-
-            $item = $this->withSourceReference($candidate['item'], $reference);
             if ($item !== null) {
                 $result[] = $item;
             }
         }
 
         return $result;
+    }
+
+    /** A nonblank r tag is readable without resolving a Nostr target. */
+    public function hasPublicReference(array $tags): bool
+    {
+        foreach ($tags as $tag) {
+            if (is_array($tag) && ($tag[0] ?? null) === 'r' && is_string($tag[1] ?? null) && trim($tag[1]) !== '') {
+                return !EventWorkspaceScopePolicy::isScopedInteraction($tags);
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -138,7 +159,7 @@ final readonly class HighlightSourceVisibility
 
     /**
      * Prepare the reference displayed by a direct highlight-event page.
-     * An empty array leaves the signed-in page unchanged; null denies a guest.
+     * An empty array permits display without a local preview. Null denies a guest.
      *
      * @param array<array-key, mixed> $tags
      * @return array<string, mixed>|null
@@ -149,7 +170,7 @@ final readonly class HighlightSourceVisibility
             return [];
         }
 
-        return $this->readableEventSource($tags);
+        return $this->readableEventSource($tags) ?? ($this->hasPublicReference($tags) ? [] : null);
     }
 
     /**

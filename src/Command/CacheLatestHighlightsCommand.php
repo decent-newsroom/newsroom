@@ -88,20 +88,10 @@ class CacheLatestHighlightsCommand extends Command
             $output->writeln('<comment>Building Redis view objects...</comment>');
             $baseObjects = [];
             $skipped = 0;
-            $skippedNoCoordinate = 0;
 
             foreach ($highlightsWithArticles as $item) {
                 $highlight = $item['highlight'];
                 $article = $item['article'];
-
-                // Skip if no article coordinate (highlight doesn't reference an article)
-                if (!$highlight->getArticleCoordinate()) {
-                    $skippedNoCoordinate++;
-                    $this->logger->debug('Skipping highlight - no article coordinate', [
-                        'highlight_id' => $highlight->getEventId(),
-                    ]);
-                    continue;
-                }
 
                 // Get metadata for highlight author
                 $highlightAuthorMeta = $metadataMap[$highlight->getPubkey()] ?? null;
@@ -133,9 +123,6 @@ class CacheLatestHighlightsCommand extends Command
                 }
             }
 
-            if ($skippedNoCoordinate > 0) {
-                $output->writeln(sprintf('<comment>Skipped %d highlights without article coordinates</comment>', $skippedNoCoordinate));
-            }
             if ($skipped > 0) {
                 $output->writeln(sprintf('<comment>Skipped %d highlights (errors)</comment>', $skipped));
             }
@@ -143,7 +130,7 @@ class CacheLatestHighlightsCommand extends Command
             // Store to Redis views
             if (!empty($baseObjects)) {
                 $this->viewStore->storeLatestHighlights($baseObjects);
-                $output->writeln(sprintf('<info>✓ Stored %d highlights to Redis views (view:highlights:latest)</info>', count($baseObjects)));
+                $output->writeln(sprintf('<info>✓ Stored %d highlights to Redis views</info>', count($baseObjects)));
             } else {
                 $output->writeln('<error>No valid highlights to cache</error>');
                 return Command::FAILURE;

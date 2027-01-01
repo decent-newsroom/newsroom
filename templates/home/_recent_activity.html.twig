@@ -9,7 +9,8 @@
                     {% set createdAt = type == 'highlight' ? item.created_at : item.createdAt %}
                     {% if type == 'highlight' %}
                         {% set exactSource = item.event_ref|default(null) %}
-                        {% set sourceUrl = path('nevent', {nevent: exactSource ? exactSource|nEncode : item.naddr}) %}
+                        {% set sourceRef = exactSource ? exactSource|nEncode : item.naddr|default(null) %}
+                        {% set sourceUrl = sourceRef ? path('nevent', {nevent: sourceRef}) : null %}
                         {% set sourceTitle = exactSource ? null : item.article_title|default(null) %}
                         {% set sourceLabel = 'content_stream.view_highlight_source' %}
                     {% else %}
@@ -34,11 +35,14 @@
                         {% else %}
                             <p class="recent-activity__excerpt">{{ excerpt }}</p>
                         {% endif %}
-                        <a class="recent-activity__source" href="{{ sourceUrl }}" data-turbo-frame="_top">
-                            {% if sourceTitle %}<strong>{{ sourceTitle }}</strong>{% endif %}
-                            <span>{{ sourceLabel|trans }}</span>
-                        </a>
+                        {% if sourceUrl %}
+                            <a class="recent-activity__source" href="{{ sourceUrl }}" data-turbo-frame="_top">
+                                {% if sourceTitle %}<strong>{{ sourceTitle }}</strong>{% endif %}
+                                <span>{{ sourceLabel|trans }}</span>
+                            </a>
+                        {% endif %}
                         {% if type == 'highlight' %}
+                            {% include 'partial/_highlight_annotations.html.twig' with {annotations: item.refs.annotations|default([])} only %}
                             <a class="recent-activity__permalink" href="{{ path('nevent', {nevent: item.id|nEncode}) }}" data-turbo-frame="_top">
                                 {{ 'highlights.open_highlight'|trans }}
                             </a>

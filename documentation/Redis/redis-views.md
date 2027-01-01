@@ -29,7 +29,7 @@ RedisBaseObject
 |-------|---------|
 | `RedisProfileView` | Profile (kind 0): pubkey, displayName, nip05, pictureUrl, about, website, lud16, banner |
 | `RedisArticleView` | Article (kind 30023): id, eventId, pubkey, slug, title, summary, image, publishedAt, tags, etc. |
-| `RedisHighlightView` | Highlight (kind 9802): eventId, pubkey, createdAt, content, context, refs |
+| `RedisHighlightView` | Highlight (kind 9802): eventId, pubkey, createdAt, content, refs (parsed source and annotations) |
 | `RedisReadingListView` | Reading list view for curation sets |
 | `RedisBaseObject` | Composite wrapper combining the above |
 | `RedisViewFactory` | Converts entities to views: `profileToView()`, `articleToView()`, `highlightToView()`, `articleBaseObject()` |
@@ -39,14 +39,14 @@ RedisBaseObject
 | Key | Contents | TTL |
 |-----|----------|-----|
 | `view:articles:latest` | Array of article base objects | 20 minutes |
-| `view:highlights:latest` | Array of highlight base objects | 40 minutes |
+| `view:highlights:latest:v3` | Array of highlight base objects | 40 minutes |
 | `view:user:articles:<pubkey>` | Array of user's article base objects | 20 minutes |
 
 ### Storage & Retrieval
 
 - **`RedisViewStore`** (`src/Service/Cache/RedisViewStore.php`) — stores and fetches view arrays, handles JSON serialization
 - **`CacheLatestArticlesCommand`** — cron job rebuilds `view:articles:latest` every 15 minutes
-- **`CacheLatestHighlightsCommand`** — cron job rebuilds `view:highlights:latest` every 30 minutes
+- **`CacheLatestHighlightsCommand`** — cron job rebuilds `view:highlights:latest:v3` every 30 minutes
 - Controllers read from Redis first, fall back to database on cache miss
 
 ### DTOs Match Template Expectations

@@ -536,7 +536,8 @@ search:
 # ── Highlights ────────────────────────────────────────────────────
 highlights:
     open_highlight: 'Apri evidenziazione'
-    read_context: 'Leggi nel contesto'
+    source: 'Fonte'
+    mention: 'Menzione'
     discussion: 'Discussione'
     actions: 'Azioni per l’evidenziazione'
     share_failed: 'Impossibile condividere questa evidenziazione'

@@ -617,7 +617,8 @@ search:
 # ── Highlights ─────────────────────────────────────────────────────
 highlights:
     open_highlight: 'Markierung öffnen'
-    read_context: 'Im Zusammenhang lesen'
+    source: 'Quelle'
+    mention: 'Erwähnung'
     discussion: 'Diskussion'
     actions: 'Aktionen zur Markierung'
     share_failed: 'Diese Markierung konnte nicht geteilt werden'

@@ -646,7 +646,8 @@ search:
 # ── Highlights ────────────────────────────────────────────────────
 highlights:
     open_highlight: 'Open highlight'
-    read_context: 'Read in context'
+    source: 'Source'
+    mention: 'Mention'
     discussion: 'Discussion'
     actions: 'Highlight actions'
     share_failed: 'Could not share this highlight'
