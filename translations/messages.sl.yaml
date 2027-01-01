@@ -2008,8 +2008,10 @@ paid_rooms:
     listing_https_required: "Listing publication requires an HTTPS checkout address."
     back: "Back to paid rooms"
 room_marketplace:
+    eyebrow: "Klubi branja"
     title: "Tržnica sob Cordn"
     intro: "Pridružite se sobi ali plačajte enkraten sprejem."
+    admission_terms: "Sprejem:"
     empty: "Zaenkrat ni razpoložljivih sob."
     join: "Pridruži se sobi"
     pending: "Čakam na poravnavo plačila."

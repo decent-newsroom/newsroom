@@ -2008,8 +2008,10 @@ paid_rooms:
     listing_https_required: "Listing publication requires an HTTPS checkout address."
     back: "Back to paid rooms"
 room_marketplace:
+    eyebrow: "Clubes de lectura"
     title: "Mercado de salas Cordn"
     intro: "Únete a una sala o paga una admisión única."
+    admission_terms: "Acceso:"
     empty: "Todavía no hay salas disponibles."
     join: "Unirse a la sala"
     pending: "Esperando la liquidación del pago."

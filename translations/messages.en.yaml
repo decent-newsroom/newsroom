@@ -2342,8 +2342,10 @@ paid_rooms:
     api_test_invoice: "Invoice:"
     api_test_reference: "Cordn reference:"
 room_marketplace:
+    eyebrow: "Book clubs"
     title: "Cordn room marketplace"
     intro: "Join a room or pay for one-time admission."
+    admission_terms: "Admission:"
     empty: "No rooms are available yet."
     join: "Join room"
     pending: "Waiting for payment settlement."

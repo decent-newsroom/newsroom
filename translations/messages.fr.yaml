@@ -2006,8 +2006,10 @@ paid_rooms:
     listing_https_required: "Listing publication requires an HTTPS checkout address."
     back: "Back to paid rooms"
 room_marketplace:
+    eyebrow: "Clubs de lecture"
     title: "Marché des salons Cordn"
     intro: "Rejoignez un salon ou payez une admission unique."
+    admission_terms: "Admission:"
     empty: "Aucun salon n’est disponible pour le moment."
     join: "Rejoindre le salon"
     pending: "En attente du règlement du paiement."

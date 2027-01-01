@@ -1,0 +1,85 @@
+.room-marketplace {
+    padding-block: var(--spacing-6) var(--spacing-8);
+}
+
+.room-marketplace__header {
+    max-width: 42rem;
+    margin-bottom: var(--spacing-6);
+}
+
+.room-marketplace__header .lede {
+    color: var(--color-text-mid);
+}
+
+.room-marketplace__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--spacing-4);
+}
+
+.room-marketplace__card {
+    display: flex;
+    min-width: 0;
+    min-height: 19rem;
+    flex-direction: column;
+    padding: var(--spacing-5);
+    border: 1px solid var(--color-border);
+}
+
+.room-marketplace__card-main {
+    flex: 1;
+}
+
+.room-marketplace__price {
+    margin: 0 0 var(--spacing-3);
+    color: var(--color-primary-link);
+    font-size: var(--font-size-sm);
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.room-marketplace__card h2 {
+    margin: 0;
+    font-size: clamp(1.55rem, 3vw, 2.25rem);
+}
+
+.room-marketplace__description,
+.room-marketplace__terms {
+    color: var(--color-text-mid);
+}
+
+.room-marketplace__description {
+    margin-top: var(--spacing-3);
+}
+
+.room-marketplace__terms {
+    margin: var(--spacing-4) 0;
+    padding-top: var(--spacing-3);
+    border-top: 1px solid var(--color-border);
+}
+
+.room-marketplace__actions {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-3);
+}
+
+.room-marketplace__actions [role="status"] {
+    margin: 0;
+    color: var(--color-text-mid);
+}
+
+.room-marketplace__empty {
+    padding: var(--spacing-5);
+    border: 1px solid var(--color-border);
+}
+
+@media (max-width: 760px) {
+    .room-marketplace__grid {
+        grid-template-columns: 1fr;
+    }
+
+    .room-marketplace__card {
+        min-height: 0;
+    }
+}

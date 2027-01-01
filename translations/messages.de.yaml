@@ -2019,8 +2019,10 @@ paid_rooms:
     listing_https_required: "Listing publication requires an HTTPS checkout address."
     back: "Back to paid rooms"
 room_marketplace:
+    eyebrow: "Buchclubs"
     title: "Cordn-Raum-Marktplatz"
     intro: "Einem Raum beitreten oder einmaligen Zutritt bezahlen."
+    admission_terms: "Zutritt:"
     empty: "Noch keine Räume verfügbar."
     join: "Raum beitreten"
     pending: "Auf Zahlungsabrechnung wird gewartet."

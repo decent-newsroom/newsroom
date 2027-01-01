@@ -85,6 +85,7 @@ import './styles/04-pages/blog-journey.css';
 import './styles/04-pages/profile-stats.css';
 import './styles/04-pages/reading-nook.css';
 import './styles/04-pages/bookshelf.css';
+import './styles/04-pages/room-marketplace.css';
 
 // 05 - Utilities (last for highest specificity)
 import './styles/05-utilities/utilities.css';

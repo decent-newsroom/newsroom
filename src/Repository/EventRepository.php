@@ -22,6 +22,50 @@ class EventRepository extends ServiceEntityRepository
         return $this->getEntityManager()->getConnection();
     }
 
+    /** @param list<string> $coordinates @return array<string, true> */
+    public function findSignedRoomCoordinates(array $coordinates): array
+    {
+        $coordinates = array_values(array_unique(array_filter($coordinates)));
+        if ($coordinates === []) {
+            return [];
+        }
+
+        $owners = [];
+        $dTags = [];
+        foreach ($coordinates as $coordinate) {
+            if (!preg_match('/\A30402:([0-9a-f]{64}):(.+)\z/D', $coordinate, $matches)) {
+                continue;
+            }
+            $owners[$matches[1]] = true;
+            $dTags[$matches[2]] = true;
+        }
+        if ($owners === [] || $dTags === []) {
+            return [];
+        }
+
+        $events = $this->createQueryBuilder('event')
+            ->andWhere('event.kind = :kind')
+            ->andWhere('event.sig <> :emptySig')
+            ->andWhere('event.pubkey IN (:owners)')
+            ->andWhere('event.dTag IN (:dTags)')
+            ->setParameter('kind', 30402)
+            ->setParameter('emptySig', '')
+            ->setParameter('owners', array_keys($owners))
+            ->setParameter('dTags', array_keys($dTags))
+            ->getQuery()
+            ->getResult();
+
+        $signed = [];
+        foreach ($events as $event) {
+            if (!$event instanceof Event
+                || !preg_match('/\A[0-9a-f]{128}\z/D', $event->getSig())) {
+                continue;
+            }
+            $signed['30402:' . $event->getPubkey() . ':' . $event->getDTag()] = true;
+        }
+        return $signed;
+    }
+
     /** @return list<Event> Limit article candidates before checking the exact NIP-22 root in PHP. */
     public function findRecentArticleComments(int $since, int $until, int $limit): array
     {

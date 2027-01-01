@@ -1732,8 +1732,10 @@ paid_rooms:
     listing_https_required: "Listing publication requires an HTTPS checkout address."
     back: "Back to paid rooms"
 room_marketplace:
+    eyebrow: "Club del libro"
     title: "Mercato delle stanze Cordn"
     intro: "Unisciti a una stanza o paga un’ammissione unica."
+    admission_terms: "Ammissione:"
     empty: "Nessuna stanza disponibile al momento."
     join: "Unisciti alla stanza"
     pending: "In attesa della liquidazione del pagamento."

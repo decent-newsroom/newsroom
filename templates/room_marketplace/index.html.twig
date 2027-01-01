@@ -3,45 +3,57 @@
 {% block title %}{{ 'room_marketplace.title'|trans }}{% endblock %}
 
 {% block body %}
-<section class="container">
-    <h1>{{ 'room_marketplace.title'|trans }}</h1>
-    <p>{{ 'room_marketplace.intro'|trans }}</p>
+<section class="container room-marketplace">
+    <header class="room-marketplace__header">
+        <p class="eyebrow">{{ 'room_marketplace.eyebrow'|trans }}</p>
+        <h1>{{ 'room_marketplace.title'|trans }}</h1>
+        <p class="lede">{{ 'room_marketplace.intro'|trans }}</p>
+    </header>
 
     {% if rooms is empty %}
-        <p>{{ 'room_marketplace.empty'|trans }}</p>
+        <p class="room-marketplace__empty">{{ 'room_marketplace.empty'|trans }}</p>
     {% endif %}
 
-    {% for room in rooms %}
-        <article
-            data-controller="nostr--room-marketplace"
-            data-nostr--room-marketplace-room-id-value="{{ room.id }}"
-            data-nostr--room-marketplace-price-value="{{ room.priceSats }}"
-            data-nostr--room-marketplace-start-value="{{ 'room_marketplace.join'|trans }}"
-            data-nostr--room-marketplace-pending-value="{{ 'room_marketplace.pending'|trans }}"
-            data-nostr--room-marketplace-settled-value="{{ 'room_marketplace.settled'|trans }}"
-            data-nostr--room-marketplace-failed-value="{{ 'room_marketplace.failed'|trans }}"
-            data-nostr--room-marketplace-signing-value="{{ 'room_marketplace.signing_failed'|trans }}"
-            data-nostr--room-marketplace-free-value="{{ 'room_marketplace.free_joined'|trans }}"
-            data-nostr--room-marketplace-invoice-value="{{ 'room_marketplace.invoice'|trans }}"
-            data-nostr--room-marketplace-reference-value="{{ 'room_marketplace.reference'|trans }}"
-        >
-            <h2>{{ room.title }}</h2>
-            {% if room.description %}<p>{{ room.description }}</p>{% endif %}
-            {% if room.admissionTerms %}<p>{{ room.admissionTerms }}</p>{% endif %}
-            <p>
-                {% if room.priceSats == 0 %}
-                    {{ 'room_marketplace.free'|trans }}
-                {% else %}
-                    {{ room.priceSats }} {{ 'paid_rooms.sats'|trans }}
+    <div class="room-marketplace__grid">
+        {% for room in rooms %}
+            <article
+                class="room-marketplace__card"
+                data-controller="nostr--room-marketplace"
+                data-nostr--room-marketplace-room-id-value="{{ room.id }}"
+                data-nostr--room-marketplace-price-value="{{ room.priceSats }}"
+                data-nostr--room-marketplace-start-value="{{ 'room_marketplace.join'|trans }}"
+                data-nostr--room-marketplace-pending-value="{{ 'room_marketplace.pending'|trans }}"
+                data-nostr--room-marketplace-settled-value="{{ 'room_marketplace.settled'|trans }}"
+                data-nostr--room-marketplace-failed-value="{{ 'room_marketplace.failed'|trans }}"
+                data-nostr--room-marketplace-signing-value="{{ 'room_marketplace.signing_failed'|trans }}"
+                data-nostr--room-marketplace-free-value="{{ 'room_marketplace.free_joined'|trans }}"
+                data-nostr--room-marketplace-invoice-value="{{ 'room_marketplace.invoice'|trans }}"
+                data-nostr--room-marketplace-reference-value="{{ 'room_marketplace.reference'|trans }}"
+            >
+                <div class="room-marketplace__card-main">
+                    <p class="room-marketplace__price">
+                        {% if room.priceSats == 0 %}
+                            {{ 'room_marketplace.free'|trans }}
+                        {% else %}
+                            {{ room.priceSats|number_format(0, '.', ',') }} {{ 'paid_rooms.sats'|trans }}
+                        {% endif %}
+                    </p>
+                    <h2>{{ room.title }}</h2>
+                    {% if room.description %}<p class="room-marketplace__description">{{ room.description }}</p>{% endif %}
+                </div>
+                {% if room.admissionTerms %}
+                    <p class="room-marketplace__terms"><strong>{{ 'room_marketplace.admission_terms'|trans }}</strong> {{ room.admissionTerms }}</p>
                 {% endif %}
-            </p>
-            <button type="button" class="btn" data-action="nostr--room-marketplace#join" data-nostr--room-marketplace-target="button">
-                {{ 'room_marketplace.join'|trans }}
-            </button>
-            <p role="status" data-nostr--room-marketplace-target="status"></p>
-            <pre data-nostr--room-marketplace-target="invoice" hidden></pre>
-            <pre data-nostr--room-marketplace-target="reference" hidden></pre>
-        </article>
-    {% endfor %}
+                <div class="room-marketplace__actions">
+                    <button type="button" class="btn" data-action="nostr--room-marketplace#join" data-nostr--room-marketplace-target="button">
+                        {{ 'room_marketplace.join'|trans }}
+                    </button>
+                    <p role="status" data-nostr--room-marketplace-target="status"></p>
+                </div>
+                <pre data-nostr--room-marketplace-target="invoice" hidden></pre>
+                <pre data-nostr--room-marketplace-target="reference" hidden></pre>
+            </article>
+        {% endfor %}
+    </div>
 </section>
 {% endblock %}
