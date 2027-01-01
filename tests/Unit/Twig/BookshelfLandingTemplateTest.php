@@ -45,6 +45,7 @@ final class BookshelfLandingTemplateTest extends TestCase
                 'bookshelf_featured' => '/bookshelf/featured',
                 'bookshelf_featured_preview' => '/bookshelf/featured/preview',
                 'bookshelf_directory_publish' => '/api/bookshelf/directory',
+                'bookshelf_shelves', 'bookshelf_shelf_publish' => '/api/bookshelf/shelves',
                 default => throw new \LogicException('Unexpected route: ' . $route),
             };
             unset($parameters['id']);
@@ -115,12 +116,13 @@ final class BookshelfLandingTemplateTest extends TestCase
 
     public function testSearchResultsKeepAuthenticatedSaveControlsAndQueryLinks(): void
     {
-        $coordinate = '30040:' . str_repeat('b', 64) . ':book';
+        $coordinate = '30040:' . str_repeat('b', 64) . ':book:part "one"';
         $html = $this->render([
             'app' => ['user' => true], 'query' => 'book', 'searched' => true,
             'directoryCoordinates' => [$coordinate],
             'books' => [[
                 'id' => str_repeat('a', 64), 'coordinate' => $coordinate,
+                'relay' => 'wss://books.example',
                 'coverImage' => null, 'title' => 'Found book', 'type' => 'book',
                 'authors' => ['A. Writer'], 'summary' => 'A story', 'chapterCount' => 3,
                 'language' => 'en', 'releaseDate' => null, 'version' => null, 'topics' => ['fiction'],
@@ -131,8 +133,32 @@ final class BookshelfLandingTemplateTest extends TestCase
         self::assertSame('ui--bookshelf-directory', $crawler->filter('.bookshelf-web')->attr('data-controller'));
         self::assertSame('true', $crawler->filter('.bookshelf-directory-action')->attr('aria-pressed'));
         self::assertSame($coordinate, $crawler->filter('.bookshelf-directory-action')->attr('data-ui--bookshelf-directory-coordinate-param'));
+        $picker = $crawler->filter('.bookshelf-directory-action + details[data-controller="ui--bookshelf-picker"]');
+        self::assertSame($coordinate, $picker->attr('data-ui--bookshelf-picker-coordinate-value'));
+        self::assertSame(str_repeat('a', 64), $picker->attr('data-ui--bookshelf-picker-event-id-value'));
+        self::assertSame('wss://books.example', $picker->attr('data-ui--bookshelf-picker-relay-value'));
+        self::assertSame('/api/bookshelf/shelves', $picker->attr('data-ui--bookshelf-picker-list-url-value'));
+        self::assertSame('/api/bookshelf/shelves', $picker->attr('data-ui--bookshelf-picker-publish-url-value'));
+        self::assertSame('csrf', $picker->attr('data-ui--bookshelf-picker-csrf-token-value'));
+        self::assertSame('Add to a bookshelf', $picker->filter('summary')->text());
+        self::assertCount(1, $picker->filter('select option[value=""]'));
+        self::assertCount(1, $picker->filter('form input[required]'));
+        self::assertCount(1, $picker->filter('form [role="status"]'));
         self::assertSame('/bookshelf/' . str_repeat('a', 64) . '?q=book', $crawler->filter('.bookshelf-book h3 a')->attr('href'));
         self::assertSame('book', $crawler->filter('input[name="q"]')->attr('value'));
+    }
+
+    public function testPickerRequiresAUsableBookIdentifierAndPreservesColons(): void
+    {
+        foreach (['' => false, ':' => true, 'part:' => true] as $identifier => $expected) {
+            $coordinate = '30040:' . str_repeat('b', 64) . ':' . $identifier;
+            $html = $this->twig->render('bookshelf/_save_actions.html.twig', [
+                'coordinate' => $coordinate, 'eventId' => str_repeat('a', 64), 'directoryCoordinates' => [],
+            ]);
+            $crawler = new Crawler($html);
+            self::assertCount(1, $crawler->filter('.bookshelf-directory-action'));
+            self::assertCount($expected ? 1 : 0, $crawler->filter('.bookshelf-picker'));
+        }
     }
 
     public function testUnavailableCurationKeepsTheMatchingFrameAndStatus(): void

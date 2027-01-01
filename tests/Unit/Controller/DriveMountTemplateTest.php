@@ -26,6 +26,10 @@ final class DriveMountTemplateTest extends TestCase
             new FilesystemLoader(dirname(__DIR__, 3) . '/templates'),
         ]), ['strict_variables' => true, 'autoescape' => 'html']);
         $twig->addFilter(new TwigFilter('trans', static fn (string $key, array $parameters = []): string => $key));
+        $twig->addFilter(new TwigFilter('linkify', static fn (string $text): string => $text));
+        $twig->addFilter(new TwigFilter('mentionify', static fn (string $text): string => $text));
+        $twig->addFunction(new TwigFunction('is_granted', static fn (): bool => false));
+        $twig->addGlobal('app', ['user' => null]);
         $twig->addFunction(new TwigFunction('path', static fn (string $route, array $parameters = []): string => '/' . $route));
 
         return $twig;
@@ -38,6 +42,7 @@ final class DriveMountTemplateTest extends TestCase
                 'mountTitle' => 'Drive',
                 'description' => '',
                 'directory' => $directory,
+                'drive' => ['kind' => 30042],
                 'driveId' => str_repeat('a', 64),
                 'mountPage' => ['entries' => [], 'isDrive' => $directory === null,
                     'hasPrevious' => false, 'hasNext' => false, 'page' => 1, 'occurrenceId' => null],

@@ -711,7 +711,14 @@ final class BookshelfReaderContentsTest extends TestCase
         ));
     }
 
-    public function testReaderRendersEveryDirectChapterAndOnlyNestedIndexHasASourceFrame(): void
+    public static function readerSessions(): iterable
+    {
+        yield 'anonymous' => [false];
+        yield 'signed in' => [true];
+    }
+
+    /** @dataProvider readerSessions */
+    public function testReaderRendersEveryDirectChapterAndOnlyNestedIndexHasASourceFrame(bool $signedIn): void
     {
         $files = new FilesystemLoader(dirname(__DIR__, 3) . '/templates');
         $files->addPath(dirname(__DIR__, 3) . '/vendor/decent-newsroom/bookshelf-bundle/src/Resources/views', 'Bookshelf');
@@ -725,11 +732,13 @@ final class BookshelfReaderContentsTest extends TestCase
         $twig->addFunction(new TwigFunction('csrf_token', static fn (): string => 'csrf'));
         $book = [
             'id' => str_repeat('b', 64), 'title' => 'Book', 'type' => 'book', 'authors' => [],
+            'coordinate' => '30040:' . str_repeat('a', 64) . ':volume:one', 'relay' => 'wss://books.example',
             'summary' => null, 'coverImage' => null, 'language' => null, 'source' => null,
             'releaseDate' => null, 'version' => null,
         ];
         $html = $twig->render('bookshelf/read_nested.html.twig', [
-            'app' => ['user' => null, 'request' => ['uri' => 'https://example.test/bookshelf']],
+            'app' => ['user' => $signedIn ?: null, 'request' => ['uri' => 'https://example.test/bookshelf']],
+            'directoryIdentifier' => 'my-book-collection', 'directoryTags' => [], 'directoryCoordinates' => [],
             'book' => $book, 'query' => '', 'contents' => [
                 'entries' => [
                     ['position' => 0, 'kind' => 30041, 'title' => 'First', 'available' => true, 'summary' => null, 'html' => '<p>Body one</p>'],
@@ -745,6 +754,13 @@ final class BookshelfReaderContentsTest extends TestCase
             'indexBody' => null,
         ]);
         $crawler = new Crawler($html);
+        $picker = $crawler->filter('.bookshelf-directory-action + .bookshelf-picker');
+        self::assertCount($signedIn ? 1 : 0, $picker);
+        if ($signedIn) {
+            self::assertSame($book['coordinate'], $picker->attr('data-ui--bookshelf-picker-coordinate-value'));
+            self::assertSame($book['id'], $picker->attr('data-ui--bookshelf-picker-event-id-value'));
+            self::assertSame($book['relay'], $picker->attr('data-ui--bookshelf-picker-relay-value'));
+        }
         self::assertCount(3, $crawler->filter('.bookshelf-chapter__content'));
         self::assertCount(1, $crawler->filter('.bookshelf-chapter__missing'));
         self::assertCount(5, $crawler->filter('.bookshelf-toc li'));

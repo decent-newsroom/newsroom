@@ -1,0 +1,35 @@
+<article class="bookshelf-book"{% if directoryItem is defined %} data-ui--bookshelf-directory-item="{{ directoryItem }}"{% endif %}>
+    {% if book.coverImage %}
+        <a class="bookshelf-book__cover" href="{{ bookUrl }}" tabindex="-1" aria-hidden="true">
+            <img src="{{ book.coverImage }}" alt="" loading="lazy">
+        </a>
+    {% else %}
+        <div class="bookshelf-book__monogram" aria-hidden="true">{{ book.title|first|upper }}</div>
+    {% endif %}
+    <div class="bookshelf-book__body">
+        <p class="bookshelf-book__format">{{ book.type|upper }}</p>
+        <{{ headingTag|default('h3') }}><a href="{{ bookUrl }}">{{ book.title }}</a></{{ headingTag|default('h3') }}>
+        {% if book.authors is not empty %}
+            <p class="bookshelf-book__authors">{{ 'bookshelf.by_author'|trans({'%author%': book.authors|join(', ')}) }}</p>
+        {% endif %}
+        {% if book.summary %}<p>{{ book.summary }}</p>{% endif %}
+        <div class="bookshelf-book__meta">
+            <span>{{ 'bookshelf.chapter_count'|trans({'%count%': book.chapterCount}) }}</span>
+            {% if book.language %}<span>{{ book.language|upper }}</span>{% endif %}
+            {% if book.releaseDate %}<span>{{ book.releaseDate }}</span>{% endif %}
+            {% if book.version %}<span>{{ book.version }}</span>{% endif %}
+        </div>
+        {% if book.topics|default([]) is not empty %}
+            <div class="bookshelf-book__topics">
+                {% for topic in book.topics|slice(0, 5) %}<span>#{{ topic }}</span>{% endfor %}
+            </div>
+        {% endif %}
+    </div>
+    <div class="bookshelf-book__actions">
+        <a class="bookshelf-book__open btn btn-secondary btn-sm" href="{{ bookUrl }}">
+            {{ 'bookshelf.read_book'|trans }}
+            {{ ux_icon('iconoir:arrow-right', {class: 'icon'}) }}
+        </a>
+        {% block actions %}{% endblock %}
+    </div>
+</article>

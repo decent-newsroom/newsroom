@@ -6,10 +6,10 @@ namespace App\Bookshelf;
 
 use App\Service\GenericEventProjector;
 use App\Service\Nostr\NostrClient;
+use App\Service\Nostr\RelayPublishResult;
 use App\Service\Nostr\UserRelayListService;
 use DecentNewsroom\BookshelfBundle\Contract\DirectoryEventPublisherInterface;
-use swentel\nostr\Event\Event as NostrEvent;
-
+use Innis\Nostr\Core\Domain\Entity\Event as NostrEvent;
 
 final class BookshelfEventPublisher implements DirectoryEventPublisherInterface
 {
@@ -24,21 +24,17 @@ final class BookshelfEventPublisher implements DirectoryEventPublisherInterface
     {
         $this->eventProjector->projectEventFromNostrEvent($rawEvent, 'local');
 
-        $event = new NostrEvent();
-        $event->setId((string) $rawEvent->id);
-        $event->setPublicKey((string) $rawEvent->pubkey);
-        $event->setCreatedAt((int) $rawEvent->created_at);
-        $event->setKind((int) $rawEvent->kind);
-        $event->setTags($rawEvent->tags);
-        $event->setContent((string) $rawEvent->content);
-        $event->setSignature((string) $rawEvent->sig);
+        return $this->publishToRelays(NostrEvent::fromArray((array) $rawEvent));
+    }
 
-        $relays = $this->userRelayListService->getRelaysForPublishing($pubkeyHex);
+    public function publishToRelays(NostrEvent $event): int
+    {
+        $relays = $this->userRelayListService->getRelaysForPublishing($event->getPubkey()->toHex());
         $relayResults = $this->nostrClient->publishEvent($event, $relays, 10);
 
         $successCount = 0;
         foreach ($relayResults as $result) {
-            if ($result === true || (is_object($result) && ($result->type ?? null) === 'OK')) {
+            if (RelayPublishResult::isSuccessful($result)) {
                 $successCount++;
             }
         }

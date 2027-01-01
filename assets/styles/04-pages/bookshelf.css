@@ -88,6 +88,28 @@
     border-bottom: 1px solid var(--color-border);
 }
 
+.bookshelf-missing {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bookshelf-missing li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-3);
+    padding: var(--spacing-3) 0;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.bookshelf-missing code,
+.bookshelf-identifier code {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 .bookshelf-book__cover,
 .bookshelf-book__monogram {
     width: 6rem;
@@ -182,6 +204,86 @@
     display: grid;
     justify-items: end;
     gap: var(--spacing-2);
+}
+
+.bookshelf-save-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--spacing-2);
+    margin-block: var(--spacing-3);
+}
+
+.bookshelf-picker {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.bookshelf-picker > summary {
+    list-style: none;
+}
+
+.bookshelf-picker > summary::-webkit-details-marker {
+    display: none;
+}
+
+.bookshelf-picker > summary::after {
+    content: "";
+    width: 0.45rem;
+    height: 0.45rem;
+    border-right: 1px solid;
+    border-bottom: 1px solid;
+    transform: translateY(-20%) rotate(45deg);
+}
+
+.bookshelf-picker[open] > summary::after {
+    transform: translateY(20%) rotate(225deg);
+}
+
+.reading-nook-actions__links .bookshelf-picker > summary {
+    min-height: 2.75rem;
+    padding: var(--spacing-2) var(--spacing-3);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+.bookshelf-picker__panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--spacing-3);
+    width: min(18rem, 100%);
+    margin: var(--spacing-2) 0 0;
+    padding: var(--spacing-3);
+    border: 1px solid var(--color-border-strong);
+    font-size: var(--font-size-sm);
+    overflow-wrap: anywhere;
+}
+
+.bookshelf-picker__panel label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--spacing-1);
+}
+
+.bookshelf-picker__panel input,
+.bookshelf-picker__panel select {
+    width: 100%;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: var(--spacing-2);
+    border: 1px solid var(--color-border-strong);
+    color: var(--color-text);
+    background: var(--color-bg);
+}
+
+.bookshelf-picker [hidden] {
+    display: none;
+}
+
+.bookshelf-picker__status:empty {
+    position: absolute;
 }
 
 .bookshelf-directory-action {

@@ -32,7 +32,7 @@ final readonly class BookshelfDirectoryBooks
 
     /**
      * @param list<BookReference> $references
-     * @return array{books: list<array<string, mixed>>, missing: int, available: bool}
+     * @return array{books: list<array<string, mixed>>, missing: int, available: bool, missingReferences: list<BookReference>}
      */
     public function resolve(array $references): array
     {
@@ -91,17 +91,21 @@ final readonly class BookshelfDirectoryBooks
             }
         }
         $hidden = array_fill_keys($this->hidden->findHiddenCoordinates(array_values(array_unique($coordinates))), true);
+        $missingReferences = [];
         foreach ($references as $position => $reference) {
             $event = $resolved[$position] ?? null;
             if ($event === null || EventWorkspaceScopePolicy::isScopedInventoryList($event->tags)
                 || isset($suppressed[$event->pubkey])
                 || isset($hidden[$this->coordinate($event) ?? ''])) {
+                $missingReferences[] = $reference;
                 continue;
             }
             $card = $this->bookPresentation->cardFromEvent((object) $event->toArray(), $reference['relay']);
             if ($card !== null) {
                 $books[$card['coordinate']] ??= $card;
                 ++$matched;
+            } else {
+                $missingReferences[] = $reference;
             }
         }
 
@@ -109,6 +113,7 @@ final readonly class BookshelfDirectoryBooks
             'books' => array_values($books),
             'missing' => count($references) - $matched,
             'available' => !$failed || $books !== [],
+            'missingReferences' => $missingReferences,
         ];
     }
 

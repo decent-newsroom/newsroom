@@ -70,6 +70,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
         self::assertSame(['indexed', 'local:book', 'exact'], array_column($result['books'], 'title'));
         self::assertSame(['1', '5', 'f'], array_map(static fn (array $book): string => $book['id'][0], $result['books']));
         self::assertSame('wss://hint.example', $result['books'][1]['relay']);
+        self::assertSame([$references[1], $references[2]], $result['missingReferences']);
         self::assertSame(2, $result['missing']);
         self::assertTrue($result['available']);
     }
@@ -162,6 +163,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
         $references = array_merge(...array_map(fn (array $tag): array => $this->references([$tag]), $tags));
         $result = $this->service($api, $events)->resolve($references);
 
+        self::assertSame([$references[4], $references[5]], $result['missingReferences']);
         self::assertSame([$other->id, $old->id], array_column($result['books'], 'id'));
         self::assertSame(2, $result['missing']);
         self::assertTrue($result['available']);
@@ -211,9 +213,11 @@ final class BookshelfDirectoryBooksTest extends TestCase
             '30040:' . $author . ':public', '30040:' . $author . ': hidden ', '30040:' . $suppressedAuthor . ':suppressed',
         ])->willReturn(['30040:' . $author . ': hidden ']);
 
-        $result = $this->service($api, $events, $authors, $hidden)->resolve($this->references([
-            ['e', $public->id], ['e', $hiddenBook->id], ['e', $suppressed->id],
-        ]));
+        $references = $this->references([
+            ['e', $suppressed->id], ['e', $public->id], ['e', $hiddenBook->id],
+        ]);
+        $result = $this->service($api, $events, $authors, $hidden)->resolve($references);
+        self::assertSame([$references[0], $references[2]], $result['missingReferences']);
 
         self::assertSame([$public->id], array_column($result['books'], 'id'));
         self::assertSame(2, $result['missing']);
@@ -227,7 +231,7 @@ final class BookshelfDirectoryBooksTest extends TestCase
         $events = $this->createMock(EventRepository::class);
         $events->expects(self::never())->method('findPublicationIndexTargets');
 
-        self::assertSame(['books' => [], 'missing' => 0, 'available' => true], $this->service($api, $events)->resolve([]));
+        self::assertSame(['books' => [], 'missing' => 0, 'available' => true, 'missingReferences' => []], $this->service($api, $events)->resolve([]));
     }
 
     public function testControllerResolvesOnlyTheRequestedPageAndPreservesAllEditableTags(): void

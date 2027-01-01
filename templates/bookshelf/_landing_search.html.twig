@@ -40,52 +40,16 @@
         </div>
         <div class="bookshelf-inventory">
             {% for book in books %}
-                <article class="bookshelf-book">
-                    {% if book.coverImage %}
-                        <a class="bookshelf-book__cover" href="{{ path('bookshelf_read', {id: book.id, q: query}) }}" tabindex="-1" aria-hidden="true">
-                            <img src="{{ book.coverImage }}" alt="" loading="lazy">
-                        </a>
-                    {% else %}
-                        <div class="bookshelf-book__monogram" aria-hidden="true">{{ book.title|first|upper }}</div>
-                    {% endif %}
-                    <div class="bookshelf-book__body">
-                        <p class="bookshelf-book__format">{{ book.type|upper }}</p>
-                        <h3><a href="{{ path('bookshelf_read', {id: book.id, q: query}) }}">{{ book.title }}</a></h3>
-                        {% if book.authors is not empty %}
-                            <p class="bookshelf-book__authors">{{ 'bookshelf.by_author'|trans({'%author%': book.authors|join(', ')}) }}</p>
-                        {% endif %}
-                        {% if book.summary %}<p>{{ book.summary }}</p>{% endif %}
-                        <div class="bookshelf-book__meta">
-                            <span>{{ 'bookshelf.chapter_count'|trans({'%count%': book.chapterCount}) }}</span>
-                            {% if book.language %}<span>{{ book.language|upper }}</span>{% endif %}
-                            {% if book.releaseDate %}<span>{{ book.releaseDate }}</span>{% endif %}
-                            {% if book.version %}<span>{{ book.version }}</span>{% endif %}
-                        </div>
-                        {% if book.topics is not empty %}
-                            <div class="bookshelf-book__topics">
-                                {% for topic in book.topics|slice(0, 5) %}<span>#{{ topic }}</span>{% endfor %}
-                            </div>
-                        {% endif %}
-                    </div>
-                    <div class="bookshelf-book__actions">
-                        <a class="bookshelf-book__open btn btn-secondary btn-sm" href="{{ path('bookshelf_read', {id: book.id, q: query}) }}">
-                            {{ 'bookshelf.read_book'|trans }}
-                            {{ ux_icon('iconoir:arrow-right', {class: 'icon'}) }}
-                        </a>
+                {% embed 'bookshelf/_book_card.html.twig' with {bookUrl: path('bookshelf_read', {id: book.id, q: query})} %}
+                    {% block actions %}
                         {% if app.user and book.coordinate is defined %}
-                            <button type="button" class="bookshelf-directory-action btn btn-secondary btn-sm"
-                                    data-ui--bookshelf-directory-target="toggle" data-action="click->ui--bookshelf-directory#toggle"
-                                    data-ui--bookshelf-directory-coordinate-param="{{ book.coordinate }}"
-                                    data-ui--bookshelf-directory-relay-param="{{ book.relay|default('') }}"
-                                    data-ui--bookshelf-directory-event-id-param="{{ book.id }}"
-                                    data-label-add="{{ 'bookshelf.add_to_my_books'|trans|e('html_attr') }}"
-                                    data-label-remove="{{ 'bookshelf.remove_from_my_books'|trans|e('html_attr') }}"
-                                    aria-pressed="{{ book.coordinate in directoryCoordinates ? 'true' : 'false' }}">
-                                {{ book.coordinate in directoryCoordinates ? 'bookshelf.remove_from_my_books'|trans : 'bookshelf.add_to_my_books'|trans }}
-                            </button>
+                            {% include 'bookshelf/_save_actions.html.twig' with {
+                                coordinate: book.coordinate, eventId: book.id, relay: book.relay|default(''),
+                                directoryCoordinates: directoryCoordinates,
+                            } only %}
                         {% endif %}
-                    </div>
-                </article>
+                    {% endblock %}
+                {% endembed %}
             {% else %}
                 <div class="bookshelf-empty">
                     <h3>{{ 'bookshelf.no_results_title'|trans }}</h3>

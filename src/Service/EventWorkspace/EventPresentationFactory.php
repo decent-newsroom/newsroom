@@ -79,6 +79,7 @@ final readonly class EventPresentationFactory
             autoUpdate: null,
             references: [],
             rawTags: [],
+            isScoped: $metadata->isScoped,
         );
     }
 
@@ -130,6 +131,7 @@ final readonly class EventPresentationFactory
             autoUpdate: $kind === KindsEnum::PUBLICATION_INDEX->value ? $this->autoUpdate($tags) : null,
             references: $this->references($eventId, $kind, $tags),
             rawTags: $tags,
+            isScoped: EventWorkspaceScopePolicy::isScoped($tags),
         );
     }
 

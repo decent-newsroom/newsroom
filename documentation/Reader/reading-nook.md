@@ -61,6 +61,12 @@ to use the main `/my-interests` editor.
   Turbo hover prefetch is disabled for these draft-resetting links.
   The follow-pack shortcut uses `?new=1` to open an empty form while preserving
   the currently selected recommendation pack and access to existing packs.
+  **New directory or bookshelf** asks for a name, signs an empty
+  [custom bookshelf](bookshelf-local-fallback.md#custom-bookshelves) and opens it.
+  If no relay confirms the save, a link to the locally stored shelf appears
+  instead. The name `root` is reserved. The action and existing shelves remain when
+  `EVENT_WORKSPACE_EXPANSION_ENABLED` is `false`; drives, other directories and
+  the My Books shortcut are hidden.
 - **Collection navigation** shows counts for all items and each collection type;
   search, timespan, and tag filters keep their current values when changing
   sections. Popular tags are also available beside the filters on every screen
@@ -101,15 +107,29 @@ the starting point for the [expandable event workspace](event-workspace-iteratio
 
 Reading Nook inventories the current locally stored kind `30042` revision for
 each owned drive coordinate and the current kind `30045` revision for each owned
-directory coordinate with a valid signed `d` tag. My Books uses its existing
-shortcut instead of a duplicate inventory row. An owned directory opens directly
-in the read-only mount; a drive opens its ordered directory references there.
+directory coordinate with a valid signed `d` tag. The inventory omits a drive or
+directory identified as `root` when its title, name, description and summary
+are all blank or repeat that identifier. A bookshelf named `root` is kept once
+it has an `a` book reference. Omitted entries contribute no counts
+or tag filters. A named collection can still use `root` as its Nostr identifier.
+This filter leaves the stored event, direct links and directory references intact.
+My Books uses its existing
+shortcut instead of a duplicate inventory row. An owned directory that is empty
+or contains only books, and meets the other
+[shelf rules](bookshelf-local-fallback.md#model), is labelled **Bookshelf** and
+opens at `/bookshelf/shelves/{eventId}?name={d}`, where its owner can remove
+books, including unavailable ones. If that revision has been replaced, `name`
+redirects the owner to the current one. A shelf is listed by its `title`, then
+`name`, then `d` tag. Its page links to the directory viewer while workspace expansion is enabled. Other
+owned directories open directly in the read-only mount; a drive opens its
+ordered directory references there.
 A direct exact-ID mount can also display a readable drive by another author.
 Drives and directories by others never grant editing or publishing rights.
 Each source and target is independently checked for author suppression,
 tombstones, hidden coordinates and reader mutes. Drive and target-specific
 scope and content-warning checks continue where implemented; directory source
 scope tags and nonempty content do not deny access to the directory.
+The inventory and viewer label the identifier from the signed `d` tag.
 Viewer-specific mount responses are private and not cached.
 
 The mount preserves raw tag order, positions, duplicate occurrences, exact
@@ -124,8 +144,9 @@ targets can instead be opened in an exact, read-only event view, using a signed
 occurrence and rechecking the path, target identity, and visibility. Supported
 kinds are `1`, `20`, `21`, `22`, `30023`, `30040`, and `30041`; longform
 Articles additionally require a matching projection and entitlement. The view
-uses tag-based presentation and escaped plain text, not rendered Article HTML,
-and does not automatically load remote media. Restricted and unsupported
+uses tag-based presentation and escaped plain text and does not automatically
+load remote media. A scoped target can have a local preview while the viewer
+omits the **Open event** link. Restricted and unsupported
 targets remain unavailable. See
 [NKBIP-04](../NKBIP/04.md) for the signed drive and directory formats.
 
@@ -336,7 +357,7 @@ aggregate-only diagnostics described in
 - Member and TOC pagination bound rendered occurrences and npub encoding, but the selected event's JSON tags are still loaded and scanned in memory by the shared presentation factory.
 - Nested index expansion uses locally stored kind `30040` targets. Available articles and kind `30041` chapters have separately authorized lazy previews; missing targets can only be fetched by an explicit browser action.
 - Bookmark expansion retains unresolved references and uses bounded local target previews for supported kinds; it does not expand contact lists.
-- Kind `3` follows and standalone kind `30045` directories are not inventory sections. Directories can be browsed through the Bookshelf disclosure or a readable drive.
+- Kind `3` follows have no inventory section. Owned kind `30045` directories share the Directory section with drives and the My Books shortcut.
 - Locale files still contain placeholder translations for other non-English Reading Nook strings; the TOC disclosure labels are translated in all six enabled locales.
 
 ## Future Improvements
@@ -349,3 +370,4 @@ aggregate-only diagnostics described in
 ## Related NIPs / NKBIPs
 
 - [NIP-51](../NIP/51.md) — list-based user collections (bookmarks, interests, follow packs)
+- [NKBIP-04](../NKBIP/04.md) — drives, directories and bookshelves

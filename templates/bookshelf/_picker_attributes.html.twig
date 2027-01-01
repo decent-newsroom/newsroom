@@ -1,0 +1,22 @@
+data-controller="ui--bookshelf-picker"
+data-ui--bookshelf-picker-list-url-value="{{ path('bookshelf_shelves') }}"
+data-ui--bookshelf-picker-publish-url-value="{{ path('bookshelf_shelf_publish') }}"
+data-ui--bookshelf-picker-csrf-token-value="{{ csrf_token('bookshelf_shelves') }}"
+data-ui--bookshelf-picker-messages-value="{{ {
+    loading: 'bookshelf.picker.loading'|trans,
+    empty: 'bookshelf.picker.empty'|trans,
+    loadFailed: 'bookshelf.picker.load_failed'|trans,
+    signing: 'bookshelf.picker.signing'|trans,
+    failed: 'bookshelf.picker.failed'|trans,
+    added: 'bookshelf.picker.added'|trans,
+    removed: 'bookshelf.picker.removed'|trans,
+    created: 'bookshelf.picker.created'|trans,
+    alreadyAdded: 'bookshelf.picker.already_added'|trans,
+    limit: 'bookshelf.picker.limit'|trans({'%limit%': 500}),
+    signer: 'bookshelf.directory_signer_unavailable'|trans,
+    conflict: 'bookshelf.picker.conflict'|trans,
+    reserved: 'bookshelf.picker.reserved'|trans,
+    duplicate: 'bookshelf.picker.duplicate'|trans,
+    invalid: 'bookshelf.picker.invalid'|trans,
+    local: 'bookshelf.picker.local'|trans,
+}|json_encode|e('html_attr') }}"

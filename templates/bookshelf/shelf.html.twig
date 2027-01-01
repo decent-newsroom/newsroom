@@ -1,0 +1,84 @@
+{% extends '@Bookshelf/bookshelf-layout.html.twig' %}
+
+{% block title %}{{ shelfTitle }} | {{ 'nav.bookshelf'|trans }}{% endblock %}
+{% block stylesheets %}
+    {{ parent() }}
+    <meta name="turbo-cache-control" content="no-cache">
+{% endblock %}
+
+{% block body %}
+<section class="bookshelf-page"
+    {% include 'bookshelf/_picker_attributes.html.twig' only %}
+    data-ui--bookshelf-picker-shelf-id-value="{{ eventId }}"
+>
+    <twig:Atoms:PageHeading :heading="shelfTitle" :tagline="'nav.bookshelf'|trans" />
+    {% if shelfTitle != identifier %}
+        <p class="bookshelf-identifier">{{ 'reading_nook.drive.identifier'|trans }} <code>{{ identifier }}</code></p>
+    {% endif %}
+    <nav class="bookshelf-results">
+        <a href="{{ path('reading_nook', {section: 'drives'}) }}">{{ 'reading_nook.drive.back'|trans }}</a>
+        {% if event_workspace_expansion_enabled %}
+            <a href="{{ path('reading_nook_drive_mount', {driveId: eventId}) }}">{{ 'reading_nook.drive.open_directory'|trans }}</a>
+        {% endif %}
+        <a href="{{ path('bookshelf') }}#bookshelf-web-heading">{{ 'bookshelf.my_books.find_more'|trans }}</a>
+    </nav>
+    {% include 'bookshelf/_picker_status.html.twig' with {showOpen: true} only %}
+    {% if not available %}
+        <div class="bookshelf-notice" role="status">
+            <h2>{{ 'bookshelf.unavailable_title'|trans }}</h2>
+            <p>{{ 'bookshelf.unavailable_description'|trans }}</p>
+        </div>
+    {% elseif referenceCount == 0 %}
+        <div class="bookshelf-empty">
+            <h2>{{ 'bookshelf.my_books.empty_title'|trans }}</h2>
+            <p>{{ 'bookshelf.picker.empty_shelf'|trans }}</p>
+        </div>
+    {% else %}
+        <h2 class="visually-hidden">{{ 'bookshelf.my_books.results'|trans({'%count%': referenceCount}) }}</h2>
+        {% if missingBookCount > 0 %}
+            <p class="bookshelf-notice" role="status">{{ 'bookshelf.picker.missing'|trans({'%count%': missingBookCount}) }}</p>
+        {% endif %}
+        <div class="bookshelf-inventory">
+            {% for book in books %}
+                {% embed 'bookshelf/_book_card.html.twig' with {bookUrl: path('bookshelf_read', {id: book.id}), headingTag: 'h2'} %}
+                    {% block actions %}
+                        <button type="button" class="btn btn-secondary btn-sm"
+                            data-action="click->ui--bookshelf-picker#remove"
+                            data-ui--bookshelf-picker-target="remove"
+                            data-ui--bookshelf-picker-coordinate-param="{{ book.coordinate }}"
+                            data-ui--bookshelf-picker-event-id-param="{{ book.id }}">
+                            {{ 'bookshelf.picker.remove'|trans }}
+                        </button>
+                    {% endblock %}
+                {% endembed %}
+            {% endfor %}
+        </div>
+    {% endif %}
+    {% if missingReferences is not empty %}
+        <ul class="bookshelf-missing">
+            {% for reference in missingReferences %}
+                <li>
+                    <code>{{ reference.coordinate ?? reference.eventId }}</code>
+                    <button type="button" class="btn btn-secondary btn-sm"
+                        data-action="click->ui--bookshelf-picker#remove"
+                        data-ui--bookshelf-picker-target="remove"
+                        {% if reference.coordinate %}data-ui--bookshelf-picker-coordinate-param="{{ reference.coordinate }}"{% endif %}
+                        {% if reference.eventId %}data-ui--bookshelf-picker-event-id-param="{{ reference.eventId }}"{% endif %}>
+                        {{ 'bookshelf.picker.remove'|trans }}
+                    </button>
+                </li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+    {% if hasPrevious or hasNext %}
+        <nav class="event-member-pagination" aria-label="{{ 'bookshelf.references.pagination'|trans }}">
+            {% if hasPrevious %}
+                <a rel="prev" href="{{ path('bookshelf_shelf_view', {eventId: eventId, name: identifier, page: page - 1}) }}">{{ 'reading_nook.toc.previous'|trans }}</a>
+            {% endif %}
+            {% if hasNext %}
+                <a rel="next" href="{{ path('bookshelf_shelf_view', {eventId: eventId, name: identifier, page: page + 1}) }}">{{ 'reading_nook.toc.next'|trans }}</a>
+            {% endif %}
+        </nav>
+    {% endif %}
+</section>
+{% endblock %}

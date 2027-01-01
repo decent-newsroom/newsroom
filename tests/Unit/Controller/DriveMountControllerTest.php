@@ -68,6 +68,8 @@ final class DriveMountControllerTest extends TestCase
 
         self::assertSame('rendered', $root->getContent());
         self::assertSame('no-store, private', $root->headers->get('Cache-Control'));
+        self::assertNull($fixture['contexts'][0]['mountTitle']);
+        self::assertSame('main', $fixture['contexts'][0]['mountIdentifier']);
         $rootPage = $fixture['contexts'][0]['mountPage'];
         self::assertSame(self::DIRECTORY_ID, $rootPage['entries'][0]['directory']['eventId']);
         self::assertNotEmpty($rootPage['entries'][0]['nestedSignature']);
@@ -85,6 +87,8 @@ final class DriveMountControllerTest extends TestCase
 
         self::assertSame('rendered', $directory->getContent());
         self::assertSame('no-store, private', $directory->headers->get('Cache-Control'));
+        self::assertSame('Shared directory', $fixture['contexts'][1]['mountTitle']);
+        self::assertSame('root', $fixture['contexts'][1]['mountIdentifier']);
         $chapterEntry = $fixture['contexts'][1]['mountPage']['entries'][0];
         self::assertSame(self::CHAPTER_ID, $chapterEntry['rawVersionPin']);
         self::assertSame(self::CHAPTER_ID, $chapterEntry['targetResolution']->presentation->eventId);
@@ -335,6 +339,11 @@ final class DriveMountControllerTest extends TestCase
         self::assertCount(3, $fixture['contexts']);
         self::assertSame(self::CHAPTER_ID, $fixture['contexts'][2]['presentation']->eventId);
         self::assertSame('Chapter body', $fixture['contexts'][2]['presentation']->textContent);
+        foreach ($fixture['contexts'] as $context) {
+            $sections = $context['readingNookNav'];
+            self::assertIsArray($sections);
+            self::assertContains('reading_nook.nav.overview', array_column($sections, 'label'));
+        }
     }
 
     public function testMediaOccurrencesOpenExactEventsWithSafeMetadataAndRecheckSensitiveAndScope(): void

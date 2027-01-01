@@ -59,6 +59,7 @@ final readonly class EventPresentation
         public ?string $autoUpdate,
         array $references,
         array $rawTags,
+        public bool $isScoped = false,
     ) {
         if (!array_is_list($references)) {
             throw new \InvalidArgumentException('References must be an ordered list.');

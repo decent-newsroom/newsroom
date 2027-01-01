@@ -60,19 +60,12 @@
             </a>
 
             {% if app.user %}
-                <button
-                    type="button"
-                    class="bookshelf-directory-action btn btn-secondary btn-sm mt-3"
-                    data-ui--bookshelf-directory-target="toggle"
-                    data-action="click->ui--bookshelf-directory#toggle"
-                    data-ui--bookshelf-directory-coordinate-param="30040:{{ publication.pubkey }}:{{ book }}"
-                    data-ui--bookshelf-directory-event-id-param="{{ publication.id }}"
-                    data-label-add="{{ 'bookshelf.add_to_my_books'|trans|e('html_attr') }}"
-                    data-label-remove="{{ 'bookshelf.remove_from_my_books'|trans|e('html_attr') }}"
-                    aria-pressed="{{ ('30040:' ~ publication.pubkey ~ ':' ~ book) in directoryCoordinates ? 'true' : 'false' }}"
-                >
-                    {{ ('30040:' ~ publication.pubkey ~ ':' ~ book) in directoryCoordinates ? 'bookshelf.remove_from_my_books'|trans : 'bookshelf.add_to_my_books'|trans }}
-                </button>
+                <div class="bookshelf-save-actions">
+                    {% include 'bookshelf/_save_actions.html.twig' with {
+                        coordinate: '30040:' ~ publication.pubkey ~ ':' ~ book,
+                        eventId: publication.id, directoryCoordinates: directoryCoordinates,
+                    } only %}
+                </div>
             {% endif %}
 
 

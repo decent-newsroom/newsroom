@@ -175,6 +175,7 @@ final readonly class DriveMountPage
                     && $resolution->presentation !== null
                     && in_array($resolution->presentation->kind, [1, 20, 21, 22, 30040, 30041], true)
                     && !$resolution->presentation->isSensitive
+                    && !$resolution->presentation->isScoped
                     && ($resolution->presentation->bodyFormat !== EventBodyFormat::Opaque
                         || in_array($resolution->presentation->kind, [20, 21, 22], true)
                         || $resolution->presentation->kind === KindsEnum::PUBLICATION_INDEX->value)) {

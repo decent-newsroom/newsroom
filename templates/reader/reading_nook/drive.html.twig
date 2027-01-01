@@ -8,12 +8,12 @@
 {% block body %}
     {% set pageHeading = mountTitle %}
     {% if pageHeading is empty %}
-        {% set pageHeading = (directory is not null or drive.kind == 30045 ? 'reading_nook.drive.directory' : 'reading_nook.drive.title')|trans %}
+        {% set pageHeading = (mountPage.isDrive ? 'reading_nook.drive.label' : 'reading_nook.drive.directory')|trans %}
     {% endif %}
     <section class="reading-nook-page">
         <twig:Atoms:PageHeading
             :heading="pageHeading"
-            :tagline="description|default('reading_nook.drive.read_only'|trans)"
+            :tagline="'reading_nook.drive.read_only'|trans"
         />
         <div class="reading-nook-shell">
             <div class="reading-nook-content">
@@ -21,10 +21,12 @@
                     <a href="{{ path('reading_nook') }}">{{ 'reading_nook.drive.back'|trans }}</a>
                     {% if directory is not null %}
                         <span aria-hidden="true">/</span>
-                        <a href="{{ path('reading_nook_drive_mount', {driveId: driveId}) }}">{{ 'reading_nook.drive.title'|trans }}</a>
+                        <a href="{{ path('reading_nook_drive_mount', {driveId: driveId}) }}">{{ (drive.kind == 30042 ? 'reading_nook.drive.label' : 'reading_nook.drive.directory')|trans }}</a>
                     {% endif %}
-                    <span>{{ 'reading_nook.drive.read_only'|trans }}</span>
                 </p>
+                {% if mountIdentifier|default('') is not empty %}
+                    <p>{{ 'reading_nook.drive.identifier'|trans }} <code>{{ mountIdentifier }}</code></p>
+                {% endif %}
                 {% if description is not empty %}
                     <p>{{ description }}</p>
                 {% endif %}

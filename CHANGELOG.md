@@ -2,6 +2,10 @@
 
 ## v0.1.3
 
+- [Fix] Restore the Reading Nook sidebar so drives, nested directories and their events open without a rendering error.
+- [Fix] Hide unidentified `root` drives and directories from Reading Nook and label Nostr identifiers separately from titles.
+- [Fix] Omit the Open event link when a directory preview points to a scoped event that the read-only viewer cannot open.
+- [Feature] Organise books into named bookshelves from Bookshelf search, the reader, publication pages, My Books and Reading Nook, separately from the My Books list.
 - [Fix] Avoid a CommonMark configuration deprecation when rendering content without media.
 - [Fix] Show links, text references, mentions, labels and Nostr previews on highlights in place of the context panel. Guests can read highlights with an `r` reference even without a local Nostr source.
 - [Feature] Link from Bookshelf publications to matching magazines in the newsstand.

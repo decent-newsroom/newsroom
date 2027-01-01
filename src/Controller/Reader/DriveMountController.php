@@ -6,6 +6,7 @@ namespace App\Controller\Reader;
 
 use App\Entity\Event;
 use App\Entity\User;
+use App\Helper\NavigationBuilderTrait;
 use App\Service\EventWorkspace\DriveMountAccess;
 use App\Service\EventWorkspace\DriveMountEventAccess;
 use App\Service\EventWorkspace\DriveMountEventOpenSigner;
@@ -28,6 +29,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 final class DriveMountController extends AbstractController
 {
+    use NavigationBuilderTrait;
+
     public function __construct(
         #[Autowire('%event_workspace_expansion_enabled%')]
         private readonly bool $expansionEnabled = true,
@@ -53,6 +56,7 @@ final class DriveMountController extends AbstractController
 
         $mountPage = $pages->fromAuthorizedEvent($drive, $page, readerPubkey: $reader);
         $response = $this->render('reader/reading_nook/drive.html.twig', [
+            'readingNookNav' => $this->buildReadingNookNav(),
             'drive' => $drive,
             'driveId' => strtolower($driveId),
             'mountPage' => $mountPage,
@@ -61,9 +65,8 @@ final class DriveMountController extends AbstractController
             'directoryOccurrenceId' => null,
             'directorySignature' => null,
             'description' => $this->firstTag($drive, 'description'),
-            'mountTitle' => $this->firstTag($drive, 'title')
-                ?? $this->firstTag($drive, 'name')
-                ?? $this->firstTag($drive, 'd'),
+            'mountTitle' => $this->firstTag($drive, 'title') ?? $this->firstTag($drive, 'name'),
+            'mountIdentifier' => $this->firstTag($drive, 'd'),
         ]);
         $response->headers->set('Cache-Control', 'private, no-store');
 
@@ -143,6 +146,7 @@ final class DriveMountController extends AbstractController
 
         $mountPage = $pages->fromAuthorizedEvent($directory, $page, $path, $occurrenceId, $driveId, $reader);
         $response = $this->render('reader/reading_nook/drive.html.twig', [
+            'readingNookNav' => $this->buildReadingNookNav(),
             'drive' => $drive,
             'driveId' => $driveId,
             'mountPage' => $mountPage,
@@ -151,9 +155,8 @@ final class DriveMountController extends AbstractController
             'directoryOccurrenceId' => $occurrenceId,
             'directorySignature' => $signature,
             'description' => $this->firstTag($directory, 'description'),
-            'mountTitle' => $this->firstTag($directory, 'title')
-                ?? $this->firstTag($directory, 'name')
-                ?? $this->firstTag($directory, 'd'),
+            'mountTitle' => $this->firstTag($directory, 'title') ?? $this->firstTag($directory, 'name'),
+            'mountIdentifier' => $this->firstTag($directory, 'd'),
         ]);
         $response->headers->set('Cache-Control', 'private, no-store');
 
@@ -293,6 +296,7 @@ final class DriveMountController extends AbstractController
             }
         }
         $response = $this->render('reader/reading_nook/drive_event.html.twig', [
+            'readingNookNav' => $this->buildReadingNookNav(),
             'driveId' => $driveId,
             'sourceId' => strtolower($source->getId()),
             'presentation' => $presentation,

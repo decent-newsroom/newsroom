@@ -9,8 +9,10 @@ The separate directory-reference disclosure uses the shared native lazy shell in
 My Books and, at most once per page beside drives, Reading Nook. Both use the same local-only owner
 endpoint. `EVENT_WORKSPACE_EXPANSION_ENABLED` defaults to `true`; setting it to
 `false` hides these disclosures and returns 404 from
-`/bookshelf/my-books/references`, without gating My Books, reader, or directory
-publish/removal routes. It does not change freshness or containing-index lookup.
+`/bookshelf/my-books/references`, without gating My Books, reader, custom
+bookshelf, or directory publish/removal routes. Shelves and the create action
+stay in Reading Nook; drives and other directories are hidden there. It does not
+change freshness or containing-index lookup.
 See the [workspace iteration plan](event-workspace-iteration-plan.md#shared-step-2-disclosure-shell-and-rollback)
 for rollback and remaining Step 3+ deferrals.
 
@@ -21,7 +23,9 @@ for rollback and remaining Step 3+ deferrals.
 The My Books list is a parameterized replaceable kind `30045` event with the
 stable `d` tag `my-book-collection`. Publishing and the existing login sync
 update the local directory. Opening the page reads that copy. A directory
-published elsewhere appears after the instance syncs it.
+published elsewhere appears after the instance syncs it. The lookup uses the
+signed `d` tag directly, so [custom bookshelves](#custom-bookshelves) cannot
+displace My Books.
 
 My Books resolves up to 10 references per page in signed order. It reads the
 configured Books Elasticsearch index directly, then uses one bounded local
@@ -97,6 +101,111 @@ previews, and Reading Nook retain their own access policies.
 4. The resolver queries the Books index, then resolves the remaining exact IDs
    and unpinned coordinates from the local Event database. Missing targets stay
    visible as unavailable references.
+
+## Custom bookshelves
+
+A signed-in reader can keep books on named shelves as well as in My Books.
+
+### Model
+
+A shelf is a kind `30045` event with empty content and exactly one nonblank `d`
+tag of at most 512 characters. That tag is the shelf's identity. Pages and the
+picker display its first nonblank `title`, then `name`, then `d`; shelves created
+here have only `d`. The shelf page also shows `d` when it differs. Every `a` tag must
+point to a kind `30040` book and every `e` tag must hold an event ID. Other
+metadata tags are allowed. An empty shelf is valid. A directory with any other
+`a` target, scope tags or sensitive tags is not a shelf and keeps using the
+directory viewer. The kind of an `e` target is not checked. The name
+`my-book-collection` is reserved for My Books. New shelves cannot be named
+`root` in any letter case; existing ones stay editable.
+
+There is no shelf table. The name and book list are public on Nostr.
+
+### Where readers use them
+
+- **Add to a bookshelf** appears beside **Add to My Books** on search results,
+  the continuous reader and the publication page, and beside the remove action
+  on My Books. It adds the book to an existing shelf or creates a shelf that
+  contains it. Books with an empty `d` identifier have no picker.
+- **New directory or bookshelf** in [Reading Nook](reading-nook.md) creates an
+  empty shelf.
+- The shelf page lists 10 books per page, resolved like My Books, and has a
+  **Remove from bookshelf** action on each card. Unavailable books are listed by
+  coordinate or event ID and can be removed too.
+
+Adding a book pins the displayed revision in `a[3]`, so the shelf keeps that
+revision when the book is updated.
+
+### Routes
+
+All routes require `ROLE_USER` and return private, no-store responses.
+
+| Route | Purpose |
+|---|---|
+| `GET /api/bookshelf/shelves` | Current readable shelves of the signed-in user, with their signed tags |
+| `POST /api/bookshelf/shelves` | Accepts `{event, previousId}` and the `X-CSRF-TOKEN` header |
+| `GET /bookshelf/shelves/{eventId}?name={d}` | The owner's shelf at that exact revision, or a redirect to the current one if it is gone |
+
+### Saving a change
+
+1. The browser loads the current shelves, builds the new tags and asks the
+   signer for a kind `30045` event.
+2. The server checks the CSRF token, event shape, owner, shelf rules and
+   signature. A timestamp more than five minutes ahead is rejected.
+3. The server looks for a newer signed revision on the user's publishing relays,
+   for about five seconds in total. If it stores one, the save stops with a
+   conflict. The check fails open: errors and timeouts are ignored, so an
+   unreachable relay can still hold a newer revision that goes undetected.
+4. In a transaction, `previousId` must match the current local revision, or be
+   null for a new shelf. The new event must have a later timestamp. PostgreSQL
+   takes an advisory lock per shelf to serialize local writers.
+5. A request may create a shelf with at most one book, append one `a` reference
+   or remove one reference. All other tags must stay unchanged and in order. A
+   book already on the shelf is rejected.
+6. The event is stored locally, then sent to the user's publishing relays
+   outside the transaction. If no relay confirms it, the local save remains and
+   the page says so.
+
+A newer relay revision, a stale `previousId`, a timestamp that is not later or a
+blocked local save returns `409 shelf_conflict`. The reader must reload before
+trying again. Creating a shelf with the name of a readable directory that is not
+a shelf returns `409 name_taken`; the reader can choose another name without
+reloading. Creating `root` returns `400 reserved_name`. Other failures return 400
+or 403. The list returns 503 when access checks are unavailable.
+
+### Limits
+
+- A shelf holds up to 500 references.
+- An added book's `d` identifier can have at most 512 characters. Longer ones
+  already on a shelf do not block other changes.
+- Every change creates a new event ID and removes the older local revision.
+  Shelf links carry the `d` tag in `name`, which redirects the owner from an old
+  link to the current revision. Without a matching `name`, an old link returns 404.
+- Shelves cannot be renamed, reordered or deleted here. Shelf pages are visible
+  only to their owner in Newsroom, although the events are public.
+
+### Key files
+
+| File | Role |
+|---|---|
+| `src/Bookshelf/BookshelfCollection.php` | Shelf rules, display title and permitted changes |
+| `src/Bookshelf/BookshelfRemoteRevision.php` | Relay check before saving |
+| `src/Bookshelf/BookshelfDirectoryBooks.php` | Book cards and unavailable references |
+| `src/Controller/Bookshelf/BookshelfCollectionController.php` | List and publish API |
+| `src/Controller/Bookshelf/MyBooksController.php` | My Books and shelf pages |
+| `src/Bookshelf/BookshelfEventStore.php` | Direct My Books lookup |
+| `src/Bookshelf/BookshelfEventPublisher.php` | Relay publishing |
+| `assets/controllers/ui/bookshelf_picker_controller.js` | Picker, signing and removal |
+| `templates/bookshelf/_save_actions.html.twig` | My Books button and picker |
+| `templates/bookshelf/_collection_picker.html.twig` | Picker and create form |
+| `templates/bookshelf/shelf.html.twig` | Shelf page |
+
+Tests are in `tests/Unit/Controller/BookshelfCollectionControllerTest.php`,
+`tests/Unit/Controller/BookshelfShelfControllerTest.php` (old links),
+`tests/Unit/Bookshelf/BookshelfRemoteRevisionTest.php` (relay check) and
+`tests/JavaScript/bookshelf-picker.test.mjs`. Template and inventory coverage is
+in `BookshelfLandingTemplateTest`, `EventMemberDisclosureTest` and
+`ReadingNookControllerTest`.
 
 ## Loading one index at a time
 
@@ -295,7 +404,7 @@ request missing visible entries from relays through the reader's browser.
 
 ## Related NIPs / NKBIPs
 
-- [NKBIP-04](../NKBIP/04.md) — kind `30045` filesystem directory event used for My Books.
+- [NKBIP-04](../NKBIP/04.md) — kind `30045` filesystem directory event used for My Books and custom bookshelves.
 # Browser retrieval of missing entries
 
 When a reader opens a book or blog, missing visible references are searched from the browser in a bounded queue. Retrieved events are displayed inline and supported events are submitted to the local event enrichment API. Nested indexes are opened inline after they have been stored. Relay searches can fail or require authentication, and a missing entry retains its fetch control for retry. The Books Elasticsearch index is not updated by this process.

@@ -1,0 +1,4 @@
+<span class="bookshelf-picker__status" role="status" data-ui--bookshelf-picker-target="status"></span>
+{% if showOpen|default(false) %}
+    <a hidden data-ui--bookshelf-picker-target="open">{{ 'bookshelf.picker.open'|trans }}</a>
+{% endif %}

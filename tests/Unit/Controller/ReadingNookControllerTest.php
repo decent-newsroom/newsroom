@@ -305,6 +305,84 @@ final class ReadingNookControllerTest extends TestCase
         self::assertSame(1, $bobInventory['totalCount']);
     }
 
+    public function testUnidentifiedRootsDoNotContributeRowsCountsOrTags(): void
+    {
+        $owner = str_repeat('a', 64);
+        $events = [
+            $this->listEvent(1, KindsEnum::DRIVE, $owner, 'root', 200, [['t', 'hidden']]),
+            $this->listEvent(2, KindsEnum::DIRECTORY, $owner, 'root', 100, [['title', 'Root']]),
+            $this->listEvent(3, KindsEnum::DIRECTORY, $owner, 'notes', 50, []),
+        ];
+        $context = $this->renderOwnedInventory($this->userFor($owner), $events);
+
+        self::assertSame(['notes'], array_column($context['items'], 'title'));
+        self::assertSame(1, $context['totalCount']);
+        self::assertSame(1, $context['sectionCounts']['drives']);
+        self::assertSame([], $context['allTags']);
+    }
+
+    public function testIdentifiableRootsRemainSearchableAndOpenByEventId(): void
+    {
+        $owner = str_repeat('a', 64);
+        $events = [
+            $this->listEvent(1, KindsEnum::DRIVE, $owner, 'root', 200, [['title', 'Root'], ['description', 'My archive']]),
+            $this->listEvent(2, KindsEnum::DIRECTORY, $owner, 'root', 100, [['name', 'Notes']]),
+        ];
+        $context = $this->renderOwnedInventory($this->userFor($owner), $events, ['q' => 'root']);
+
+        self::assertSame(['My archive', 'Notes'], array_column($context['items'], 'title'));
+        [$drive, $shelf] = $context['items'];
+        self::assertSame('root', $drive['meta']['slug']);
+        self::assertSame('root', $shelf['meta']['slug']);
+        self::assertStringContainsString('driveId=' . $drive['eventId'], $drive['url']);
+        self::assertStringContainsString('eventId=' . $shelf['eventId'], $shelf['url']);
+    }
+
+    public function testBookDirectoriesUseTheShelfViewerAndKeepExactNamesAndRevisions(): void
+    {
+        $owner = str_repeat('a', 64);
+        $book = ['a', '30040:' . $owner . ':book:one', '', str_repeat('b', 64)];
+        $events = [
+            $this->listEvent(1, KindsEnum::DIRECTORY, $owner, 'Fiction: 春', 500, [$book]),
+            $this->listEvent(2, KindsEnum::DIRECTORY, $owner, 'Fiction: 春', 400, []),
+            $this->listEvent(3, KindsEnum::DIRECTORY, $owner, 'Empty shelf', 300, []),
+            $this->listEvent(4, KindsEnum::DIRECTORY, $owner, 'root', 200, [$book]),
+            $this->listEvent(5, KindsEnum::DIRECTORY, $owner, 'Mixed', 100, [$book, ['a', '30045:' . $owner . ':nested']]),
+        ];
+        $context = $this->renderOwnedInventory($this->userFor($owner), $events, ['section' => 'drives']);
+        self::assertSame(['Fiction: 春', 'Empty shelf', 'root', 'Mixed'], array_column($context['items'], 'title'));
+        self::assertSame(4, $context['sectionCounts']['drives']);
+        self::assertSame([true, true, true, false], array_column($context['items'], 'isBookshelf'));
+        self::assertSame('/bookshelf_shelf_view?eventId=' . sprintf('%064x', 1) . '&name=' . urlencode('Fiction: 春'), $context['items'][0]['url']);
+        self::assertSame('/reading_nook_drive_mount?driveId=' . sprintf('%064x', 5), $context['items'][3]['url']);
+    }
+
+    public function testRollbackListsOnlyBookshelvesInItemsCountsFiltersAndFacets(): void
+    {
+        $owner = str_repeat('a', 64);
+        $book = ['a', '30040:' . $owner . ':book'];
+        $events = [
+            $this->listEvent(1, KindsEnum::DIRECTORY, $owner, 'fiction', 500, [['name', 'Name'], ['title', 'Fiction'], $book, ['t', 'novels']]),
+            $this->listEvent(2, KindsEnum::DIRECTORY, $owner, 'folder', 400, [['a', '30045:' . $owner . ':nested'], ['t', 'folders']]),
+            $this->listEvent(3, KindsEnum::DIRECTORY, $owner, 'my-book-collection', 300, [$book, ['t', 'mine']]),
+            $this->listEvent(4, KindsEnum::DRIVE, $owner, 'drive', 200, [['title', 'Drive'], ['t', 'drives']]),
+            $this->listEvent(5, KindsEnum::BOOKMARKS, $owner, null, 100, [['title', 'Saved']]),
+        ];
+        $context = $this->renderOwnedInventory($this->userFor($owner), $events, expansionEnabled: false);
+        self::assertSame(['Fiction', 'Saved'], array_column($context['items'], 'title'));
+        self::assertSame(2, $context['totalCount']);
+        self::assertSame(1, $context['sectionCounts']['drives']);
+        self::assertSame(['novels'], $context['allTags']);
+
+        foreach ([['section' => 'drives'], ['tag' => 'novels'], ['q' => 'fiction']] as $query) {
+            $context = $this->renderOwnedInventory($this->userFor($owner), $events, $query, expansionEnabled: false);
+            self::assertSame(['Fiction'], array_column($context['items'], 'title'));
+            self::assertSame(1, $context['filteredCount']);
+        }
+        $context = $this->renderOwnedInventory($this->userFor($owner), $events, ['tag' => 'folders'], expansionEnabled: false);
+        self::assertSame([], $context['items']);
+    }
+
     public function testDriveInventoryFiltersDeniedRootsBeforeCountsAndFacets(): void
     {
         $ownerHex = str_repeat('a', 64);
@@ -941,6 +1019,7 @@ final class ReadingNookControllerTest extends TestCase
         ?DriveMountAccess $driveAccess = null,
         ?EventPreviewAccessPolicy $eventAccess = null,
         bool $expectUnavailable = false,
+        bool $expansionEnabled = true,
     ): array {
         if (!extension_loaded('pdo_sqlite')) {
             self::markTestSkipped('The isolated Reading Nook query requires pdo_sqlite.');
@@ -991,7 +1070,7 @@ final class ReadingNookControllerTest extends TestCase
         $container->set('router', $router);
         $cache = $this->createMock(RedisCacheService::class);
         $cache->expects(self::never())->method('getMetadata');
-        $controller = new ReadingNookController($cache);
+        $controller = new ReadingNookController($cache, expansionEnabled: $expansionEnabled);
         $controller->setContainer($container);
 
         $eventRepository = $subscriptionEvents ?? $this->createMock(EventRepository::class);

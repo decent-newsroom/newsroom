@@ -51,6 +51,7 @@
                 {{ ux_icon('iconoir:plus', {class: 'icon', 'aria-hidden': 'true'}) }}
                 {{ 'reading_nook.shortcuts.reading_list'|trans }}
             </a>
+            {% include 'bookshelf/_collection_picker.html.twig' only %}
             <a href="{{ path('mag_wizard_new') }}" data-turbo-prefetch="false">
                 {{ ux_icon('iconoir:book-stack', {class: 'icon', 'aria-hidden': 'true'}) }}
                 {{ 'reading_nook.shortcuts.magazine'|trans }}
@@ -222,9 +223,10 @@
                     {{ directoryEntry }}
                 {% endif %}
                 {% for item in items %}
-                    {% set title = item.kind == 30042 and item.title == 'My Drive'
-                        ? 'reading_nook.drive.title'|trans
-                        : item.title %}
+                    {% set title = item.title %}
+                    {% if item.section == 'drives' and title is empty %}
+                        {% set title = (item.kind == 30042 ? 'reading_nook.drive.label' : 'reading_nook.drive.directory')|trans %}
+                    {% endif %}
                     {% set titleUrl = item.url ?: item.manageUrl %}
                     {% set rowDate = item.updatedAt ? item.updatedAt : item.createdAt %}
                     {% set countValue = null %}
@@ -266,13 +268,17 @@
                                     {% endif %}
                                 </h2>
 
-                                {% if item.summary %}
+                                {% if item.section == 'drives' and item.meta.slug|default('') is not empty and item.meta.slug != title %}
+                                    <p>{{ 'reading_nook.drive.identifier'|trans }} <code>{{ item.meta.slug }}</code></p>
+                                {% endif %}
+                                {% if item.summary and (item.section != 'drives' or item.summary != title) %}
                                     <p>{{ item.section == 'subscriptions' ? item.summary|trans : item.summary }}</p>
                                 {% endif %}
 
                                 <div class="reading-nook-row__meta">
                                     <span class="reading-nook-row__status">
-                                        <span class="reading-nook-status">{{ sectionLabels[item.section]|trans }}</span>
+                                        {% set typeLabel = item.section == 'drives' and item.kind == 30042 ? 'reading_nook.drive.label' : sectionLabels[item.section] %}
+                                        <span class="reading-nook-status">{{ (item.isBookshelf|default(false) ? 'nav.bookshelf' : typeLabel)|trans }}</span>
                                         {% if item.meta.sourceTypeLabel is defined %}
                                             <small>{{ item.meta.sourceTypeLabel|trans }}</small>
                                         {% else %}

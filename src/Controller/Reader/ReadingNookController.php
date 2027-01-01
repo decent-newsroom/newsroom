@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller\Reader;
 
+use App\Bookshelf\BookshelfCollection;
 use App\Entity\Event;
 use App\Dto\EventWorkspace\EventPresentation;
 use App\Entity\User;
@@ -122,7 +123,8 @@ final class ReadingNookController extends AbstractController
                 $batch = [];
                 foreach ($eventRepository->iterateReadingNookEvents($pubkeyHex, self::OWNED_LIST_KINDS, $this->expansionEnabled) as $event) {
                     if ($event->getKind() === KindsEnum::DIRECTORY->value
-                        && (!$this->expansionEnabled || $this->inventorySlug($event->getTags()) === 'my-book-collection')) {
+                        && ($this->inventorySlug($event->getTags()) === 'my-book-collection'
+                            || (!$this->expansionEnabled && !BookshelfCollection::isShelf($event)))) {
                         continue;
                     }
                     if ($event->getKind() === KindsEnum::DRIVE->value
@@ -135,13 +137,13 @@ final class ReadingNookController extends AbstractController
                     $batch[] = $event;
                     if (count($batch) === EventPreviewAccessPolicy::INVENTORY_BATCH_SIZE) {
                         foreach ($eventAccess->readableInventoryEvents($batch, $muted) as $readable) {
-                            yield $this->buildEntriesFromEvents([$readable])[0];
+                            yield from $this->buildEntriesFromEvents([$readable]);
                         }
                         $batch = [];
                     }
                 }
                 foreach ($eventAccess->readableInventoryEvents($batch, $muted) as $readable) {
-                    yield $this->buildEntriesFromEvents([$readable])[0];
+                    yield from $this->buildEntriesFromEvents([$readable]);
                 }
             })();
             $inventory = $this->paginateInventory($eventItems, $subscriptions, $filters, $requestedPage);
@@ -821,10 +823,23 @@ final class ReadingNookController extends AbstractController
 
             $tags = $event->getTags();
             $slug = $this->inventorySlug($tags);
-            $title = $this->firstTagValue($tags, ['title', 'name'])
-                ?? ($kind === KindsEnum::DRIVE->value ? $this->firstTagValue($tags, ['description']) : null)
-                ?? $slug
-                ?? $this->defaultTitleForKind($kind);
+            $isShelf = $kind === KindsEnum::DIRECTORY->value && BookshelfCollection::isShelf($event);
+            if ($section === self::SECTION_DRIVES && strtolower(trim((string) $slug)) === 'root') {
+                $title = $this->rootTitle($tags);
+                if ($title === null && $isShelf && $this->firstTagValue($tags, ['a']) !== null) {
+                    $title = $slug;
+                }
+                if ($title === null) {
+                    continue;
+                }
+            } elseif ($isShelf) {
+                $title = BookshelfCollection::title($event);
+            } else {
+                $title = $this->firstTagValue($tags, ['title', 'name'])
+                    ?? ($kind === KindsEnum::DRIVE->value ? $this->firstTagValue($tags, ['description']) : null)
+                    ?? $slug
+                    ?? $this->defaultTitleForKind($kind);
+            }
             $summary = $this->firstTagValue($tags, ['summary', 'description']) ?? $this->contentSnippet($event->getContent(), 220);
             $topicTags = $this->extractTagValues($tags, 't');
 
@@ -837,7 +852,13 @@ final class ReadingNookController extends AbstractController
                 'tags' => $topicTags,
                 'createdAt' => (new \DateTimeImmutable())->setTimestamp($event->getCreatedAt()),
                 'updatedAt' => null,
-                'url' => $this->buildEventUrl($section, $kind, $event->getPubkey(), $slug, $event->getId()),
+                'isBookshelf' => $isShelf,
+                'url' => $isShelf
+                    ? $this->generateUrl('bookshelf_shelf_view', [
+                        'eventId' => strtolower($event->getId()),
+                        'name' => BookshelfCollection::identifier($event),
+                    ])
+                    : $this->buildEventUrl($section, $kind, $event->getPubkey(), $slug, $event->getId()),
                 'manageUrl' => $this->buildManageUrl($section, $kind, $slug),
                 'meta' => $this->buildEventMeta($event, $section, $slug),
                 'search' => $this->buildSearchBlob([
@@ -1326,6 +1347,18 @@ final class ReadingNookController extends AbstractController
         return null;
     }
 
+    private function rootTitle(array $tags): ?string
+    {
+        foreach (['title', 'name', 'description', 'summary'] as $name) {
+            $value = $this->firstTagValue($tags, [$name]);
+            if ($value !== null && strtolower($value) !== 'root') {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
     /** @param array<array-key, mixed> $tags */
     private function inventorySlug(array $tags): ?string
     {
@@ -1358,7 +1391,6 @@ final class ReadingNookController extends AbstractController
         return match ($kind) {
             KindsEnum::BOOKMARKS->value => 'Bookmarks',
             KindsEnum::INTERESTS->value => 'My interests',
-            KindsEnum::DRIVE->value => 'My Drive',
             default => 'Untitled',
         };
     }

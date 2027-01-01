@@ -45,7 +45,7 @@ Each page owns one feature or operational topic. Pages explicitly labeled as pro
 - [Event fetching and browser index enrichment](Reader/async-event-fetch.md)
 - [Bookmarks Feature](Reader/bookmarks.md) — signed removal, bounded `BookmarkItemResolver` shared previews, and bookmarks-page exact-event convergence
 - [Bookshelf Android Product Page](Reader/bookshelf-android-app.md) — app downloads, directory-curated books and web search
-- [Bookshelf Reader and Directory Resolution](Reader/bookshelf-local-fallback.md)
+- [Bookshelf Reader and Directory Resolution](Reader/bookshelf-local-fallback.md) — continuous reader, My Books and custom bookshelves
 - [Bot Traffic Detection & Analytics Differentiation](Reader/bot-detection.md)
 - [Chapter previews (kind 30041)](Reader/chapter-previews.md)
 - [Web Preview for NIP-22 Comment External References](Reader/comment-web-preview.md)

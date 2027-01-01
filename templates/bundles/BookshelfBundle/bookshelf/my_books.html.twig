@@ -1,7 +1,65 @@
-{% extends '@!Bookshelf/bookshelf/my_books.html.twig' %}
+{% extends '@Bookshelf/bookshelf-layout.html.twig' %}
+
+{% block title %}{{ 'bookshelf.my_books.heading'|trans }} | {{ 'bookshelf.heading'|trans }}{% endblock %}
 
 {% block body %}
-    {{ parent() }}
+<section
+    class="bookshelf-page"
+    data-controller="ui--bookshelf-directory"
+    data-ui--bookshelf-directory-publish-url-value="{{ path('bookshelf_directory_publish') }}"
+    data-ui--bookshelf-directory-csrf-token-value="{{ csrf_token('bookshelf_directory') }}"
+    data-ui--bookshelf-directory-directory-identifier-value="{{ directoryIdentifier }}"
+    data-ui--bookshelf-directory-initial-tags-value="{{ directoryTags|json_encode|e('html_attr') }}"
+    data-ui--bookshelf-directory-added-message-value="{{ 'bookshelf.saved_to_my_books'|trans|e('html_attr') }}"
+    data-ui--bookshelf-directory-removed-message-value="{{ 'bookshelf.removed_from_my_books'|trans|e('html_attr') }}"
+    data-ui--bookshelf-directory-publish-failed-message-value="{{ 'bookshelf.directory_publish_failed'|trans|e('html_attr') }}"
+    data-ui--bookshelf-directory-signer-unavailable-message-value="{{ 'bookshelf.directory_signer_unavailable'|trans|e('html_attr') }}"
+    data-ui--bookshelf-directory-limit-reached-message-value="{{ 'bookshelf.directory_limit_reached'|trans({'%limit%': 500})|e('html_attr') }}"
+>
+    <twig:Atoms:PageHeading :heading="'bookshelf.my_books.heading'|trans" :tagline="'bookshelf.my_books.tagline'|trans" />
+
+    <div class="bookshelf-results">
+        <p>{{ 'bookshelf.my_books.results'|trans({'%count%': books|length}) }}</p>
+        <a href="{{ path('bookshelf') }}">{{ 'bookshelf.my_books.find_more'|trans }}</a>
+    </div>
+
+    {% if missingBookCount > 0 %}
+        <div class="bookshelf-notice" role="status">
+            <p>{{ 'bookshelf.my_books.missing'|trans({'%count%': missingBookCount}) }}</p>
+        </div>
+    {% endif %}
+
+    {% if not available %}
+        <div class="bookshelf-notice" role="status">
+            <h2>{{ 'bookshelf.unavailable_title'|trans }}</h2>
+            <p>{{ 'bookshelf.unavailable_description'|trans }}</p>
+        </div>
+    {% elseif books is empty %}
+        <div class="bookshelf-empty">
+            {{ ux_icon('iconoir:bookmark-book', {class: 'icon'}) }}
+            <h2>{{ 'bookshelf.my_books.empty_title'|trans }}</h2>
+            <p>{{ 'bookshelf.my_books.empty_description'|trans }}</p>
+            <a class="btn" href="{{ path('bookshelf') }}">{{ 'bookshelf.my_books.browse'|trans }}</a>
+        </div>
+    {% else %}
+        <div class="bookshelf-inventory">
+            {% for book in books %}
+                {% embed 'bookshelf/_book_card.html.twig' with {
+                    bookUrl: path('bookshelf_read', {id: book.id}),
+                    directoryItem: book.coordinate,
+                    headingTag: 'h2',
+                } %}
+                    {% block actions %}
+                        {% include 'bookshelf/_save_actions.html.twig' with {
+                            coordinate: book.coordinate, eventId: book.id, relay: book.relay|default(''),
+                            directoryCoordinates: [book.coordinate],
+                        } only %}
+                    {% endblock %}
+                {% endembed %}
+            {% endfor %}
+        </div>
+    {% endif %}
+</section>
     {% if (hasPrevious|default(false)) or (hasNext|default(false)) %}
         <nav class="event-member-pagination" aria-label="{{ 'bookshelf.references.pagination'|trans }}">
             {% if hasPrevious %}

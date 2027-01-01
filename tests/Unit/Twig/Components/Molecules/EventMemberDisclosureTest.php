@@ -55,6 +55,7 @@ use Symfony\UX\TwigComponent\TwigComponentBundle;
 use Twig\Environment;
 use Twig\Loader\ArrayLoader;
 use Twig\Loader\ChainLoader;
+use Twig\TwigFilter;
 use Twig\TwigFunction;
 
 final class EventMemberDisclosureTest extends KernelTestCase
@@ -312,10 +313,22 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertSame('search', $crawler->filter('input[name="q"]')->attr('value'));
     }
 
+    private function registerPreviewHelpers(Environment $twig): void
+    {
+        $twig->addFilter(new TwigFilter('linkify', static fn (string $text): string => $text));
+        $twig->addFilter(new TwigFilter('mentionify', static fn (string $text): string => $text));
+        $twig->addFunction(new TwigFunction('is_granted', static fn (): bool => false));
+        $twig->setLoader(new ChainLoader([
+            new ArrayLoader(['components/Molecules/UserFromNpub.html.twig' => '{% props ident %}{{ ident }}']),
+            $twig->getLoader(),
+        ]));
+    }
+
     public function testMyContentPreviewEscapesReferencesAndGatesSensitiveMetadata(): void
     {
         self::bootKernel();
         $twig = self::getContainer()->get('twig');
+        $this->registerPreviewHelpers($twig);
         $factory = new EventPresentationFactory(new RecordIdentityService(), new NostrNip19Service());
         $presentation = $factory->fromAuthorizedFields(
             self::ID, 30024, str_repeat('b', 64), 123,
@@ -363,6 +376,7 @@ final class EventMemberDisclosureTest extends KernelTestCase
         ]));
         $twig->addFunction(new TwigFunction('ux_icon', static fn (): string => ''));
         $twig->addFunction(new TwigFunction('is_granted', static fn (): bool => false));
+        $twig->addFunction(new TwigFunction('csrf_token', static fn (): string => 'test-token'));
         $publication = new Event();
         $publication->setId(self::ID);
         $publication->setPubkey(str_repeat('b', 64));
@@ -384,6 +398,15 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertCount(0, $containingFrame->filter('#publication-containing-indexes'));
         self::assertSame('Chapter', $crawler->filter('.bookshelf-publication__chapters li')->text());
         self::assertSame('/magazine/book/chapter/chapter', $crawler->selectLink('Chapter')->attr('href'));
+        self::assertCount(0, $crawler->filter('.bookshelf-picker, .bookshelf-directory-action'));
+
+        $parameters['app']['user'] = true;
+        $crawler = new Crawler($twig->render('bookshelf/publication.html.twig', $parameters + [
+            'directoryIdentifier' => 'my-book-collection', 'directoryTags' => [], 'directoryCoordinates' => [],
+        ]));
+        $picker = $crawler->filter('.bookshelf-directory-action + .bookshelf-picker');
+        self::assertSame('30040:' . str_repeat('b', 64) . ':book', $picker->attr('data-ui--bookshelf-picker-coordinate-value'));
+        self::assertSame(self::ID, $picker->attr('data-ui--bookshelf-picker-event-id-value'));
     }
 
     public function testBookshelfFragmentKeepsOccurrencesPinsAndEscapesInvalidValues(): void
@@ -449,6 +472,63 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertStringContainsString('The directory could not be loaded', $crawler->text());
     }
 
+    public function testCustomShelfUsesSignedBookIdsAndEscapesTheName(): void
+    {
+        self::bootKernel();
+        $twig = self::getContainer()->get('twig');
+        $twig->setLoader(new ChainLoader([
+            new ArrayLoader(['@Bookshelf/bookshelf-layout.html.twig' => '{% block body %}{% endblock %}']),
+            $twig->getLoader(),
+        ]));
+        $twig->addFunction(new TwigFunction('csrf_token', static fn (): string => 'form-token'));
+        $twig->addFunction(new TwigFunction('ux_icon', static fn (): string => ''));
+        $bookId = str_repeat('b', 64);
+        $coordinate = '30040:' . self::ID . ':book:one';
+        $context = [
+            'eventId' => self::ID, 'identifier' => 'My <shelf>: 春', 'shelfTitle' => 'My <shelf>: 春',
+            'available' => true, 'referenceCount' => 11, 'missingBookCount' => 0, 'missingReferences' => [],
+            'page' => 2, 'hasPrevious' => true, 'hasNext' => false,
+            'books' => [[
+                'id' => $bookId, 'coordinate' => $coordinate, 'title' => 'Novel',
+                'type' => 'book', 'authors' => [], 'topics' => [], 'chapterCount' => 1,
+                'summary' => null, 'language' => null, 'releaseDate' => null, 'version' => null, 'coverImage' => null,
+            ]],
+        ];
+        $crawler = new Crawler($twig->render('bookshelf/shelf.html.twig', $context));
+        self::assertSame('My <shelf>: 春', $crawler->filter('h1')->text());
+        self::assertSame('/bookshelf/' . $bookId, $crawler->selectLink('Novel')->attr('href'));
+        self::assertSame('/bookshelf/shelves/' . self::ID . '?name=My%20%3Cshelf%3E:%20%E6%98%A5&page=1', $crawler->filter('[rel="prev"]')->attr('href'));
+        self::assertSame(self::ID, $crawler->filter('.bookshelf-page')->attr('data-ui--bookshelf-picker-shelf-id-value'));
+        $remove = $crawler->filter('button[data-action="click->ui--bookshelf-picker#remove"]');
+        self::assertSame($coordinate, $remove->attr('data-ui--bookshelf-picker-coordinate-param'));
+        self::assertSame($bookId, $remove->attr('data-ui--bookshelf-picker-event-id-param'));
+        self::assertCount(0, $crawler->filter('.bookshelf-identifier, .bookshelf-missing'));
+
+        $missing = '30040:' . self::ID . ':<img src=x> & "rare"';
+        foreach ([true, false] as $available) {
+            $html = $twig->render('bookshelf/shelf.html.twig', array_replace($context, [
+                'shelfTitle' => 'Essays & <more>', 'books' => [], 'missingBookCount' => 3, 'available' => $available,
+                'missingReferences' => [
+                    ['type' => 'a', 'coordinate' => $missing, 'relay' => null, 'eventId' => $bookId, 'pubkey' => self::ID],
+                    ['type' => 'a', 'coordinate' => $coordinate, 'relay' => null, 'eventId' => null, 'pubkey' => self::ID],
+                    ['type' => 'e', 'coordinate' => null, 'relay' => null, 'eventId' => $bookId, 'pubkey' => null],
+                ],
+            ]));
+            self::assertStringNotContainsString('<img src=x>', $html);
+            $crawler = new Crawler($html);
+            self::assertSame('Essays & <more>', $crawler->filter('h1')->text());
+            self::assertSame('My <shelf>: 春', $crawler->filter('.bookshelf-identifier code')->text());
+            self::assertSame([$missing, $coordinate, $bookId], $crawler->filter('.bookshelf-missing code')->extract(['_text']));
+            self::assertSame(
+                [[$missing, $bookId], [$coordinate, null], [null, $bookId]],
+                $crawler->filter('.bookshelf-missing button[data-action="click->ui--bookshelf-picker#remove"]')->each(static fn (Crawler $button): array => [
+                    $button->attr('data-ui--bookshelf-picker-coordinate-param'),
+                    $button->attr('data-ui--bookshelf-picker-event-id-param'),
+                ]),
+            );
+        }
+    }
+
     public function testOwnedDirectoryRootHasPaginationLinks(): void
     {
         self::bootKernel();
@@ -461,17 +541,19 @@ final class EventMemberDisclosureTest extends KernelTestCase
         $directory->setKind(30045);
         $html = $twig->render('reader/reading_nook/drive.html.twig', [
             'drive' => $directory, 'driveId' => self::ID, 'directory' => null,
-            'mountTitle' => 'My directory', 'description' => null,
+            'mountTitle' => null, 'mountIdentifier' => 'root', 'description' => null,
             'mountPage' => ['isDrive' => false, 'entries' => [], 'page' => 1,
                 'hasPrevious' => false, 'hasNext' => true],
         ]);
         $crawler = new Crawler($html);
+        self::assertSame('Directory', $crawler->filter('h1')->text());
+        self::assertStringContainsString('Nostr identifier (d tag) root', $crawler->text());
         self::assertStringContainsString('/reading-nook/drives/' . self::ID, $crawler->filter('a[rel="next"]')->attr('href'));
         self::assertStringContainsString('page=2', $crawler->filter('a[rel="next"]')->attr('href'));
     }
 
     /** @dataProvider expansionFlags */
-    public function testMyBooksOverridePreservesBundleCardsAndActions(bool $enabled): void
+    public function testMyBooksOverrideKeepsCardsAndOffersShelfPicker(bool $enabled): void
     {
         self::bootKernel();
         $twig = self::getContainer()->get('twig');
@@ -502,6 +584,9 @@ final class EventMemberDisclosureTest extends KernelTestCase
         self::assertSame('Saved book', $crawler->filter('.bookshelf-book h2')->text());
         self::assertSame(1, $crawler->filter('.bookshelf-book__open')->count());
         self::assertSame(1, $crawler->filter('button[data-action="click->ui--bookshelf-directory#toggle"]')->count());
+        self::assertSame('30040:' . self::ID . ':book', $crawler->filter('.bookshelf-book')->attr('data-ui--bookshelf-directory-item'));
+        self::assertSame('true', $crawler->filter('.bookshelf-directory-action')->attr('aria-pressed'));
+        self::assertSame('30040:' . self::ID . ':book', $crawler->filter('.bookshelf-directory-action + .bookshelf-picker')->attr('data-ui--bookshelf-picker-coordinate-value'));
         self::assertSame($enabled ? 1 : 0, $crawler->filter('details.bookshelf-directory-disclosure')->count());
         self::assertSame(0, $crawler->filter('.bookshelf-book .bookshelf-directory-disclosure')->count());
         if ($enabled) {
@@ -798,6 +883,7 @@ final class EventMemberDisclosureTest extends KernelTestCase
     public function testResolvedNestedIndexesUseUniqueLazyFramesAndAllowlistedMetadataOnly(bool $enabled): void
     {
         self::bootKernel();
+        $this->registerPreviewHelpers(self::getContainer()->get('twig'));
         self::getContainer()->get('twig')->addGlobal('event_workspace_expansion_enabled', $enabled);
         $author = str_repeat('b', 64);
         $coordinate = '30040:' . $author . ':nested';
@@ -1061,7 +1147,7 @@ final class EventMemberDisclosureTest extends KernelTestCase
         $subscription = array_replace($index, ['section' => 'subscriptions']);
         $bookmarks = array_replace($item, ['eventId' => str_repeat('c', 64), 'kind' => 10003, 'section' => 'bookmarks', 'title' => 'My bookmarks']);
         $bookmarkSet = array_replace($bookmarks, ['eventId' => str_repeat('d', 64), 'kind' => 30003, 'title' => 'Saved articles']);
-        $drive = array_replace($item, ['eventId' => str_repeat('e', 64), 'kind' => 30042, 'section' => 'drives', 'title' => 'My Drive', 'meta' => []]);
+        $drive = array_replace($item, ['eventId' => str_repeat('e', 64), 'kind' => 30042, 'section' => 'drives', 'title' => null, 'meta' => ['slug' => 'root']]);
         $otherDrive = array_replace($drive, ['eventId' => str_repeat('f', 64), 'title' => 'Another drive']);
         $crawler = new Crawler($twig->render('reader/reading_nook/index.html.twig', [
             'filters' => ['q' => 'guide', 'section' => 'reading_lists', 'timespan' => '7d', 'tag' => 'rust'],
@@ -1083,11 +1169,17 @@ final class EventMemberDisclosureTest extends KernelTestCase
             '/reading-list/wizard/new',
             '/magazine/wizard/new',
             '/my-interests',
-        ], $crawler->filter('.reading-nook-actions__links a')->extract(['href']));
+        ], $crawler->filter('.reading-nook-actions__links a[href]')->extract(['href']));
         self::assertSame([
             'New follow pack', 'New reading list', 'Combine lists into a magazine', 'Manage interests',
-        ], $crawler->filter('.reading-nook-actions__links a')->each(static fn (Crawler $link): string => trim($link->text())));
+        ], $crawler->filter('.reading-nook-actions__links a[href]')->each(static fn (Crawler $link): string => trim($link->text())));
         self::assertCount(2, $crawler->filter('.reading-nook-actions a[data-turbo-prefetch="false"]'));
+        $create = $crawler->filter('.reading-nook-actions details[data-controller="ui--bookshelf-picker"]');
+        self::assertCount(1, $create);
+        self::assertSame('New directory or bookshelf', $create->filter('summary')->text());
+        self::assertCount(1, $create->filter('input[required]'));
+        self::assertCount(0, $create->filter('select'));
+        self::assertSame('/api/bookshelf/shelves', $create->attr('data-ui--bookshelf-picker-publish-url-value'));
         self::assertCount(1, $crawler->filter('.reading-nook-tabs a[aria-current="page"]'));
         self::assertStringContainsString('Reading lists', $crawler->filter('.reading-nook-tabs a[aria-current="page"]')->text());
         self::assertSame('reading_lists', $crawler->filter('form.reading-nook-toolbar input[name="section"]')->attr('value'));
@@ -1130,6 +1222,9 @@ final class EventMemberDisclosureTest extends KernelTestCase
         }
         self::assertCount(0, $crawler->filter('.reading-nook-row')->eq(5)->filter('.bookshelf-directory-disclosure'));
         self::assertSame('drives', $crawler->filter('.reading-nook-row')->eq(5)->attr('data-nook-section'));
+        $driveRow = $crawler->filter('.reading-nook-row')->eq(5);
+        self::assertSame('Drive', $driveRow->filter('h2 a')->text());
+        self::assertStringContainsString('Nostr identifier (d tag) root', $driveRow->text());
         self::assertCount(0, $crawler->filter('.reading-nook-row--directory'));
         self::assertCount(0, $crawler->filter('.reading-nook-content > .bookshelf-directory-disclosure, .reading-nook-menu .bookshelf-directory-disclosure'));
         self::assertSame(1, $row->filter('details.event-member-disclosure')->count());
@@ -1300,6 +1395,9 @@ class EventMemberDisclosureTestKernel extends Kernel
         $routes->add('nevent', '/e/{nevent}');
         $routes->add('magazine-chapter', '/magazine/{mag}/chapter/{slug}');
         $routes->add('bookshelf_directory_publish', '/api/bookshelf/directory');
+        $routes->add('bookshelf_shelves', '/api/bookshelf/shelves')->methods(['GET']);
+        $routes->add('bookshelf_shelf_view', '/bookshelf/shelves/{eventId}');
+        $routes->add('bookshelf_shelf_publish', '/api/bookshelf/shelves')->methods(['POST']);
         $routes->add('bookshelf_directory_references', '/bookshelf/my-books/references');
         $routes->add('bookshelf_my_books_local_fallback', '/bookshelf/my-books');
         $routes->add('reading_nook_follow_pack_members', '/reading-nook/follow-packs/{eventId}/members');

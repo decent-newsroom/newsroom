@@ -1,0 +1,33 @@
+{% set addingBook = coordinate is defined %}
+<details class="bookshelf-picker"
+    {% include 'bookshelf/_picker_attributes.html.twig' only %}
+    data-action="toggle->ui--bookshelf-picker#toggle keydown.esc->ui--bookshelf-picker#close"
+    {% if addingBook %}
+        data-ui--bookshelf-picker-coordinate-value="{{ coordinate }}"
+        data-ui--bookshelf-picker-event-id-value="{{ eventId }}"
+        data-ui--bookshelf-picker-relay-value="{{ relay|default('') }}"
+    {% endif %}
+>
+    <summary class="btn btn-secondary btn-sm">
+        {{ (addingBook ? 'bookshelf.picker.add' : 'bookshelf.picker.create')|trans }}
+    </summary>
+    <form class="bookshelf-picker__panel" data-action="submit->ui--bookshelf-picker#save" data-turbo="false">
+        {% if addingBook %}
+            <label>
+                {{ 'bookshelf.picker.choose'|trans }}
+                <select data-ui--bookshelf-picker-target="select" data-action="change->ui--bookshelf-picker#select">
+                    <option value="">{{ 'bookshelf.picker.new'|trans }}</option>
+                </select>
+            </label>
+        {% endif %}
+        <label data-ui--bookshelf-picker-target="nameField">
+            {{ 'bookshelf.picker.title'|trans }}
+            <input type="text" required autocomplete="off" data-ui--bookshelf-picker-target="title">
+        </label>
+        <small>{{ 'bookshelf.picker.public_hint'|trans }}</small>
+        <button type="submit" class="btn btn-sm" data-ui--bookshelf-picker-target="submit">
+            {{ (addingBook ? 'bookshelf.picker.add_book' : 'bookshelf.picker.save')|trans }}
+        </button>
+        {% include 'bookshelf/_picker_status.html.twig' with {showOpen: not addingBook} only %}
+    </form>
+</details>

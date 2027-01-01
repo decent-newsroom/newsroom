@@ -1,0 +1,15 @@
+{% set saved = coordinate in directoryCoordinates %}
+<button type="button" class="bookshelf-directory-action btn btn-secondary btn-sm"
+        data-ui--bookshelf-directory-target="toggle" data-action="click->ui--bookshelf-directory#toggle"
+        data-ui--bookshelf-directory-coordinate-param="{{ coordinate }}"
+        data-ui--bookshelf-directory-relay-param="{{ relay|default('') }}"
+        data-ui--bookshelf-directory-event-id-param="{{ eventId }}"
+        data-label-add="{{ 'bookshelf.add_to_my_books'|trans|e('html_attr') }}"
+        data-label-remove="{{ 'bookshelf.remove_from_my_books'|trans|e('html_attr') }}"
+        aria-pressed="{{ saved ? 'true' : 'false' }}">
+    {{ (saved ? 'bookshelf.remove_from_my_books' : 'bookshelf.add_to_my_books')|trans }}
+</button>
+{% set parts = coordinate|split(':', 3) %}
+{% if parts[2]|default('') is not empty %}
+    {% include 'bookshelf/_collection_picker.html.twig' with {coordinate: coordinate, eventId: eventId, relay: relay|default('')} only %}
+{% endif %}
