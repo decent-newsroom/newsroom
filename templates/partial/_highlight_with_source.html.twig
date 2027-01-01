@@ -1,3 +1,26 @@
+{% set highlightCreatedAt = highlight.created_at|default(highlight.createdAt|default(null)) %}
+<div class="highlight-header">
+    <div class="highlight-author">
+        {% if highlight.pubkey|default(null) %}
+            <twig:Molecules:UserFromNpub
+                ident="{{ highlight.pubkey }}"
+                :compact="true"
+            />
+        {% elseif pubkey|default(null) %}
+            <twig:Molecules:UserFromNpub
+                ident="{{ pubkey }}"
+                :compact="true"
+            />
+        {% else %}
+            <span>{{ 'text.anonymous'|trans }}</span>
+        {% endif %}
+    </div>
+    {% if highlightCreatedAt %}
+        <time class="highlight-date" datetime="{{ highlightCreatedAt|date('c') }}">
+            {{ highlightCreatedAt|date('M j, Y') }}
+        </time>
+    {% endif %}
+</div>
 <blockquote>
     {% if highlight.context|default(null) and highlight.refs is not defined %}
         {% set htmlContext = highlight.context|markdown_to_html %}
@@ -22,17 +45,18 @@
     {% set sourceKind = sourceParts|length == 3 ? sourceParts[0] : null %}
 
     {% if highlight.event_ref is defined and highlight.event_ref %}
-        <twig:Molecules:NostrEmbed :bech="highlight.event_ref|nEncode" type="note" />
+        <twig:Molecules:NostrEmbed :bech="highlight.event_ref|nEncode" type="note" :allowRestrictedPreview="true" />
     {% elseif highlight.article_ref|default(null) and sourceKind == '30041' %}
         <div class="article-preview">
             <twig:Organisms:ChapterFromCoordinate
                 :coordinate="highlight.article_ref"
                 :relayHints="highlight.relayHints|default([])"
+                :allowRestrictedPreview="true"
             />
         </div>
     {% elseif highlight.article_ref|default(null) and sourceKind in ['30023', '30040', '30818'] and highlight.naddr|default(null) %}
         <div class="article-preview">
-            <twig:Molecules:NostrEmbed :bech="highlight.naddr" type="naddr" />
+            <twig:Molecules:NostrEmbed :bech="highlight.naddr" type="naddr" :allowRestrictedPreview="true" />
         </div>
     {% elseif highlight.preview is defined and highlight.preview %}
         <div class="article-preview">

@@ -26,6 +26,7 @@ final class ChapterFromCoordinate
     public ?string $parsedKind = null;
     public ?string $parsedPubkey = null;
     public ?string $parsedSlug = null;
+    public bool $allowRestrictedPreview = false;
 
     public function __construct(
         private readonly EventRepository $eventRepository,
@@ -34,11 +35,12 @@ final class ChapterFromCoordinate
         private readonly LoggerInterface $logger,
     ) {}
 
-    public function mount(string $coordinate, array $relayHints = [], ?string $mag = null): void
+    public function mount(string $coordinate, array $relayHints = [], ?string $mag = null, bool $allowRestrictedPreview = false): void
     {
         $this->coordinate = $coordinate;
         $this->relayHints = $relayHints;
         $this->mag = $mag;
+        $this->allowRestrictedPreview = $allowRestrictedPreview;
         $parts = explode(':', $coordinate, 3);
 
         if (count($parts) !== 3) {

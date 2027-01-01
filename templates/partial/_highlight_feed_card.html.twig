@@ -6,7 +6,6 @@
                     ident="{{ highlight.pubkey }}"
                     :compact="true"
                 />
-                <span style="margin-left: 0.5rem; font-size: 0.85rem; color: var(--color-text-muted);">highlighted</span>
             {% else %}
                 <span>{{ 'text.anonymous'|trans }}</span>
             {% endif %}
@@ -38,17 +37,18 @@
             {% set sourceKind = sourceParts|length == 3 ? sourceParts[0] : null %}
 
             {% if highlight.event_ref is defined and highlight.event_ref %}
-                <twig:Molecules:NostrEmbed :bech="highlight.event_ref|nEncode" type="note" />
+                <twig:Molecules:NostrEmbed :bech="highlight.event_ref|nEncode" type="note" :allowRestrictedPreview="true" />
             {% elseif highlight.article_ref|default(null) and sourceKind == '30041' %}
                 <div class="article-preview">
                     <twig:Organisms:ChapterFromCoordinate
                         :coordinate="highlight.article_ref"
                         :relayHints="highlight.relayHints|default([])"
+                        :allowRestrictedPreview="true"
                     />
                 </div>
             {% elseif highlight.naddr|default(null) %}
                 <div class="article-preview">
-                    <twig:Molecules:NostrEmbed :bech="highlight.naddr" type="naddr" />
+                    <twig:Molecules:NostrEmbed :bech="highlight.naddr" type="naddr" :allowRestrictedPreview="true" />
                 </div>
             {% elseif highlight.preview is defined and highlight.preview %}
                 <div class="article-preview">

@@ -18,8 +18,6 @@ use App\Service\Nostr\NostrLinkParser;
 use App\Service\Nostr\NostrNip19Service;
 use App\Service\Nostr\NostrClient;
 use App\Service\ProfileUpdateDispatcher;
-use App\Service\Reader\HighlightSourceVisibility;
-use App\Tests\Unit\Support\HighlightSourceVisibilityFactory;
 use PHPUnit\Framework\TestCase;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Cache\CacheItemInterface;
@@ -31,12 +29,11 @@ use Symfony\Component\Security\Core\User\UserInterface;
 
 final class HighlightsVisibilityTest extends TestCase
 {
-    use HighlightSourceVisibilityFactory;
 
     private const AUTHOR = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
     /** @dataProvider viewersAndSources */
-    public function testLatestFeedFiltersBeforeCountingWithoutChangingSharedResults(bool $cached, bool $signedIn): void
+    public function testLatestFeedPreservesAllLoadedHighlights(bool $cached, bool $signedIn): void
     {
         $local = '30040:' . self::AUTHOR . ':local';
         $missing = '30023:' . self::AUTHOR . ':missing';
@@ -68,12 +65,8 @@ final class HighlightsVisibilityTest extends TestCase
             $stored[$id] = $this->event($id, 9802, $tags);
         }
         $events = $this->createMock(EventRepository::class);
-        $events->expects($signedIn ? self::never() : self::once())->method('findByIds')->willReturn($stored);
-        $events->expects($signedIn ? self::never() : self::once())->method('findHighlightSourceTargets')
-            ->willReturn([
-                'eventIds' => [],
-                'coordinates' => [$local => $this->event(self::id(50), 30040, [['d', 'local']])],
-            ]);
+        $events->expects(self::never())->method('findByIds');
+        $events->expects(self::never())->method('findHighlightSourceTargets');
         $highlights = $this->createMock(HighlightRepository::class);
         $highlights->expects($cached ? self::never() : self::once())->method('findLatestWithArticles')->willReturn($rows);
         $articles = $this->createMock(ArticleRepository::class);
@@ -119,13 +112,11 @@ final class HighlightsVisibilityTest extends TestCase
                 return $response ?? new Response();
             }
         };
-        $visibility = $this->makeHighlightVisibility($events, $highlights, $articles, $security, logger: $logger);
+        $response = $controller->index();
 
-        $response = $controller->index($visibility);
-
-        self::assertSame($signedIn ? [self::id(1), self::id(2), self::id(3)] : [self::id(1)],
+        self::assertSame([self::id(1), self::id(2), self::id(3)],
             array_column($controller->parameters['highlights'], 'id'));
-        self::assertSame($signedIn ? 3 : 1, $controller->parameters['total']);
+        self::assertSame(3, $controller->parameters['total']);
         self::assertSame($cached, $controller->parameters['from_redis_view']);
         self::assertTrue($response->headers->hasCacheControlDirective('private'));
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
@@ -159,12 +150,7 @@ final class HighlightsVisibilityTest extends TestCase
                 return $response ?? new Response();
             }
         };
-        $visibility = $this->makeHighlightVisibility(
-            $this->createMock(EventRepository::class), $highlights,
-            $this->createMock(ArticleRepository::class), $this->createMock(Security::class), logger: $logger,
-        );
-
-        $response = $controller->index($visibility);
+        $response = $controller->index();
 
         self::assertSame([], $controller->parameters['highlights']);
         self::assertSame(0, $controller->parameters['total']);

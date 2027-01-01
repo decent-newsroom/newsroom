@@ -18,7 +18,6 @@ use App\Repository\ArticleRepository;
 use App\Service\VanityNameService;
 use App\Service\Reader\ContentAuthorAccessPolicy;
 use App\Service\Reader\ContentStreamBuilder;
-use App\Service\Reader\HighlightSourceVisibility;
 use App\Service\Reader\HighlightTags;
 use App\Service\Reader\PublicationIndexStream;
 use App\Service\Reader\ProfileFeaturedContent;
@@ -779,13 +778,12 @@ class AuthorController extends AbstractController
         EntityManagerInterface $em,
         PublicationIndexStream $publicationIndexes,
         ProfileFeaturedContent $featuredContent,
-        HighlightSourceVisibility $highlightSources,
         ?string $npub = null,
         ?string $vanity = null
     ): Response {
         return $redisCacheService->withLocalMetadataOnly(fn (): Response => $this->renderProfileTab(
             $tab, $request, $redisCacheService, $viewStore, $viewFactory, $em,
-            $publicationIndexes, $featuredContent, $highlightSources, $npub, $vanity,
+            $publicationIndexes, $featuredContent, $npub, $vanity,
         ));
     }
 
@@ -798,7 +796,6 @@ class AuthorController extends AbstractController
         EntityManagerInterface $em,
         PublicationIndexStream $publicationIndexes,
         ProfileFeaturedContent $featuredContent,
-        HighlightSourceVisibility $highlightSources,
         ?string $npub,
         ?string $vanity,
     ): Response {
@@ -832,7 +829,7 @@ class AuthorController extends AbstractController
         }
 
         if ($tab === 'stream') {
-            $data = $this->getProfileStreamData($pubkey, $isOwner, $request, $redisCacheService, $viewStore, $viewFactory, $em, $publicationIndexes, $featuredContent, $highlightSources);
+            $data = $this->getProfileStreamData($pubkey, $isOwner, $request, $redisCacheService, $viewStore, $viewFactory, $em, $publicationIndexes, $featuredContent);
             $response = $this->render(
                 $request->headers->get('Turbo-Frame') === 'profile-stream-content'
                     ? 'profile/_stream.html.twig' : 'profile/author-tabs.html.twig',
@@ -896,10 +893,6 @@ class AuthorController extends AbstractController
             $templateData = $this->readCachedProfileTab(
                 $tab, $pubkey, $isOwner, $request, $redisCacheService, $viewStore, $viewFactory, $em, $authorMetadata,
             );
-        }
-
-        if ($tab === 'highlights' && isset($templateData['highlights'])) {
-            $templateData['highlights'] = $highlightSources->filter($templateData['highlights']);
         }
 
         // Apply pagination for the articles tab (cache stores all articles; paginate at render time)
@@ -1038,12 +1031,11 @@ class AuthorController extends AbstractController
         EntityManagerInterface $em,
         PublicationIndexStream $publicationIndexes,
         ProfileFeaturedContent $featuredContent,
-        HighlightSourceVisibility $highlightSources,
     ): array {
         $sources = [
             ['type' => 'article', 'items' => $this->getAuthorArticles($pubkey, $isOwner, $views, $factory)],
             ['type' => 'media', 'items' => $this->getMediaTabData($pubkey, $cache, 200)['mediaEvents']],
-            ['type' => 'highlight', 'items' => $highlightSources->filter($this->getHighlightsTabData($pubkey, $em)['highlights'])],
+            ['type' => 'highlight', 'items' => $this->getHighlightsTabData($pubkey, $em)['highlights']],
         ];
         if ($isOwner) {
             $sources[] = ['type' => 'draft', 'items' => $this->getDraftsTabData($pubkey, $factory, $cache->getMetadata($pubkey, false))['drafts']];
@@ -1872,6 +1864,7 @@ class AuthorController extends AbstractController
 
             $highlight = (object)[
                 'id' => $event->getId(),
+                'pubkey' => $event->getPubkey(),
                 'event_ref' => $eventRef,
                 'content' => $event->getContent(),
                 'context' => $context,

@@ -22,7 +22,7 @@
         <div class="alert alert-info">{{ error|trans }}</div>
     {% elseif chapter %}
         {% if useSharedPreview and previewBech %}
-            <twig:Molecules:NostrEmbed :bech="previewBech" type="naddr" />
+            <twig:Molecules:NostrEmbed :bech="previewBech" type="naddr" :allowRestrictedPreview="allowRestrictedPreview" />
         {% elseif useSharedPreview %}
             <div class="nostr-placeholder">
                 <span class="nostr-placeholder-label">{{ 'event_workspace.target.restricted'|trans }}</span>

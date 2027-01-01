@@ -16,7 +16,7 @@
                 {% if item.created_at is defined %}
                     {% include 'partial/_highlight_feed_card.html.twig' with {highlight: item} %}
                 {% else %}
-                    {% include 'partial/_highlight_with_source.html.twig' with {highlight: item} %}
+                    {% include 'partial/_highlight_with_source.html.twig' with {highlight: item, pubkey: pubkey|default(null)} %}
                 {% endif %}
             {% elseif row.type == 'media' %}
                 <article class="stream-media">

@@ -37,6 +37,7 @@ final class NostrEmbed
     public ?object $highlightCardEvent = null;
     public ?object $highlightCardAuthor = null;
     private bool $renderHighlightCard = false;
+    private bool $allowRestrictedPreview = false;
 
     public function __construct(
         private readonly EventRepository $eventRepository,
@@ -50,10 +51,11 @@ final class NostrEmbed
         private readonly RedisCacheService $metadata,
     ) {}
 
-    public function mount(string $bech, string $type, ?Event $resolvedEvent = null, bool $renderHighlightCard = false): void
+    public function mount(string $bech, string $type, ?Event $resolvedEvent = null, bool $renderHighlightCard = false, bool $allowRestrictedPreview = false): void
     {
         $this->bech = $bech;
         $this->type = $type;
+        $this->allowRestrictedPreview = $allowRestrictedPreview;
         $this->renderHighlightCard = $renderHighlightCard;
         $this->shortBech = substr($bech, 0, 12) . '…' . substr($bech, -8);
         $this->label = match ($type) {
@@ -164,7 +166,7 @@ final class NostrEmbed
 
         $identifier = $kind >= 30000 && $kind <= 39999 ? $this->firstIdentifier($event) : null;
         if (($kind >= 30000 && $kind <= 39999 && $identifier === null)
-            || (!$this->access->isReadable($event))) {
+            || (!$this->allowRestrictedPreview && !$this->access->isReadable($event))) {
             $this->restricted = true;
             return;
         }
@@ -182,18 +184,19 @@ final class NostrEmbed
                 return;
             }
             if (strtolower((string) $article->getEventId()) !== strtolower($event->getId())
-                || !$this->access->isArticleReadable($article, $event->getPubkey(), $identifier)) {
+                || (!$this->allowRestrictedPreview && !$this->access->isArticleReadable($article, $event->getPubkey(), $identifier))) {
                 $this->restricted = true;
                 return;
             }
             $articleTags = $article->getRaw()['tags'];
-        } elseif (!in_array($kind, EventPreviewAccessPolicy::PUBLIC_EMBED_KINDS, true)) {
+        } elseif (!$this->allowRestrictedPreview && !in_array($kind, EventPreviewAccessPolicy::PUBLIC_EMBED_KINDS, true)) {
             $this->restricted = true;
             return;
         }
 
-        if (EventPresentation::hasSensitiveTagEvidence($event->getTags())
-            || EventPresentation::hasSensitiveTagEvidence($articleTags)) {
+        if (!$this->allowRestrictedPreview
+            && (EventPresentation::hasSensitiveTagEvidence($event->getTags())
+                || EventPresentation::hasSensitiveTagEvidence($articleTags))) {
             // No title, identity, raw warning reason, media or navigation link.
             $this->sensitive = true;
             return;
@@ -210,7 +213,7 @@ final class NostrEmbed
             return;
         }
 
-        if (!$this->access->isArticleReadable($article, $pubkey, $identifier)) {
+        if (!$this->allowRestrictedPreview && !$this->access->isArticleReadable($article, $pubkey, $identifier)) {
             $this->restricted = true;
             return;
         }
@@ -220,7 +223,7 @@ final class NostrEmbed
             $this->restricted = true;
             return;
         }
-        if ($presentation->isSensitive) {
+        if (!$this->allowRestrictedPreview && $presentation->isSensitive) {
             $this->sensitive = true;
             return;
         }

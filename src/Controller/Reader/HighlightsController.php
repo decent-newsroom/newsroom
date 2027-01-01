@@ -6,7 +6,6 @@ namespace App\Controller\Reader;
 
 use App\Service\Cache\RedisCacheService;
 use App\Service\HighlightFeedService;
-use App\Service\Reader\HighlightSourceVisibility;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
@@ -23,18 +22,18 @@ class HighlightsController extends AbstractController
     ) {}
 
     #[Route('/highlights', name: 'highlights')]
-    public function index(HighlightSourceVisibility $highlightSources): Response
+    public function index(): Response
     {
         return $this->redisCacheService->withLocalMetadataOnly(
-            fn (): Response => $this->renderIndex($highlightSources)
+            fn (): Response => $this->renderIndex()
         );
     }
 
-    private function renderIndex(HighlightSourceVisibility $highlightSources): Response
+    private function renderIndex(): Response
     {
         try {
             $feed = $this->highlightFeedService->loadLatestHighlights(self::MAX_DISPLAY_HIGHLIGHTS);
-            $highlights = $highlightSources->filter($feed['highlights']);
+            $highlights = $feed['highlights'];
             $fromRedisView = $feed['from_redis_view'];
 
             if ($fromRedisView) {

@@ -2,7 +2,7 @@
 
 ## v0.1.4
 
-- [Fix] Render highlight annotations immediately after the highlighted quotation and reuse the author-stream layout for `/highlights`.
+- [Fix] Render highlight annotations immediately after the highlighted quotation, reuse the author-stream layout for `/highlights`, show highlight sources without tag-based restriction placeholders, and restore highlight author and timestamp metadata.
 - [Improvement] Use bookshelf titles to generate sluggified d-tags automatically in the bookshelf picker.
 - [Improvement] Redesign hashtag chips and hover states consistently across articles, topics, highlights, and generic event pages.
 
