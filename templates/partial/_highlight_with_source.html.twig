@@ -16,8 +16,8 @@
     {% else %}
         <p><span class="highlight-mark">{{ highlight.content }}</span></p>
     {% endif %}
-
-    {% include 'partial/_highlight_annotations.html.twig' with {annotations: highlight.refs.annotations|default([])} only %}
+</blockquote>
+{% include 'partial/_highlight_annotations.html.twig' with {annotations: highlight.refs.annotations|default([])} only %}
     {% set sourceParts = highlight.article_ref|default(null) ? highlight.article_ref|split(':', 3) : [] %}
     {% set sourceKind = sourceParts|length == 3 ? sourceParts[0] : null %}
 
@@ -78,4 +78,3 @@
             {{ reference }}
         {% endif %}
     {% endif %}
-</blockquote>

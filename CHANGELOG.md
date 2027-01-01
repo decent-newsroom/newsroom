@@ -2,6 +2,7 @@
 
 ## v0.1.4
 
+- [Fix] Render highlight annotations immediately after the highlighted quotation in content streams.
 - [Improvement] Use bookshelf titles to generate sluggified d-tags automatically in the bookshelf picker.
 - [Improvement] Redesign hashtag chips and hover states consistently across articles, topics, highlights, and generic event pages.
 

@@ -35,6 +35,9 @@
                         {% else %}
                             <p class="recent-activity__excerpt">{{ excerpt }}</p>
                         {% endif %}
+                        {% if type == 'highlight' %}
+                            {% include 'partial/_highlight_annotations.html.twig' with {annotations: item.refs.annotations|default([])} only %}
+                        {% endif %}
                         {% if sourceUrl %}
                             <a class="recent-activity__source" href="{{ sourceUrl }}" data-turbo-frame="_top">
                                 {% if sourceTitle %}<strong>{{ sourceTitle }}</strong>{% endif %}
@@ -42,7 +45,6 @@
                             </a>
                         {% endif %}
                         {% if type == 'highlight' %}
-                            {% include 'partial/_highlight_annotations.html.twig' with {annotations: item.refs.annotations|default([])} only %}
                             <a class="recent-activity__permalink" href="{{ path('nevent', {nevent: item.id|nEncode}) }}" data-turbo-frame="_top">
                                 {{ 'highlights.open_highlight'|trans }}
                             </a>
