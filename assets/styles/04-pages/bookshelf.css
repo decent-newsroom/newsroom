@@ -217,6 +217,7 @@
 .bookshelf-picker {
     min-width: 0;
     max-width: 100%;
+    position: relative;
 }
 
 .bookshelf-picker > summary {
@@ -253,7 +254,8 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--spacing-3);
-    width: min(18rem, 100%);
+    min-width: 18em;
+    width: auto;
     margin: var(--spacing-2) 0 0;
     padding: var(--spacing-3);
     border: 1px solid var(--color-border-strong);
@@ -292,7 +294,6 @@
 
 .bookshelf-directory-action {
     white-space: nowrap;
-    justify-self: start;
 }
 
 .bookshelf-directory-action.is-active {
