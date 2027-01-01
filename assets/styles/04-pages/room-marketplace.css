@@ -9,6 +9,7 @@
 
 .room-marketplace__header .lede {
     color: var(--color-text-mid);
+    font-size: clamp(1.05rem, 2vw, 1.25rem);
 }
 
 .room-marketplace__grid {
@@ -24,6 +25,7 @@
     flex-direction: column;
     padding: var(--spacing-5);
     border: 1px solid var(--color-border);
+    background: var(--color-bg);
 }
 
 .room-marketplace__card-main {
@@ -50,12 +52,16 @@
 
 .room-marketplace__description {
     margin-top: var(--spacing-3);
+    white-space: pre-wrap;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
 }
 
 .room-marketplace__terms {
     margin: var(--spacing-4) 0;
     padding-top: var(--spacing-3);
     border-top: 1px solid var(--color-border);
+    white-space: pre-wrap;
 }
 
 .room-marketplace__actions {

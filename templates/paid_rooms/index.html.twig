@@ -3,41 +3,54 @@
 {% block title %}{{ 'paid_rooms.title'|trans }}{% endblock %}
 
 {% block body %}
-<section class="container">
-    <h1>{{ 'paid_rooms.title'|trans }}</h1>
-    <p>{{ 'paid_rooms.intro'|trans }}</p>
+<section class="container paid-rooms">
+    <header class="paid-rooms__header">
+        <h1>{{ 'paid_rooms.title'|trans }}</h1>
+        <p class="lede">{{ 'paid_rooms.intro'|trans }}</p>
+    </header>
     {% for message in app.flashes('notice') %}<p role="status">{{ message }}</p>{% endfor %}
 
-    <h2>{{ 'paid_rooms.wallet_heading'|trans }}</h2>
-    {% if wallet %}
-        <p>{{ 'paid_rooms.wallet_connected'|trans }}</p>
-        <p>{{ 'paid_rooms.wallet_no_rotation'|trans }}</p>
-    {% else %}
-        <p>{{ 'paid_rooms.wallet_instructions'|trans }}</p>
-        <form action="{{ path('paid_rooms_wallet') }}" method="post" autocomplete="off">
-            <input type="hidden" name="_token" value="{{ csrf_token('paid_rooms_wallet') }}">
-            <label for="nwc_uri">{{ 'paid_rooms.wallet_uri'|trans }}</label>
-            <input id="nwc_uri" name="nwc_uri" type="password" required maxlength="4096" autocomplete="off">
-            <button type="submit" class="btn">{{ 'paid_rooms.connect'|trans }}</button>
-        </form>
-    {% endif %}
-
-    <h2>{{ 'paid_rooms.rooms_heading'|trans }}</h2>
-    {% if rooms is empty %}<p>{{ 'paid_rooms.no_rooms'|trans }}</p>{% endif %}
-    <ul>
-    {% for room in rooms %}
-        <li>{{ room.listingCoordinate }} — {{ room.priceSats }} {{ 'paid_rooms.sats'|trans }}
-            {% if room.publishedAt %}
-                <strong>{{ 'paid_rooms.published_status'|trans }}</strong>
+    <section class="paid-rooms__section">
+        <h2 class="paid-rooms__section-heading">{{ 'paid_rooms.wallet_heading'|trans }}</h2>
+        <div class="paid-rooms__panel">
+            {% if wallet %}
+                <p>{{ 'paid_rooms.wallet_connected'|trans }}</p>
+                <p>{{ 'paid_rooms.wallet_no_rotation'|trans }}</p>
             {% else %}
-                <span>{{ 'paid_rooms.draft_status'|trans }}</span>
+                <p>{{ 'paid_rooms.wallet_instructions'|trans }}</p>
+                <form class="paid-rooms__form" action="{{ path('paid_rooms_wallet') }}" method="post" autocomplete="off">
+                    <input type="hidden" name="_token" value="{{ csrf_token('paid_rooms_wallet') }}">
+                    <p><label for="nwc_uri">{{ 'paid_rooms.wallet_uri'|trans }}</label>
+                        <input id="nwc_uri" name="nwc_uri" type="password" required maxlength="4096" autocomplete="off"></p>
+                    <button type="submit" class="btn">{{ 'paid_rooms.connect'|trans }}</button>
+                </form>
             {% endif %}
-            <a href="{{ path('paid_rooms_listing', {id: room.id}) }}">{{ 'paid_rooms.create_listing'|trans }}</a>
-        </li>
-    {% endfor %}
-    </ul>
+        </div>
+    </section>
 
-    <h2>{{ 'paid_rooms.api_test_heading'|trans }}</h2>
+    <section class="paid-rooms__section">
+    <h2 class="paid-rooms__section-heading">{{ 'paid_rooms.rooms_heading'|trans }}</h2>
+    {% if rooms is empty %}<p>{{ 'paid_rooms.no_rooms'|trans }}</p>{% endif %}
+    <div class="paid-rooms__grid">
+    {% for room in rooms %}
+        <article class="paid-rooms__room">
+            <div>
+                <p class="paid-rooms__room-coordinate">{{ room.title|default(room.listingCoordinate) }}</p>
+                <p class="paid-rooms__room-status">
+                    {{ room.priceSats }} {{ 'paid_rooms.sats'|trans }} —
+                    {% if room.publishedAt %}
+                        <strong>{{ 'paid_rooms.published_status'|trans }}</strong>
+                    {% else %}
+                        <span>{{ 'paid_rooms.draft_status'|trans }}</span>
+                    {% endif %}
+                </p>
+            </div>
+            <a class="btn" href="{{ path('paid_rooms_listing', {id: room.id}) }}">{{ 'paid_rooms.create_listing'|trans }}</a>
+        </article>
+    {% endfor %}
+    </div>
+
+    <h2 class="paid-rooms__section-heading">{{ 'paid_rooms.api_test_heading'|trans }}</h2>
     <p>{{ 'paid_rooms.api_test_intro'|trans }}</p>
     {% for room in rooms %}
         {% if room.active %}
@@ -78,12 +91,14 @@
                 <textarea id="terms" name="terms" maxlength="10000"></textarea></p>
             <button type="submit" class="btn">{{ 'paid_rooms.save_room'|trans }}</button>
         </form>
+    </section>
 
-    <h2>{{ 'paid_rooms.applicants_heading'|trans }}</h2>
+    <section class="paid-rooms__section">
+    <h2 class="paid-rooms__section-heading">{{ 'paid_rooms.applicants_heading'|trans }}</h2>
     <p>{{ 'paid_rooms.manual_approval'|trans }}</p>
     {% if applicants is empty %}<p>{{ 'paid_rooms.no_applicants'|trans }}</p>{% endif %}
     {% for admission in applicants %}
-        <article>
+        <article class="paid-rooms__applicant">
             <h3>{{ admission.room.listingCoordinate }}</h3>
             <p>{{ 'paid_rooms.buyer'|trans }}: <code>{{ admission.buyerPubkey }}</code></p>
             <p>{{ 'paid_rooms.settled'|trans }}: {{ admission.settledAt|date('Y-m-d H:i T') }} — {{ admission.priceSats }} {{ 'paid_rooms.sats'|trans }}</p>
@@ -100,5 +115,6 @@
             </form>
         </article>
     {% endfor %}
+    </section>
 </section>
 {% endblock %}

@@ -1958,7 +1958,7 @@ event_fetch:
 # TODO: translate
 paid_rooms:
     title: "Book club rooms" # TODO: translate
-    intro: "Create a free room listing or sell one-time admission through your Lightning wallet." # TODO: translate
+    intro: "Create an open reading room or host a paid gathering with a Lightning wallet." # TODO: translate
     free_price_hint: "Enter 0 for a free room. Its Cordn reference will be public in the listing." # TODO: translate
     wallet_required_for_paid: "Connect a receiving wallet before creating a paid room." # TODO: translate
     wallet_heading: "Receiving wallet"
@@ -2009,8 +2009,8 @@ paid_rooms:
     back: "Back to paid rooms"
 room_marketplace:
     eyebrow: "Clubs de lecture"
-    title: "Marché des salons Cordn"
-    intro: "Rejoignez un salon ou payez une admission unique."
+    title: "Découvrez un salon"
+    intro: "Explorez des rencontres libres et des discussions animées pour votre prochaine conversation."
     admission_terms: "Admission:"
     empty: "Aucun salon n’est disponible pour le moment."
     join: "Rejoindre le salon"

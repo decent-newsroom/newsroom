@@ -2283,7 +2283,7 @@ event_fetch:
     warning: 'Sensitive content. Reveal event'
 paid_rooms:
     title: "Book club rooms"
-    intro: "Create a free room listing or sell one-time admission through your Lightning wallet."
+    intro: "Host an open reading room or create a paid gathering with a Lightning wallet."
     free_price_hint: "Enter 0 for a free room. Its Cordn reference will be public in the listing."
     wallet_required_for_paid: "Connect a receiving wallet before creating a paid room."
     wallet_heading: "Receiving wallet"
@@ -2345,8 +2345,8 @@ paid_rooms:
     api_test_reference: "Cordn reference:"
 room_marketplace:
     eyebrow: "Book clubs"
-    title: "Cordn room marketplace"
-    intro: "Join a room or pay for one-time admission."
+    title: "Discover a room"
+    intro: "Explore open gatherings and hosted discussions for your next conversation."
     admission_terms: "Admission:"
     empty: "No rooms are available yet."
     join: "Join room"

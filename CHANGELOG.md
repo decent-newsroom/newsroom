@@ -2,6 +2,7 @@
 
 ## v0.1.4
 
+- [Improvement] Refresh the book-club room introduction and marketplace styling, and preserve line breaks in room descriptions.
 - [Improvement] Redesign individual room listings on `/chatrooms` and only display rooms whose signed Nostr listing event was accepted by a relay.
 - [Feature] Add a Cordn room marketplace at `/chatrooms` with free joins, paid admission checkout, invoice payment, settlement polling, and reference reveal.
 - [Fix] Remove the manual listing-identifier step from paid-room creation and derive unique room coordinates from the room title.

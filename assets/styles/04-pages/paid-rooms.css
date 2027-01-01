@@ -1,0 +1,91 @@
+.paid-rooms {
+    padding-block: var(--spacing-6) var(--spacing-8);
+}
+
+.paid-rooms__header {
+    max-width: 48rem;
+    margin-bottom: var(--spacing-6);
+}
+
+.paid-rooms__header .lede {
+    max-width: 42rem;
+    color: var(--color-text-mid);
+    font-size: clamp(1.05rem, 2vw, 1.25rem);
+}
+
+.paid-rooms__section {
+    margin-top: var(--spacing-7);
+}
+
+.paid-rooms__section-heading {
+    margin: 0 0 var(--spacing-3);
+    padding-bottom: var(--spacing-2);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.paid-rooms__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--spacing-4);
+}
+
+.paid-rooms__panel,
+.paid-rooms__room,
+.paid-rooms__applicant {
+    min-width: 0;
+    padding: var(--spacing-4);
+    border: 1px solid var(--color-border);
+}
+
+.paid-rooms__room {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--spacing-3);
+}
+
+.paid-rooms__room-coordinate {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.paid-rooms__room-status {
+    display: block;
+    margin-top: var(--spacing-1);
+    color: var(--color-text-mid);
+}
+
+.paid-rooms__form {
+    max-width: 44rem;
+}
+
+.paid-rooms__form p {
+    margin: 0 0 var(--spacing-3);
+}
+
+.paid-rooms__form label {
+    margin-bottom: var(--spacing-1);
+    font-weight: 700;
+}
+
+.paid-rooms__form textarea {
+    min-height: 10rem;
+}
+
+.paid-rooms__applicant {
+    margin-top: var(--spacing-3);
+}
+
+.paid-rooms__applicant code {
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+    .paid-rooms__grid {
+        grid-template-columns: 1fr;
+    }
+
+    .paid-rooms__room {
+        grid-template-columns: 1fr;
+    }
+}
