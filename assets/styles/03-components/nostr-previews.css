@@ -8,6 +8,13 @@
     margin-top: var(--spacing-2);
 }
 
+.event-preview__title a {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+}
+
 .nostr-preview .nostr-event-preview,
 .nostr-preview .nostr-profile-preview {
     border-left: 3px solid var(--color-nostr);

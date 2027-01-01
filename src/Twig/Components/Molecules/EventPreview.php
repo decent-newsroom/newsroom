@@ -18,4 +18,5 @@ final class EventPreview
     public bool $showHeading = true;
     public bool $showByline = true;
     public bool $showAuthorDetails = true;
+    public ?string $titleLink = null;
 }

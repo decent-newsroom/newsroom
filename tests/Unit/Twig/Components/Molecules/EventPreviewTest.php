@@ -56,9 +56,13 @@ final class EventPreviewTest extends KernelTestCase
         self::assertInstanceOf(EventPreview::class, $component);
         self::assertSame($presentation, $component->presentation);
 
-        $rendered = $this->renderTwigComponent('Molecules:EventPreview', ['presentation' => $presentation]);
+        $rendered = $this->renderTwigComponent('Molecules:EventPreview', [
+            'presentation' => $presentation,
+            'titleLink' => '/article/naddr1article',
+        ]);
         $crawler = $rendered->crawler();
         self::assertSame('Title from tags', $crawler->filter('.event-preview__title')->text());
+        self::assertSame('/article/naddr1article', $crawler->filter('.event-preview__title a')->attr('href'));
         self::assertSame('Summary from tags', $crawler->filter('.event-preview__description')->text());
         self::assertSame('Kind 30023', $crawler->filter('.event-preview__kind')->text());
         self::assertSame(self::EVENT_ID, $crawler->filter('.event-preview__id')->text());

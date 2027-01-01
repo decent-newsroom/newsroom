@@ -13,8 +13,11 @@
     </div>
 {% elseif presentation is not null %}
     <div>
-        {% include 'components/Molecules/EventPreview.html.twig' with {presentation: presentation} only %}
-        <div class="event-footer"><a href="{{ href }}" class="view-full">{{ 'event.details'|trans }}</a></div>
+        {% set titleLink = presentation.kind in [30023] ? href : null %}
+        {% include 'components/Molecules/EventPreview.html.twig' with {presentation: presentation, titleLink: titleLink} only %}
+        {% if titleLink is null %}
+            <div class="event-footer"><a href="{{ href }}" class="view-full">{{ 'event.details'|trans }}</a></div>
+        {% endif %}
     </div>
 {% else %}
     {# Unresolved — show placeholder with client-side fetch #}

@@ -26,7 +26,11 @@
             <p class="event-preview__sensitive">{{ 'event_workspace.preview.sensitive'|trans|e }}</p>
         {% elseif presentation.title %}
             <p class="event-preview__title break-word">
-                {{ presentation.title|e }}
+                {% if titleLink|default(null) %}
+                    <a href="{{ titleLink }}" data-turbo-frame="_top">{{ presentation.title|e }}</a>
+                {% else %}
+                    {{ presentation.title|e }}
+                {% endif %}
             </p>
         {% endif %}
     {% endif %}
