@@ -447,7 +447,6 @@
     font-size: var(--font-size-lg);
 }
 
-.bookshelf-publication__details,
 .bookshelf-publication__chapters {
     border-top: 1px solid var(--color-border-strong);
 }

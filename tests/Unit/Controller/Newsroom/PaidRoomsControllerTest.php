@@ -67,7 +67,11 @@ final class PaidRoomsControllerTest extends TestCase
         $wallets->method('findOneBy')->willReturn(null);
         $em = $this->createMock(EntityManagerInterface::class);
         $em->method('getRepository')->willReturnCallback(static fn (string $class) => $class === PaidRoom::class ? $rooms : $wallets);
-        $em->expects(self::once())->method('persist')->with(self::callback(static fn ($room) => $room instanceof PaidRoom && $room->getPriceSats() === 0));
+        $em->expects(self::once())->method('persist')->with(self::callback(static function ($room) use ($owner): bool {
+            return $room instanceof PaidRoom
+                && $room->getPriceSats() === 0
+                && $room->getListingCoordinate() === '30402:' . $owner . ':free-reading-room';
+        }));
         $em->expects(self::once())->method('flush');
         $controller = new PaidRoomsController($em, new NostrKeyService(), $this->createMock(TranslatorInterface::class));
         $storage = new TokenStorage();
@@ -81,7 +85,7 @@ final class PaidRoomsControllerTest extends TestCase
         $container->set('security.csrf.token_manager', $csrf);
         $container->set('router', $router);
         $controller->setContainer($container);
-        $request = Request::create('/paid-rooms/new', 'POST', ['_token' => 'ok', 'identifier' => 'free', 'group_reference' => 'cordn1example', 'price_sats' => '0', 'terms' => '']);
+        $request = Request::create('/paid-rooms/new', 'POST', ['_token' => 'ok', 'title' => 'Free Reading Room', 'group_reference' => 'cordn1example', 'price_sats' => '0', 'terms' => '']);
         self::assertSame(302, $controller->create($request)->getStatusCode());
     }
 

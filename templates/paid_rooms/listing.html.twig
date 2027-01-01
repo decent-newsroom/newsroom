@@ -7,7 +7,7 @@
     <p>{{ 'paid_rooms.listing_intro'|trans }}</p>
     <p>{{ room.listingCoordinate }} — {{ room.priceSats }} {{ 'paid_rooms.sats'|trans }}</p>
     {% for message in app.flashes('notice') %}<p role="status">{{ message }}</p>{% endfor %}
-    <form method="post" action="{{ path('paid_rooms_listing', {id: room.id}) }}">
+    <form method="post" action="{{ path('paid_rooms_listing', {id: room.id}) }}" data-turbo="false">
         <input type="hidden" name="_token" value="{{ csrf_token('paid_rooms_listing_' ~ room.id) }}">
         <p><label for="listing_title">{{ 'paid_rooms.listing_title'|trans }}</label><input id="listing_title" name="title" maxlength="255" required></p>
         <p><label for="listing_description">{{ 'paid_rooms.description'|trans }}</label><textarea id="listing_description" name="description" maxlength="10000"></textarea></p>

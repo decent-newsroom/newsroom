@@ -86,11 +86,11 @@ final class PaidRoomsController extends AbstractController
     {
         $owner = $this->owner();
         $this->requireCsrf('paid_rooms_create', $request->request->getString('_token'));
-        $identifier = trim($request->request->getString('identifier'));
+        $title = trim($request->request->getString('title'));
         $reference = trim($request->request->getString('group_reference'));
         $terms = trim($request->request->getString('terms'));
         $rawPrice = $request->request->getString('price_sats');
-        if (!preg_match('/^[a-z0-9][a-z0-9_-]{0,99}$/', $identifier)
+        if ($title === '' || strlen($title) > 255
             || $reference === '' || strlen($reference) > 4096 || strlen($terms) > 10000
             || stripos($reference, 'nostr+walletconnect:') !== false || stripos($reference, 'nostrwalletconnect:') !== false
             || !ctype_digit($rawPrice) || strlen($rawPrice) > 16
@@ -103,15 +103,35 @@ final class PaidRoomsController extends AbstractController
             $this->flash('paid_rooms.wallet_required_for_paid');
             return $this->redirectToRoute('paid_rooms_index');
         }
+        $identifier = $this->uniqueIdentifier($owner, $title);
         $coordinate = '30402:' . $owner . ':' . $identifier;
-        if ($this->em->getRepository(PaidRoom::class)->findOneBy(['listingCoordinate' => $coordinate]) !== null) {
-            $this->flash('paid_rooms.room_duplicate');
-            return $this->redirectToRoute('paid_rooms_index');
-        }
         $room = new PaidRoom($owner, $coordinate, $reference, (int) $rawPrice, $terms);
         $this->em->persist($room);
         $this->em->flush();
         return $this->redirectToRoute('paid_rooms_listing', ['id' => $room->getId()]);
+    }
+
+    private function uniqueIdentifier(string $owner, string $title): string
+    {
+        $identifier = strtolower($title);
+        $identifier = preg_replace('/[^a-z0-9]+/i', '-', $identifier) ?? '';
+        $identifier = trim($identifier, '-');
+        if ($identifier === '') {
+            $identifier = 'room';
+        }
+        $identifier = substr($identifier, 0, 100);
+        $identifier = trim($identifier, '-');
+        $base = $identifier !== '' ? $identifier : 'room';
+        $rooms = $this->em->getRepository(PaidRoom::class);
+        $candidate = $base;
+        for ($suffix = 2; $suffix < 10000; ++$suffix) {
+            if ($rooms->findOneBy(['listingCoordinate' => '30402:' . $owner . ':' . $candidate]) === null) {
+                return $candidate;
+            }
+            $suffixText = '-' . $suffix;
+            $candidate = substr($base, 0, 100 - strlen($suffixText)) . $suffixText;
+        }
+        throw new \RuntimeException('Could not generate a unique room identifier.');
     }
 
     #[Route('/applicant/{id}/fulfilment', name: 'fulfilment', requirements: ['id' => '\\d+'], methods: ['POST'])]

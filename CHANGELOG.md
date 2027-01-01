@@ -2,6 +2,7 @@
 
 ## v0.1.4
 
+- [Fix] Remove the manual listing-identifier step from paid-room creation and derive unique room coordinates from the room title.
 - [Feature] Add an in-DN NIP-98 Cordn room API test flow and defer private receipt delivery until a signing key is configured.
 - [Feature] Support free Cordn room listings with a public room reference and an authenticated direct-reference API for free rooms and paid members.
 - [Feature] Add a Cordn room merchant dashboard and a NIP-98 admission API with merchant-wallet invoice reconciliation and private receipts.

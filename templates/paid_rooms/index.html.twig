@@ -62,8 +62,8 @@
         <h3>{{ 'paid_rooms.new_room'|trans }}</h3>
         <form action="{{ path('paid_rooms_create') }}" method="post" autocomplete="off">
             <input type="hidden" name="_token" value="{{ csrf_token('paid_rooms_create') }}">
-            <p><label for="room_identifier">{{ 'paid_rooms.identifier'|trans }}</label>
-                <input id="room_identifier" name="identifier" required maxlength="100" pattern="[a-z0-9][a-z0-9_-]*"></p>
+            <p><label for="room_title">{{ 'paid_rooms.room_title'|trans }}</label>
+                <input id="room_title" name="title" required maxlength="255"></p>
             <p><label for="group_reference">{{ 'paid_rooms.group_reference'|trans }}</label>
                 <input id="group_reference" name="group_reference" required maxlength="4096" autocomplete="off"></p>
             <p><label for="price_sats">{{ 'paid_rooms.price_sats'|trans }}</label>

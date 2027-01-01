@@ -1977,7 +1977,7 @@ paid_rooms:
     sats: "sats"
     create_listing: "Create listing"
     new_room: "Add a room"
-    identifier: "Listing identifier (lowercase letters, digits, hyphens and underscores)"
+    room_title: "Room title"
     group_reference: "Private Cordn group reference"
     price_sats: "One-time price in sats"
     terms: "Admission terms"
