@@ -219,9 +219,16 @@ final class PaidRoomsController extends AbstractController
             }
             $results = $client->publishEvent($event, $relays->getRelaysForPublishing($room->getOwnerPubkey()), 10);
             $success = count(array_filter($results, static fn ($result) => RelayPublishResult::isSuccessful($result))) > 0;
-            return new JsonResponse(['success' => $success], $success ? 200 : 502, ['Cache-Control' => 'no-store']);
-        } catch (\Throwable) {
-            return new JsonResponse(['success' => false], 400, ['Cache-Control' => 'no-store']);
+            return new JsonResponse(
+                ['success' => $success, 'error' => $success ? null : 'No relay accepted the listing'],
+                $success ? 200 : 502,
+                ['Cache-Control' => 'no-store']
+            );
+        } catch (\Throwable $e) {
+            $error = $e instanceof \InvalidArgumentException
+                ? 'The listing did not match the signed draft'
+                : 'The signed listing could not be validated';
+            return new JsonResponse(['success' => false, 'error' => $error], 400, ['Cache-Control' => 'no-store']);
         }
     }
 

@@ -42,7 +42,7 @@ final class PaidRoomsControllerTest extends TestCase
 
         $response = $controller->publish(42, $this->publishRequest($event->toArray()), $builder, new NostrEventVerifier($signer), $relays, $client);
         self::assertSame(200, $response->getStatusCode());
-        self::assertSame(['success' => true], json_decode($response->getContent(), true));
+        self::assertSame(['success' => true, 'error' => null], json_decode($response->getContent(), true));
     }
 
     public function testOwnerCanPublishFreeListingWithPublicReference(): void
