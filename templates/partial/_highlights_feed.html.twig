@@ -1,12 +1,12 @@
 {% if highlights|length > 0 %}
-    <div class="highlights-stats hidden">
-        <span><strong>{{ highlights|length }}</strong> highlights found</span>
-        <span>From the last 90 days</span>
-    </div>
-
-    <div class="highlights-grid">
+    <div class="content-stream">
         {% for highlight in highlights %}
-            {% include 'partial/_highlight_feed_card.html.twig' with {highlight: highlight} %}
+            <div class="content-stream__entry" data-stream-key="{{ highlight.id|default(loop.index) }}">
+                <div class="content-stream__type">
+                    <span>{{ 'content_stream.type.highlight'|trans }}</span>
+                </div>
+                {% include 'partial/_highlight_with_source.html.twig' with {highlight: highlight} only %}
+            </div>
         {% endfor %}
     </div>
 {% else %}
@@ -14,4 +14,3 @@
         <p>{{ 'highlights.noHighlights'|trans }}</p>
     </div>
 {% endif %}
-

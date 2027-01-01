@@ -35,7 +35,7 @@
         tagline="{{ 'highlights.tagline'|trans }}"
     />
 
-    <div class="highlights-container w-container">
+    <section class="content-stream-page">
         {% if error is defined %}
             <div class="error-message">
                 <p>{{ error }}</p>
@@ -43,5 +43,5 @@
         {% endif %}
 
         {% include 'partial/_highlights_feed.html.twig' with {highlights: highlights} only %}
-    </div>
+    </section>
 {% endblock %}

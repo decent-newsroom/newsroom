@@ -78,3 +78,9 @@
             {{ reference }}
         {% endif %}
     {% endif %}
+
+    {% if highlight.id|default('') matches '/^[0-9a-f]{64}$/iD' %}
+        <a class="article-reference" href="{{ path('nevent', {nevent: highlight.id|nEncode}) }}" data-turbo-frame="_top">
+            {{ 'highlights.open_highlight'|trans }}
+        </a>
+    {% endif %}
