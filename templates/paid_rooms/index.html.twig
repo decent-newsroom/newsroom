@@ -1,0 +1,71 @@
+{% extends 'newsroom-layout.html.twig' %}
+
+{% block title %}{{ 'paid_rooms.title'|trans }}{% endblock %}
+
+{% block body %}
+<section class="container">
+    <h1>{{ 'paid_rooms.title'|trans }}</h1>
+    <p>{{ 'paid_rooms.intro'|trans }}</p>
+    {% for message in app.flashes('notice') %}<p role="status">{{ message }}</p>{% endfor %}
+
+    <h2>{{ 'paid_rooms.wallet_heading'|trans }}</h2>
+    {% if wallet %}
+        <p>{{ 'paid_rooms.wallet_connected'|trans }}</p>
+        <p>{{ 'paid_rooms.wallet_no_rotation'|trans }}</p>
+    {% else %}
+        <p>{{ 'paid_rooms.wallet_instructions'|trans }}</p>
+        <form action="{{ path('paid_rooms_wallet') }}" method="post" autocomplete="off">
+            <input type="hidden" name="_token" value="{{ csrf_token('paid_rooms_wallet') }}">
+            <label for="nwc_uri">{{ 'paid_rooms.wallet_uri'|trans }}</label>
+            <input id="nwc_uri" name="nwc_uri" type="password" required maxlength="4096" autocomplete="off">
+            <button type="submit" class="btn">{{ 'paid_rooms.connect'|trans }}</button>
+        </form>
+    {% endif %}
+
+    <h2>{{ 'paid_rooms.rooms_heading'|trans }}</h2>
+    {% if rooms is empty %}<p>{{ 'paid_rooms.no_rooms'|trans }}</p>{% endif %}
+    <ul>
+    {% for room in rooms %}
+        <li>{{ room.listingCoordinate }} — {{ room.priceSats }} {{ 'paid_rooms.sats'|trans }}
+            <a href="{{ path('paid_rooms_listing', {id: room.id}) }}">{{ 'paid_rooms.create_listing'|trans }}</a>
+        </li>
+    {% endfor %}
+    </ul>
+        <h3>{{ 'paid_rooms.new_room'|trans }}</h3>
+        <form action="{{ path('paid_rooms_create') }}" method="post" autocomplete="off">
+            <input type="hidden" name="_token" value="{{ csrf_token('paid_rooms_create') }}">
+            <p><label for="room_identifier">{{ 'paid_rooms.identifier'|trans }}</label>
+                <input id="room_identifier" name="identifier" required maxlength="100" pattern="[a-z0-9][a-z0-9_-]*"></p>
+            <p><label for="group_reference">{{ 'paid_rooms.group_reference'|trans }}</label>
+                <input id="group_reference" name="group_reference" required maxlength="4096" autocomplete="off"></p>
+            <p><label for="price_sats">{{ 'paid_rooms.price_sats'|trans }}</label>
+                <input id="price_sats" name="price_sats" type="number" min="0" max="2100000000000000" step="1" required>
+                <small>{{ 'paid_rooms.free_price_hint'|trans }}</small></p>
+            <p><label for="terms">{{ 'paid_rooms.terms'|trans }}</label>
+                <textarea id="terms" name="terms" maxlength="10000"></textarea></p>
+            <button type="submit" class="btn">{{ 'paid_rooms.save_room'|trans }}</button>
+        </form>
+
+    <h2>{{ 'paid_rooms.applicants_heading'|trans }}</h2>
+    <p>{{ 'paid_rooms.manual_approval'|trans }}</p>
+    {% if applicants is empty %}<p>{{ 'paid_rooms.no_applicants'|trans }}</p>{% endif %}
+    {% for admission in applicants %}
+        <article>
+            <h3>{{ admission.room.listingCoordinate }}</h3>
+            <p>{{ 'paid_rooms.buyer'|trans }}: <code>{{ admission.buyerPubkey }}</code></p>
+            <p>{{ 'paid_rooms.settled'|trans }}: {{ admission.settledAt|date('Y-m-d H:i T') }} — {{ admission.priceSats }} {{ 'paid_rooms.sats'|trans }}</p>
+            {% if admission.paymentStatus == 'duplicate_settled' %}<p>{{ 'paid_rooms.duplicate_payment'|trans }}</p>{% endif %}
+            <form action="{{ path('paid_rooms_fulfilment', {id: admission.id}) }}" method="post">
+                <input type="hidden" name="_token" value="{{ csrf_token('paid_rooms_fulfilment_' ~ admission.id) }}">
+                <label for="fulfilment_{{ admission.id }}">{{ 'paid_rooms.fulfilment'|trans }}</label>
+                <select id="fulfilment_{{ admission.id }}" name="status">
+                    {% for state in ['awaiting', 'approved', 'rejected'] %}
+                        <option value="{{ state }}" {% if admission.fulfilmentStatus == state %}selected{% endif %}>{{ ('paid_rooms.status_' ~ state)|trans }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="btn">{{ 'paid_rooms.update_status'|trans }}</button>
+            </form>
+        </article>
+    {% endfor %}
+</section>
+{% endblock %}

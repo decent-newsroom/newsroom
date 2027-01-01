@@ -115,6 +115,7 @@ trait NavigationBuilderTrait
                 'items' => [
                     ['label' => 'newsroom.nav.magazines', 'route' => 'my_magazines', 'icon' => 'iconoir:book-stack'],
                     ['label' => 'newsroom.nav.reading_lists', 'route' => 'reading_list_index', 'icon' => 'iconoir:journal-page'],
+                    ['label' => 'paid_rooms.title', 'route' => 'paid_rooms_index', 'icon' => 'iconoir:community'],
                 ],
             ],
         ];

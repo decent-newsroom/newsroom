@@ -139,6 +139,7 @@ Each page owns one feature or operational topic. Pages explicitly labeled as pro
 - [Publishing services and access models](Business/architecture-overview.md)
 - [Footer and pricing](Business/footer-and-pricing.md)
 - [Payment Targets (NIP-A3 — kind 10133, `payto:` Tips)](Business/payment-targets.md)
+- [Paid Cordn rooms (development)](Business/paid-cordn-rooms.md)
 - [Publication Subdomain Subscriptions](Business/publication-subdomain.md)
 - [Vanity links (NIP-05)](Business/vanity-names.md)
 - [Visitor Analytics](Business/visitor-analytics.md) including [recent sessions and other reports](Business/visitor-analytics.md#other-reports), and [MCP Analytics](MCP/mcp-server.md#admin-dashboard-analytics)

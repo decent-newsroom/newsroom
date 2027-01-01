@@ -1957,3 +1957,53 @@ event_fetch:
     auth: 'Preverjanje pristnosti na releju ni uspelo ali podpisovalnik ni na voljo.'
     invalid: 'Sklica na dogodek ni bilo mogoče prebrati.'
     warning: 'Občutljiva vsebina. Razkrij dogodek'
+# TODO: translate
+paid_rooms:
+    title: "Book club rooms" # TODO: translate
+    intro: "Create a free room listing or sell one-time admission through your Lightning wallet." # TODO: translate
+    free_price_hint: "Enter 0 for a free room. Its Cordn reference will be public in the listing." # TODO: translate
+    wallet_required_for_paid: "Connect a receiving wallet before creating a paid room." # TODO: translate
+    wallet_heading: "Receiving wallet"
+    wallet_connected: "A wallet connection is saved."
+    wallet_no_rotation: "Wallet replacement is not available while invoice recovery depends on the original connection."
+    wallet_instructions: "Create a restricted, receive-only wallet connection with make_invoice and lookup_invoice permission. Do not grant spending permission. The wallet advertises supported methods, but Newsroom cannot verify the permissions granted to this connection."
+    wallet_uri: "Private Nostr Wallet Connect URI"
+    connect: "Connect wallet"
+    wallet_invalid: "Enter a valid wallet connection."
+    wallet_failed: "The wallet connection could not be verified or saved."
+    wallet_saved: "Wallet connected."
+    rooms_heading: "Rooms"
+    no_rooms: "No rooms have been created."
+    sats: "sats"
+    create_listing: "Create listing"
+    new_room: "Add a room"
+    identifier: "Listing identifier (lowercase letters, digits, hyphens and underscores)"
+    group_reference: "Private Cordn group reference"
+    price_sats: "One-time price in sats"
+    terms: "Admission terms"
+    save_room: "Save room"
+    room_invalid: "Check the room identifier, reference, terms and price."
+    room_duplicate: "This listing identifier is already in use."
+    applicants_heading: "Paid applicants"
+    manual_approval: "Match each buyer's Nostr identity with their Staircase join request. Approve or reject the request in Staircase, then record the outcome here. Payment does not guarantee membership or override moderation."
+    no_applicants: "There are no paid applicants yet."
+    buyer: "Buyer public key"
+    settled: "Payment settled"
+    duplicate_payment: "A second payment was received for this buyer and room."
+    fulfilment: "Recorded membership decision"
+    status_awaiting: "Awaiting decision"
+    status_approved: "Approved in Staircase"
+    status_rejected: "Rejected in Staircase"
+    update_status: "Save decision"
+    listing_heading: "Publish a room listing"
+    listing_intro: "This information is public. Do not include your private group reference or wallet connection."
+    listing_title: "Listing title"
+    description: "Public description"
+    prepare: "Prepare listing"
+    preview: "Public event preview"
+    sign_publish: "Sign and publish"
+    published: "The listing was accepted by at least one relay."
+    publish_failed: "The listing could not be published. Check your signer and try again."
+    listing_invalid: "Enter a valid listing title and description."
+    listing_https_required: "Listing publication requires an HTTPS checkout address."
+    back: "Back to paid rooms"

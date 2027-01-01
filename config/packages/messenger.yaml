@@ -67,6 +67,7 @@ framework:
             
         routing:
             # Route your messages to the transports
+            'App\Message\DeliverPaidRoomReceiptMessage': async_low_priority
             # --- High priority: fast, user-facing content fetches ---
             # These messages are triggered directly by user actions and the user may be
             # waiting on Mercure for the result. Keep them on `async` so they are not

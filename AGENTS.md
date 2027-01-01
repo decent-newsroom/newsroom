@@ -211,6 +211,7 @@ docker compose exec php vendor/bin/phpstan analyse
 | `*/5 min` | Prepare home publication cards in Redis |
 | `*/5 min` | Refresh the admin visitor analytics overview |
 | Every 15 min | Fetch recent home highlights and article comments from relays |
+| Every minute | Reconcile paid-room invoices and dispatch private receipts |
 | `*/30 min` | Fetch highlights for the archive |
 | `*/30 min` | Cache latest highlights |
 | `*/10 min` | Project magazine indices |

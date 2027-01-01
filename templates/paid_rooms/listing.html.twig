@@ -1,0 +1,32 @@
+{% extends 'newsroom-layout.html.twig' %}
+
+{% block title %}{{ 'paid_rooms.listing_heading'|trans }}{% endblock %}
+{% block body %}
+<section class="container">
+    <h1>{{ 'paid_rooms.listing_heading'|trans }}</h1>
+    <p>{{ 'paid_rooms.listing_intro'|trans }}</p>
+    <p>{{ room.listingCoordinate }} — {{ room.priceSats }} {{ 'paid_rooms.sats'|trans }}</p>
+    {% for message in app.flashes('notice') %}<p role="status">{{ message }}</p>{% endfor %}
+    <form method="post" action="{{ path('paid_rooms_listing', {id: room.id}) }}">
+        <input type="hidden" name="_token" value="{{ csrf_token('paid_rooms_listing_' ~ room.id) }}">
+        <p><label for="listing_title">{{ 'paid_rooms.listing_title'|trans }}</label><input id="listing_title" name="title" maxlength="255" required></p>
+        <p><label for="listing_description">{{ 'paid_rooms.description'|trans }}</label><textarea id="listing_description" name="description" maxlength="10000"></textarea></p>
+        <button type="submit" class="btn">{{ 'paid_rooms.prepare'|trans }}</button>
+    </form>
+    {% if draft %}
+        <div data-controller="nostr--paid-room-listing"
+             data-nostr--paid-room-listing-event-value="{{ draft|json_encode|e('html_attr') }}"
+             data-nostr--paid-room-listing-owner-value="{{ ownerPubkey }}"
+             data-nostr--paid-room-listing-url-value="{{ path('paid_rooms_publish', {id: room.id}) }}"
+             data-nostr--paid-room-listing-token-value="{{ csrf_token('paid_rooms_publish_' ~ room.id) }}"
+             data-nostr--paid-room-listing-success-value="{{ 'paid_rooms.published'|trans }}"
+             data-nostr--paid-room-listing-failure-value="{{ 'paid_rooms.publish_failed'|trans }}">
+            <h2>{{ 'paid_rooms.preview'|trans }}</h2>
+            <pre>{{ draft|json_encode(constant('JSON_PRETTY_PRINT')) }}</pre>
+            <button type="button" class="btn" data-action="nostr--paid-room-listing#publish" data-nostr--paid-room-listing-target="button">{{ 'paid_rooms.sign_publish'|trans }}</button>
+            <p role="status" data-nostr--paid-room-listing-target="status"></p>
+        </div>
+    {% endif %}
+    <p><a href="{{ path('paid_rooms_index') }}">{{ 'paid_rooms.back'|trans }}</a></p>
+</section>
+{% endblock %}

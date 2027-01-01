@@ -2,6 +2,8 @@
 
 ## v0.1.4
 
+- [Feature] Support free Cordn room listings with a public room reference and an authenticated direct-reference API for free rooms and paid members.
+- [Feature] Add a Cordn room merchant dashboard and a NIP-98 admission API with merchant-wallet invoice reconciliation and private receipts.
 - [Fix] Render highlight annotations immediately after the highlighted quotation, reuse the author-stream layout for `/highlights`, show highlight sources without tag-based restriction placeholders, and restore highlight author and timestamp metadata.
 - [Improvement] Use bookshelf titles to generate sluggified d-tags automatically in the bookshelf picker.
 - [Improvement] Redesign hashtag chips and hover states consistently across articles, topics, highlights, and generic event pages.

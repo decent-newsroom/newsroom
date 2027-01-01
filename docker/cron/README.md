@@ -8,6 +8,7 @@ This directory documents the scheduled task container defined in `compose.yaml` 
 - On startup it installs the crontab from `docker/cron/crontab`.
 - Jobs execute shell scripts in `docker/cron/` and Symfony commands via `bin/console`.
 - Environment variables needed by cron jobs are exported in the container entry command.
+- Paid-room reconciliation requires `NWC_CREDENTIAL_KEY`. Receipt delivery runs on the Messenger worker. See [paid Cordn rooms](../../documentation/Business/paid-cordn-rooms.md).
 
 ## Start and stop
 

@@ -51,6 +51,7 @@ services:
         RELAY_GATEWAY_ENABLED: ${RELAY_GATEWAY_ENABLED:-false}
         ESSAYIST_POLICY_TOKEN: ${ESSAYIST_POLICY_TOKEN:-changeme}
         ESSAYIST_RELAY_DOMAIN: ${ESSAYIST_RELAY_DOMAIN:-essayist.localhost}
+        NWC_CREDENTIAL_KEY: ${NWC_CREDENTIAL_KEY:-}
         # Shared secret guarding the internal read-only article API
         # (/internal/api/*) consumed by the standalone `mcp` service.
         INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-changeme}
@@ -105,7 +106,7 @@ services:
           composer install --prefer-dist --no-progress --no-interaction
         fi
         # Export environment variables for cron
-        printenv | grep -E "^(APP_|DATABASE_|REDIS_|NOSTR_|MESSENGER_|ELASTICSEARCH_)" >> /etc/environment
+        printenv | grep -E "^(APP_|DATABASE_|REDIS_|NOSTR_|NWC_|MESSENGER_|ELASTICSEARCH_)" >> /etc/environment
         echo "PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin" >> /etc/environment
         # Copy cron files
         cp /app/docker/cron/crontab /etc/cron.d/app-cron
@@ -127,6 +128,8 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-r_password}
       NOSTR_DEFAULT_RELAY: ${NOSTR_DEFAULT_RELAY:-ws://strfry:7777}
       ELASTICSEARCH_ENABLED: ${ELASTICSEARCH_ENABLED:-false}
+      NWC_CREDENTIAL_KEY: ${NWC_CREDENTIAL_KEY:-}
+      MESSENGER_TRANSPORT_DSN: ${MESSENGER_TRANSPORT_DSN:-redis://:${REDIS_PASSWORD:-r_password}@${REDIS_HOST:-redis}:${REDIS_PORT:-6379}}
 
   # Messenger consumers: async (content fetches) + async_low_priority (gateway
   # persistence, login warmup, relay lists). No relay connections here.
@@ -154,6 +157,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-r_password}
       MERCURE_URL: ${MERCURE_URL:-http://php/.well-known/mercure}
       MERCURE_JWT_SECRET: ${MERCURE_JWT_SECRET:-!ChangeThisMercureHubJWTSecretKey!}
+      APP_PAID_ROOM_RECEIPT_SIGNING_KEY: ${APP_PAID_ROOM_RECEIPT_SIGNING_KEY:-}
 
   # Local relay subscription workers: maintains persistent WebSocket connections
   # to the local strfry relay, hydrating articles (kind 30023), media (kinds
