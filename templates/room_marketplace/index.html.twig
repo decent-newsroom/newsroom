@@ -18,17 +18,17 @@
         {% for room in rooms %}
             <article
                 class="room-marketplace__card"
-                data-controller="nostr--room-marketplace"
-                data-nostr--room-marketplace-room-id-value="{{ room.id }}"
-                data-nostr--room-marketplace-price-value="{{ room.priceSats }}"
-                data-nostr--room-marketplace-start-value="{{ 'room_marketplace.join'|trans }}"
-                data-nostr--room-marketplace-pending-value="{{ 'room_marketplace.pending'|trans }}"
-                data-nostr--room-marketplace-settled-value="{{ 'room_marketplace.settled'|trans }}"
-                data-nostr--room-marketplace-failed-value="{{ 'room_marketplace.failed'|trans }}"
-                data-nostr--room-marketplace-signing-value="{{ 'room_marketplace.signing_failed'|trans }}"
-                data-nostr--room-marketplace-free-value="{{ 'room_marketplace.free_joined'|trans }}"
-                data-nostr--room-marketplace-invoice-value="{{ 'room_marketplace.invoice'|trans }}"
-                data-nostr--room-marketplace-reference-value="{{ 'room_marketplace.reference'|trans }}"
+                data-controller="nostr--nostr-room-marketplace"
+                data-nostr--nostr-room-marketplace-room-id-value="{{ room.id }}"
+                data-nostr--nostr-room-marketplace-price-value="{{ room.priceSats }}"
+                data-nostr--nostr-room-marketplace-start-value="{{ 'room_marketplace.join'|trans }}"
+                data-nostr--nostr-room-marketplace-pending-value="{{ 'room_marketplace.pending'|trans }}"
+                data-nostr--nostr-room-marketplace-settled-value="{{ 'room_marketplace.settled'|trans }}"
+                data-nostr--nostr-room-marketplace-failed-value="{{ 'room_marketplace.failed'|trans }}"
+                data-nostr--nostr-room-marketplace-signing-value="{{ 'room_marketplace.signing_failed'|trans }}"
+                data-nostr--nostr-room-marketplace-free-value="{{ 'room_marketplace.free_joined'|trans }}"
+                data-nostr--nostr-room-marketplace-invoice-value="{{ 'room_marketplace.invoice'|trans }}"
+                data-nostr--nostr-room-marketplace-reference-value="{{ 'room_marketplace.reference'|trans }}"
             >
                 <div class="room-marketplace__card-main">
                     <p class="room-marketplace__price">
@@ -45,13 +45,13 @@
                     <p class="room-marketplace__terms"><strong>{{ 'room_marketplace.admission_terms'|trans }}</strong> {{ room.admissionTerms }}</p>
                 {% endif %}
                 <div class="room-marketplace__actions">
-                    <button type="button" class="btn" data-action="nostr--room-marketplace#join" data-nostr--room-marketplace-target="button">
+                    <button type="button" class="btn" data-action="nostr--nostr-room-marketplace#join" data-nostr--nostr-room-marketplace-target="button">
                         {{ 'room_marketplace.join'|trans }}
                     </button>
-                    <p role="status" data-nostr--room-marketplace-target="status"></p>
+                    <p role="status" data-nostr--nostr-room-marketplace-target="status"></p>
                 </div>
-                <pre data-nostr--room-marketplace-target="invoice" hidden></pre>
-                <pre data-nostr--room-marketplace-target="reference" hidden></pre>
+                <pre data-nostr--nostr-room-marketplace-target="invoice" hidden></pre>
+                <pre data-nostr--nostr-room-marketplace-target="reference" hidden></pre>
             </article>
         {% endfor %}
     </div>
