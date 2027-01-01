@@ -113,7 +113,18 @@ final class BookshelfCollection
             if (count($tags) === 1) {
                 return true;
             }
+            if (count($tags) === 2
+                && ($tags[1][0] ?? null) === 'title'
+                && count($tags[1]) === 2
+                && trim($tags[1][1]) !== '') {
+                return true;
+            }
             $before = [$tags[0]];
+            if (($tags[1][0] ?? null) === 'title' && count($tags[1]) === 2) {
+                $before[] = $tags[1];
+            } else {
+                $before = [$tags[0]];
+            }
         } else {
             $before = $current->getTags();
         }

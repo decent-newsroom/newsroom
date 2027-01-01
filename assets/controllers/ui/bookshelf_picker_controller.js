@@ -12,6 +12,17 @@ function bookCoordinate(value) {
     return parts ? `30040:${parts[1].toLowerCase()}:${parts[2]}` : null;
 }
 
+function slugifyTitle(value) {
+    return String(value)
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, MAX_IDENTIFIER_LENGTH);
+}
+
 function bookTag(coordinate, relay, eventId) {
     const tag = ['a', coordinate];
     let hint = '';
@@ -24,7 +35,7 @@ function bookTag(coordinate, relay, eventId) {
 }
 
 export default class extends Controller {
-    static targets = ['select', 'nameField', 'title', 'submit', 'status', 'open', 'remove'];
+    static targets = ['select', 'nameField', 'title', 'identifierHint', 'submit', 'status', 'open', 'remove'];
     static values = {
         listUrl: String, publishUrl: String, csrfToken: String, messages: Object,
         coordinate: String, eventId: String, relay: String, shelfId: String,
@@ -105,6 +116,14 @@ export default class extends Controller {
         this.show(this.hasSelectTarget && !this.shelves.length ? 'empty' : null);
     }
 
+    slugifyTitle() {
+        const title = this.titleTarget.value.trim();
+        const identifier = slugifyTitle(title);
+        this.identifierHintTarget.textContent = identifier
+            ? this.messagesValue.dTagHint.replace('%dtag%', identifier)
+            : '';
+    }
+
     async save(event) {
         event.preventDefault();
         if (this.busy || !this.ready) return;
@@ -112,7 +131,8 @@ export default class extends Controller {
         const shelf = selected ? this.shelves.find(item => item.id === selected) : null;
         if (selected && !shelf) return this.show('conflict');
 
-        const identifier = shelf ? shelf.identifier : this.titleTarget.value;
+        const title = this.titleTarget.value.trim();
+        const identifier = shelf ? shelf.identifier : slugifyTitle(title);
         if (!identifier.trim() || Array.from(identifier).length > MAX_IDENTIFIER_LENGTH || identifier.includes('\0')) {
             return this.show('invalid');
         }
@@ -120,7 +140,7 @@ export default class extends Controller {
             || (!shelf && identifier.trim().toLowerCase() === 'root')) return this.show('reserved');
         if (!shelf && this.shelves.some(item => item.identifier === identifier)) return this.show('duplicate');
 
-        const tags = shelf ? [...shelf.tags] : [['d', identifier]];
+        const tags = shelf ? [...shelf.tags] : [['d', identifier], ['title', title]];
         if (this.hasSelectTarget) {
             const coordinate = bookCoordinate(this.coordinateValue);
             const id = this.eventIdValue;
@@ -242,6 +262,7 @@ export default class extends Controller {
             this.shelves.push(updated);
             this.selectTarget.add(new Option(identifier, event.id, false, true));
             this.titleTarget.value = '';
+            if (this.hasIdentifierHintTarget) this.identifierHintTarget.textContent = '';
             this.titleTarget.disabled = true;
             this.nameFieldTarget.hidden = true;
         }

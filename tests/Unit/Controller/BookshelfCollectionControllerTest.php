@@ -87,6 +87,7 @@ final class BookshelfCollectionControllerTest extends TestCase
         $exact = ['e', str_repeat('b', 64)];
         $shelf = $this->directory([$name, $metadata, $exact, self::BOOK]);
         self::assertTrue(BookshelfCollection::allowsChange(null, [$name]));
+        self::assertTrue(BookshelfCollection::allowsChange(null, [$name, ['title', 'Poetry']]));
         self::assertTrue(BookshelfCollection::allowsChange(null, [$name, self::BOOK]));
         self::assertFalse(BookshelfCollection::allowsChange(null, [$name, $metadata]));
         self::assertTrue(BookshelfCollection::allowsChange($shelf, [$name, $metadata, self::BOOK]));

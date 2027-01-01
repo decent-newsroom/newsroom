@@ -22,7 +22,10 @@
         {% endif %}
         <label data-ui--bookshelf-picker-target="nameField">
             {{ 'bookshelf.picker.title'|trans }}
-            <input type="text" required autocomplete="off" data-ui--bookshelf-picker-target="title">
+            <input type="text" required autocomplete="off"
+                data-ui--bookshelf-picker-target="title"
+                data-action="input->ui--bookshelf-picker#slugifyTitle">
+            <small data-ui--bookshelf-picker-target="identifierHint"></small>
         </label>
         <small>{{ 'bookshelf.picker.public_hint'|trans }}</small>
         <button type="submit" class="btn btn-sm" data-ui--bookshelf-picker-target="submit">
