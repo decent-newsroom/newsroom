@@ -2,6 +2,8 @@
 
 ## v0.1.4
 
+- [Fix] Restore missing PostgreSQL event indexes, protect them from Doctrine schema updates and speed up magazine slug lookups.
+- [Fix] Prevent overlapping article quality checks and let long scans finish before indexing.
 - [Improvement] Refresh the book-club room introduction and marketplace styling, and preserve line breaks in room descriptions.
 - [Improvement] Redesign individual room listings on `/chatrooms` and only display rooms whose signed Nostr listing event was accepted by a relay.
 - [Feature] Add a Cordn room marketplace at `/chatrooms` with free joins, paid admission checkout, invoice payment, settlement polling, and reference reveal.

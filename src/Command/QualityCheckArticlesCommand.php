@@ -24,6 +24,8 @@ use Symfony\Component\Console\Output\OutputInterface;
 #[AsCommand(name: 'articles:qa', description: 'Mark articles by quality and select which to index')]
 class QualityCheckArticlesCommand extends Command
 {
+    public const ALREADY_RUNNING = 75;
+
     /** @var array<string, true> */
     private array $mutedPubkeys = [];
 
@@ -38,7 +40,25 @@ class QualityCheckArticlesCommand extends Command
     {
         parent::__construct();
     }
+
     protected function execute(InputInterface $input, OutputInterface $output): int
+    {
+        // Hold the lock on the session doing the scan, including during a slow query.
+        $connection = $this->entityManager->getConnection();
+        if (!(int) $connection->fetchOne("SELECT pg_try_advisory_lock(hashtextextended('articles:qa', 0))::int")) {
+            $output->writeln('Article quality checks are already running.');
+
+            return self::ALREADY_RUNNING;
+        }
+
+        try {
+            return $this->runChecks($output);
+        } finally {
+            $connection->fetchOne("SELECT pg_advisory_unlock(hashtextextended('articles:qa', 0))");
+        }
+    }
+
+    private function runChecks(OutputInterface $output): int
     {
         // Read the current admin mute list before approving any articles for indexing.
         try {

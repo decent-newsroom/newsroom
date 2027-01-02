@@ -87,12 +87,19 @@ class ArticlePostProcessCommand extends Command
                     $cmd['name'],
                     '--no-interaction'
                 ], cwd: dirname(__DIR__, 2)); // Set working directory to project root
-                $process->setTimeout(600); // 10 minutes timeout
+                // A historical QA scan can outlast the cron interval.
+                $process->setTimeout($cmd['name'] === 'articles:qa' ? null : 600);
 
                 // Run and stream output in real-time
                 $process->run(function ($type, $buffer) use ($output): void {
                     $output->write($buffer);
                 });
+
+                if ($cmd['name'] === 'articles:qa' && $process->getExitCode() === QualityCheckArticlesCommand::ALREADY_RUNNING) {
+                    $io->note('Another QA run is active. Skipping this post-processing run.');
+
+                    return Command::SUCCESS;
+                }
 
                 if (!$process->isSuccessful()) {
                     $io->error(sprintf(

@@ -28,6 +28,36 @@ use Symfony\Component\Console\Tester\CommandTester;
 
 final class QualityCheckArticlesCommandTest extends TestCase
 {
+    private function lockedConnection(): Connection
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->expects(self::exactly(2))->method('fetchOne')
+            ->withConsecutive(
+                [self::stringContains('pg_try_advisory_lock')],
+                [self::stringContains('pg_advisory_unlock')],
+            )->willReturn(1);
+
+        return $connection;
+    }
+
+    public function testBusyLockSkipsScanAndDoesNotUnlockAnotherSession(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->expects(self::once())->method('fetchOne')
+            ->with(self::stringContains('pg_try_advisory_lock'))->willReturn('0');
+        $connection->expects(self::never())->method('executeQuery');
+        $em = $this->createMock(EntityManagerInterface::class);
+        $em->method('getConnection')->willReturn($connection);
+        $users = $this->createMock(UserEntityRepository::class);
+        $users->expects(self::never())->method('getMutedPubkeys');
+        $tester = new CommandTester(new QualityCheckArticlesCommand(
+            $em, $users, $this->createMock(Index::class), false,
+            new BlockedArticleDomainPolicy(), $this->createMock(MutedPubkeysService::class),
+        ));
+
+        self::assertSame(QualityCheckArticlesCommand::ALREADY_RUNNING, $tester->execute([]));
+    }
+
     /** @dataProvider userProvider */
     public function testHistoricalMatchMutesAuthorBeforeApprovingArticles(bool $existing): void
     {
@@ -47,7 +77,7 @@ final class QualityCheckArticlesCommandTest extends TestCase
 
         $result = $this->createMock(Result::class);
         $result->method('fetchFirstColumn')->willReturn([12]);
-        $connection = $this->createMock(Connection::class);
+        $connection = $this->lockedConnection();
         $connection->expects(self::once())->method('executeQuery')
             ->with(
                 self::callback(static fn (string $sql): bool => str_contains($sql, 'raw::text')
@@ -127,7 +157,7 @@ final class QualityCheckArticlesCommandTest extends TestCase
             ->setContent('This is an ordinary article with more than twelve words and a safe link https://example.com/y5.pics/path');
         $result = $this->createMock(Result::class);
         $result->method('fetchFirstColumn')->willReturn([1]);
-        $connection = $this->createMock(Connection::class);
+        $connection = $this->lockedConnection();
         $connection->method('executeQuery')->willReturn($result);
         $articles = $this->createMock(ArticleRepository::class);
         $articles->method('findBy')->willReturn([$article]);
@@ -158,7 +188,7 @@ final class QualityCheckArticlesCommandTest extends TestCase
         $users->method('getMutedPubkeys')->willReturn([str_repeat('a', 64)]);
         $result = $this->createMock(Result::class);
         $result->method('fetchFirstColumn')->willReturn([]);
-        $connection = $this->createMock(Connection::class);
+        $connection = $this->lockedConnection();
         $connection->method('executeQuery')->willReturn($result);
         $em = $this->createMock(EntityManagerInterface::class);
         $em->method('getConnection')->willReturn($connection);

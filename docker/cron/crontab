@@ -11,7 +11,7 @@ PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
 
 # Post-process articles (QA, indexing, mark as indexed)
 # Runs every 10 minutes to process articles ingested by hydration worker
-*/10 * * * * /app/docker/cron/post_process_articles.sh >> /var/log/cron-post-process.log 2>&1
+*/10 * * * * flock -n /tmp/article-post-process.lock /app/docker/cron/post_process_articles.sh >> /var/log/cron-post-process.log 2>&1
 
 # Backfill historical articles
 # Runs once daily at 2 AM for historical data
